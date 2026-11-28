@@ -257,7 +257,20 @@ driver_step_start() { # <ticket>
   case ",$labels," in
     *",$LBL_READY,"*|*",$LBL_CLAIMED,"*|*",$LBL_PARKED,"*) own=1 ;;
     *",$LBL_IN_REVIEW,"*)
-      if [ "${DRIVER_UNSHIPPED_BUILD:-0}" = 1 ]; then
+      # A "Fix: PR #<n>" run fixes this ticket's own red pull request, which is why the ticket
+      # is in review: that PR open and this ticket's makes the status ours (2026-11-28, #21540).
+      if [ -n "${DRIVER_FIX_PR:-}" ]; then
+        local fprs
+        if ! fprs=$(driver_open_prs_for_patient "$t"); then
+          driver_say "⏳ start: could not ask GitHub whether #$t's pull request #$DRIVER_FIX_PR is open, so its $LBL_IN_REVIEW cannot be read as this fix's. Left as it was for the next tick."
+          return "$DRIVER_E_UNREAD"
+        fi
+        if printf '%s\n' "$fprs" | awk -F'\t' -v n="$DRIVER_FIX_PR" '$1 == n { f = 1 } END { exit !f }'; then
+          driver_say "   start: #$t is $LBL_IN_REVIEW on its own pull request #$DRIVER_FIX_PR — this run fixes it"
+          own=1
+        fi
+      fi
+      if [ -z "$own" ] && [ "${DRIVER_UNSHIPPED_BUILD:-0}" = 1 ]; then
         local rbr rprs
         rbr=$(driver_state_get "$t" branch)
         if ! rprs=$(driver_open_prs_for_patient "$t"); then

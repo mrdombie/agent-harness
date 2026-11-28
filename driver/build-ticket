@@ -221,7 +221,9 @@ driver_fix_set_aside() { # <ticket>
   mv "$d" "$d.set-aside-$stamp" 2>/dev/null || { driver_say "✋ fix: #$t's shipped record could not be moved aside"; return 1; }
   driver_say "↻ fix: #$t's shipped record moved to $d.set-aside-$stamp — this run continues its open pull request's branch"
 }
-if [ -n "$(driver_fix_brief_pr "$RUN_BRIEF")" ]; then
+# The PR a "Fix:" run continues, for start: its ticket is in review on that PR, and that is ours.
+DRIVER_FIX_PR=$(driver_fix_brief_pr "$RUN_BRIEF"); export DRIVER_FIX_PR
+if [ -n "$DRIVER_FIX_PR" ]; then
   # The brief may live inside the state about to be moved: keep a copy outside it first.
   _rb_copy="$DRIVER_DIR/.fix-brief-$TICKET-$$.md"; cp "$RUN_BRIEF" "$_rb_copy" && RUN_BRIEF="$_rb_copy"
   driver_fix_set_aside "$TICKET" || exit "$DRIVER_E_REFUSED"
