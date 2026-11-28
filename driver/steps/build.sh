@@ -255,9 +255,9 @@ _driver_typecheck_excuse_base() {
   local repo="$1" base="$2" tfile="$3" tmp="$4" tc="$5" a_rc="$tc_rc" b_rc b_crash
   [ "$a_rc" -ne 0 ] && [ "$a_rc" -ne 124 ] && [ "$tc_crash" -eq 0 ] || return 0
   [ -d "$tmp/before" ] || return 0
-  if git -C "$repo" cat-file -e "$base:$tfile" 2>/dev/null; then
-    git -C "$repo" show "$base:$tfile" > "$tmp/before/$tfile"
-  else rm -f "$tmp/before/$tfile"; fi
+  # The base often holds the test commit itself (base is the change's parent), so the
+  # test file is taken out, never restored: its errors are always the change's.
+  rm -f "$tmp/before/$tfile"
   _driver_typecheck_run "$tmp/before" "$tc" "$tmp/typecheck-base.out"
   b_rc=$tc_rc b_crash=$tc_crash
   tc_rc=$a_rc tc_crash=0
