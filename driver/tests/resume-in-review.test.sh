@@ -74,6 +74,25 @@ rm -f "$FIX/gh-fail"
 want "it is unread"                           "26" "$rc"
 printf '[]\n' > "$FIX/gh/prs.json"
 
+echo "--- start: a Fix: run on the ticket's own red PR is not refused for its in-review (2026-11-28) ---"
+parked_build 305
+jq '.[0].isDraft = false' "$FIX/gh/prs.json" > "$FIX/gh/prs.t" && mv "$FIX/gh/prs.t" "$FIX/gh/prs.json"
+rc=0; out=$(DRIVER_UNSHIPPED_BUILD=0 DRIVER_FIX_PR=90 driver_step_start 305 2>&1) || rc=$?
+want "it starts"                              "0" "$rc"
+want_in "and says it fixes its own PR"        'own pull request #90' "$out"
+
+echo "--- start: a Fix: run naming a PR that is not this ticket's is still refused ---"
+parked_build 306
+rc=0; DRIVER_UNSHIPPED_BUILD=0 DRIVER_FIX_PR=77 driver_step_start 306 >/dev/null 2>&1 || rc=$?
+want "it refuses"                             "24" "$rc"
+
+echo "--- start: a Fix: run whose PR list cannot be read is left for the next tick ---"
+parked_build 307; echo "open-prs" > "$FIX/gh-fail"
+rc=0; DRIVER_LOOKUP_RETRY_SEC=0 DRIVER_UNSHIPPED_BUILD=0 DRIVER_FIX_PR=90 driver_step_start 307 >/dev/null 2>&1 || rc=$?
+rm -f "$FIX/gh-fail"
+want "it is unread"                           "26" "$rc"
+printf '[]\n' > "$FIX/gh/prs.json"
+
 # ---- the loop, through build-ticket, from a copy of the kit ------------------------
 # Every step but start is a recorder; start is the kit's own, with the claim seam above.
 KIT="$FIX/kit"; FAKE="$FIX/fakesteps"; RAN="$FIX/ran.log"; export RAN
