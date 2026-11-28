@@ -63,6 +63,20 @@ HARNESS_CFG="$FIX/off.json" prove 6
 want "a head that does not compile still refuses" "6" "$RC"
 later_fix
 
+echo "--- a later commit on the feature's files, then a fix of another file: green at the head (2026-11-28) ---"
+printf 'cast\n' > "$REPO/bad.txt"; git -C "$REPO" add -A; git -C "$REPO" commit -qm "chore: the trunk breaks an unrelated file"
+printf '#!/usr/bin/env bash\ngrep -q "f7=yes" f7.txt\n' > "$REPO/f7.test.sh"; printf 'f7=no\n' > "$REPO/f7.txt"
+git -C "$REPO" add -A; git -C "$REPO" commit -qm "test: f7"; TS=$(git -C "$REPO" rev-parse HEAD)
+printf 'f7=yes\n' > "$REPO/f7.txt"; git -C "$REPO" add -A; git -C "$REPO" commit -qm "feat: f7"; IS=$(git -C "$REPO" rev-parse HEAD)
+printf 'f7=yes\n# a later task on the same file\n' > "$REPO/f7.txt"; git -C "$REPO" add -A; git -C "$REPO" commit -qm "feat: f7, a later task"
+later_fix; HARNESS_CFG="$FIX/off.json" prove 7
+want "it proves once the head compiles"          "0" "$RC"
+want_in "and says it moved past the later commit" "taken again at the branch head" "$OUT"
+printf 'cast\n' > "$REPO/bad.txt"; git -C "$REPO" add -A; git -C "$REPO" commit -qm "chore: it stops compiling again"
+HARNESS_CFG="$FIX/off.json" prove 7
+want "a head that does not compile still refuses" "6" "$RC"
+later_fix
+
 echo "--- a planted break: the commit holding the test does not compile, the head does ---"
 printf 'cast\n' > "$REPO/bad.txt"; git -C "$REPO" add -A; git -C "$REPO" commit -qm "chore: an unrelated file stops compiling"
 printf '#!/usr/bin/env bash\ngrep -q "f7=yes" f7.txt\n' > "$REPO/f7.test.sh"; printf 'f7=yes\n' > "$REPO/f7.txt"

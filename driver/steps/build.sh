@@ -450,7 +450,20 @@ _driver_prove_red_green_once() {
   fi
   [ -n "${lsha:-}" ] || { printf '%s\n' "$out"; return "$rc"; }
   driver_say "   proof: green failed at $(printf '%s' "$isha" | cut -c1-8) — taken again at $(printf '%s' "$lsha" | cut -c1-8), $where" >&2
-  _driver_prove_red_green_at "$repo" "$tfile" "$tsha" "$isha" "$cmd" "$lsha"
+  local rc2=0 head
+  out=$(_driver_prove_red_green_at "$repo" "$tfile" "$tsha" "$isha" "$cmd" "$lsha") || rc2=$?
+  # A TYPE ERROR THE BRANCH FIXED LATER, IN ANOTHER FILE. The latest commit on the feature's
+  # files can still sit before the branch's repair of a file the trunk broke for a while
+  # (2026-11-28: a billing fixture the trunk doubled then lost failed two builds' tasks,
+  # five tries each, though their heads were clean). A typecheck failure there alone is
+  # taken once more at the branch head.
+  head=$(git -C "$repo" rev-parse HEAD 2>/dev/null)
+  if [ "$rc2" -eq 6 ] && [ -n "$head" ] && [ "$head" != "$(git -C "$repo" rev-parse "$lsha" 2>/dev/null)" ] \
+     && git -C "$repo" merge-base --is-ancestor "$isha" HEAD 2>/dev/null; then
+    driver_say "   proof: the type check failed at $(printf '%s' "$lsha" | cut -c1-8) too — taken again at the branch head $(printf '%s' "$head" | cut -c1-8)" >&2
+    _driver_prove_red_green_at "$repo" "$tfile" "$tsha" "$isha" "$cmd" "$head"; return
+  fi
+  printf '%s\n' "$out"; return "$rc2"
 }
 
 # _driver_prove_red_green_at <repo> <test-file> <test-commit> <change-commit> <command> [green-commit]
