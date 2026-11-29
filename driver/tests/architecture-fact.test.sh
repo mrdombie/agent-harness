@@ -48,9 +48,29 @@ if suite_case "the review grades a structural fault as a defect"; then
   want_in "its reason must name the existing home" 'names the existing home or the design section by `file:line`' "$R"
 fi
 
+# The slot each step really runs in, read off the step files: a name assumed here is how the
+# review went untold on the origin project (the hunter's slot is not `review`).
+REVIEW_SLOT=$(grep -oE -- 'driver_ai_step "\$t" review --as [a-z-]+' "$ROOT/driver/steps/review.sh" | awk '{print $NF}' | head -1)
+PLAN_SLOTS=$(grep -cE -- 'driver_ai_step "\$[t1]" plan( |$)' "$ROOT/driver/steps/plan.sh")
+
+if suite_case "the review is told in the slot it really runs in"; then
+  want_in "steps/review.sh names the review's slot" '^[a-z-]+$' "$REVIEW_SLOT"
+  want_in "that slot gets the review's words" 'graded `major` or above, never `nit`' "$(k driver_fact_architecture "$REVIEW_SLOT")"
+  want_not_in "and not the nothing-owed marker" '^\(none' "$(k driver_fact_architecture "$REVIEW_SLOT")"
+  want_in "steps/plan.sh runs the plan in the plan slot" '^[1-9]' "$PLAN_SLOTS"
+fi
+
+if suite_case "planted: with the hunter's slot dropped, the review is told nothing"; then
+  KIT2="$FIX/kit2"; rm -rf "$KIT2"; mkdir -p "$KIT2"; cp -R "$ROOT/driver" "$ROOT/scripts" "$ROOT/swarm" "$ROOT/shared" "$ROOT/briefs" "$KIT2/"
+  python3 -I -c 'import sys; p=sys.argv[1]; s=open(p).read(); a="review|review-hunter) printf"; assert s.count(a)==1; open(p,"w").write(s.replace(a,"review) printf"))' "$KIT2/driver/facts.sh" \
+    && ok "plant landed" || bad "plant missed"
+  want_in "the planted kit tells the hunter nothing is owed" '^\(none' "$(SUT_KIT="$KIT2" k driver_fact_architecture "$REVIEW_SLOT")"
+fi
+
 if suite_case "only the plan and the review are asked"; then
   want_in "a build step is not" '^\(none — ' "$(k driver_fact_architecture build)"
   want_in "nor a fix" '^\(none — ' "$(k driver_fact_architecture fix)"
+  want_in "nor the check that judges the review's findings" '^\(none — ' "$(k driver_fact_architecture review-check)"
 fi
 
 if suite_case "the briefs ask the driver for it"; then
