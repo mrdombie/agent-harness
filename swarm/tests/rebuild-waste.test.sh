@@ -288,7 +288,7 @@ want "shadow queues nothing"                     "0" "$(adds 101)"
 want_in "  it says it would resume"              'rebuild: would queue #101 to resume its unfinished build of draft PR #88' "$OUT"
 
 echo "--- the park for the PM is written once per PR head ---"
-fresh; base dev1 unit:success; spent 90 2 head0
+fresh; base dev1 unit:success; spent 90 3 head0
 pr 90 101 head1 BLOCKED unit:FAILURE:7001
 age 0; pass
 want "its rounds spent and still red: parked"    "1" "$(grep -c 'issue edit 101 .*--add-label status:parked' "$GH_LOG")"
@@ -308,7 +308,7 @@ pr 90 101 head2 BLOCKED unit:FAILURE:7002
 want "  red on the new head: parked again, once" "1/1" "$(grep -c 'issue edit 101 .*--add-label status:parked' "$GH_LOG")/$(comments 101)"
 want "  the ledger holds the new head only"      "90/head2" "$(awk -F'\t' '{ print $1 "/" $2 }' "$C/fix-parks.did.tsv" 2>/dev/null)"
 echo "  a park whose label could not be set is not recorded: tried again"
-fresh; base dev1 unit:success; spent 91 2 head0
+fresh; base dev1 unit:success; spent 91 3 head0
 pr 91 101 head1 BLOCKED unit:FAILURE:7001
 rm -f "$FIX/gh/issue-101.json"; printf '{"number":101,"state":"OPEN","title":"t","labels":[{"name":"P1"}]}\n' > "$FIX/gh/issue-101.json"
 printf '#!/usr/bin/env bash\ncase "$1 $2" in "issue edit") printf "%%s\\n" "$*" >> "$GH_LOG"; exit 1 ;; esac\nexec "%s" "$@"\n' "$BIN/gh-now" > "$BIN/gh-noedit"; chmod +x "$BIN/gh-noedit"
@@ -317,7 +317,7 @@ want "  no park on the ledger"                   "" "$(cat "$C"/fix-parks.* 2>/d
 want "  and nothing posted"                      "0" "$(comments 101)"
 
 echo "--- a ticket a person holds is left exactly as it is ---"
-fresh; base dev1 unit:success; spent 92 2 head0; fix_issue 101 OPEN "status:blocked,P1"
+fresh; base dev1 unit:success; spent 92 3 head0; fix_issue 101 OPEN "status:blocked,P1"
 pr 92 101 head1 BLOCKED unit:FAILURE:7001
 age 0; pass; age 5; pass
 want "held with status:blocked, its rounds spent: no label written" "0" "$(edits 101)"
@@ -325,7 +325,7 @@ want "  no park note"                            "0" "$(comments 101)"
 want "  no call naming the ticket or its PR"     "0" "$(named 101 92)"
 want_in "  it says who it waits on"              'rebuild: PR #92 left as it is — #101 waits on a person \(status:blocked\)' "$OUT"
 echo "  the hold went on after the tick's read: the park reads again first, and writes nothing"
-fresh; base dev1 unit:success; spent 93 2 head0
+fresh; base dev1 unit:success; spent 93 3 head0
 pr 93 101 head1 BLOCKED unit:FAILURE:7001
 fix_issue 101 OPEN "status:blocked,P1"; mv "$FIX/gh/issue-101.json" "$FIX/gh/issue-101.now.json"; fix_issue 101 OPEN "status:in-review,P1"
 age 0; pass
@@ -342,7 +342,7 @@ want "  no label written"                        "0" "$(edits 101)"
 want "  no fix round queued"                     "0" "$(adds 101)"
 want "  none on the ledger"                      "" "$(rounds 94)"
 echo "  the hold removed: the park is written"
-fresh; base dev1 unit:success; spent 95 2 head0
+fresh; base dev1 unit:success; spent 95 3 head0
 pr 95 101 head1 BLOCKED unit:FAILURE:7001
 age 0; pass
 want "  parked"                                  "1" "$(grep -c 'issue edit 101 .*--add-label status:parked' "$GH_LOG")"

@@ -820,10 +820,20 @@ want_in "  with the resume brief"               'spawn	501	new — Resume: PR #5
 want "  no fix round is queued or spent"        "" "$(cat "$C"/fix-rounds.* 2>/dev/null)"
 want "  the ticket is never parked"             "0" "$(grep -c 'status:parked' "$GH_LOG")"
 want_not_in "  nor said to be"  'parked #501' "$out"
-echo "  its rounds spent: parked for the PM once per head, whatever the ticket wears afterwards"
-rb_world; printf '5501\t2\told-head\tstarted\n' > "$C/fix-rounds.did.tsv"
+echo "  both rounds spent and it clashes: one last round merges the base in, never a park or a rebuild (20021)"
+rb_world; printf '5501\t2\told-head\tstarted\n' > "$C/fix-rounds.did.tsv"; printf '5501\t1\n' > "$C/clash-updates.did.tsv"
+jq '.[0].statusCheckRollup[0].conclusion = "SUCCESS" | .[0].mergeStateStatus = "DIRTY"' "$FIX/gh/prs-all.json" > "$FIX/p.json" && mv "$FIX/p.json" "$FIX/gh/prs-all.json"
+out=$(FIX_CAP=0 fix_tick)
+want "  the ticket is not parked"               "0" "$(grep -c 'status:parked\|status:pm-decision' "$GH_LOG")"
+want "  the PR is not closed"                   "0" "$(grep -c '^pr close' "$GH_LOG")"
+want_in "  the last round is queued on its branch" 'rebuild: PR #5501 goes back to its builder on tkt-501-x — the last fix round, 3 \(develop merged in first\)' "$out"
+want_in "  its brief merges the base in first"  'Merge origin/develop into tkt-501-x' "$(note_of 501)"
+want_in "  and says it is the last"             'Fix round 3 of 3, the last' "$(note_of 501)"
+want "  no Rebuild: brief"                      "0" "$(note_of 501 | grep -c '^Rebuild:')"
+echo "  the last round spent too: parked for the PM once per head, whatever the ticket wears afterwards"
+rb_world; printf '5501\t3\told-head\tstarted\n' > "$C/fix-rounds.did.tsv"
 out=$(fix_tick)
-want_in "  the first tick parks it"             'rebuild: parked #501 for the PM — 2 fix round\(s\), PR #5501 left open' "$out"
+want_in "  the first tick parks it"             'rebuild: parked #501 for the PM — 3 fix round\(s\), PR #5501 left open' "$out"
 want "  one note on the ticket"                 "1" "$(grep -c '^issue comment 501 ' "$GH_LOG")"
 fix_issue 501 OPEN "P1,status:ready"; : > "$GH_LOG"
 out="$(fix_tick)

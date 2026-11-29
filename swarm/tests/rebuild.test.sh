@@ -50,7 +50,8 @@ lib() {
     cap)       perl -0pi -e 's/\[ "\$n" -ge "\$REBUILD_MAX" \]/false/' "$p" ;;
     plan)      perl -0pi -e 's/\[ -s "\$d\/plan.json" \] && plan=/false \&\& plan=/' "$p" ;;
     cancelled) perl -0pi -e 's/printf .stuck\\t%s\\n. "\$why" ;;\n    pending\|green\)/printf "pending\\t%s\\n" "\$why" ;;\n    pending|green)/' "$p" ;;
-    fix-cap)      perl -0pi -e 's/\[ "\$rounds" -ge "\$FIX_ROUNDS" \]/false/' "$p" ;;
+    fix-cap)      perl -0pi -e 's/\[ "\$rounds" -gt "\$FIX_ROUNDS" \]/false/' "$p" ;;
+    fix-last)     perl -0pi -e 's/\[ "\$rounds" -gt "\$FIX_ROUNDS" \]/[ "\$rounds" -ge "\$FIX_ROUNDS" ]/' "$p" ;;
     fix-base-red) perl -0pi -e 's/else printf .base-red\\t%s\\n. "\$w"; fi/else printf "stuck\\t%s\\tred\\n" "\$why"; fi/' "$p" ;;
     fix-queued)   perl -0pi -e 's/if \[ "\$state" = queued \] && \[ -n "\$onq" \]; then/if false; then/' "$p" ;;
     fix-started)  perl -0pi -e 's/then rounds=\$\(\(rounds - 1\)\); else state=started; fi/then :; else state=started; fi/' "$p" ;;
@@ -493,17 +494,34 @@ want "  queued a second time"                    "2" "$(adds 101)"
 want "  the ledger counts the PR, not the head"  "2/head21" "$(rounds 90)"
 ran 90
 want_in "  with the new head's job log"          '^- unit: https://github.com/acme/widgets/actions/runs/7103/job/1$' "$(cat "$QLOG")"
-echo "  a third red head: parked for the PM, the PR left open"
+echo "  a third red head, both rounds spent: one last round merges develop in, never a park or a rebuild (20021)"
 pr 90 101 head22 BLOCKED '[]' unit:FAILURE:7105 lint:SUCCESS:7106
 : > "$GH_LOG"; age 60; fixpass
-want "  nothing more is queued"                  "2" "$(adds 101)"
+want "  the last round is queued"                "3" "$(adds 101)"
+want_in "  its brief says it is the last"        'Fix round 3 of 3, the last: its 2 fix round\(s\) are spent' "$(cat "$QLOG")"
+want_in "  and merges develop in first"          'Merge origin/develop into tkt-101/work first and resolve any conflicts' "$(cat "$QLOG")"
+want_in "  then what is left of the check"       '^- unit: https://github.com/acme/widgets/actions/runs/7105/job/1$' "$(cat "$QLOG")"
+want "  not parked"                              "0" "$(grep -c 'status:parked\|pm-decision' "$GH_LOG")"
+want "  not closed, no stale ref"                "0 0" "$(closes 90) $(grep -c 'refs/stale' "$GH_LOG")"
+want "  no Rebuild: brief"                       "0" "$(grep -c 'Rebuild:' "$QLOG")"
+want_in "  it says so"                           'rebuild: PR #90 goes back to its builder on tkt-101/work — the last fix round, 3 \(develop merged in first\)' "$OUT"
+ran 90
+echo "  a fourth red head: parked for the PM, the PR left open"
+pr 90 101 head23 BLOCKED '[]' unit:FAILURE:7107 lint:SUCCESS:7108
+: > "$GH_LOG"; age 90; fixpass
+want "  nothing more is queued"                  "3" "$(adds 101)"
 want "  the PR is NOT closed"                    "0" "$(closes 90)"
 want "  and no stale ref is made of it"          "0" "$(grep -c 'refs/stale' "$GH_LOG")"
 want_in "  the ticket is parked"                 'issue edit 101 .*--add-label status:parked' "$(cat "$GH_LOG")"
 want_in "  for the PM"                           'issue edit 101 .*pm-decision' "$(cat "$GH_LOG")"
-want_in "  and told its rounds and the check"    'issue comment 101 .*PR #90 had 2 fix round\(s\) on its own branch.*The PR is left open\..*Failing checks:.*- unit: https://github.com/acme/widgets/actions/runs/7105/job/1' "$(tr '\n' ' ' < "$GH_LOG")"
-want "  the count did not reset on the new head" "2/head21" "$(rounds 90)"
-want_in "  it says so"                           'rebuild: parked #101 for the PM — 2 fix round\(s\), PR #90 left open' "$OUT"
+want_in "  and told its rounds and the check"    'issue comment 101 .*PR #90 had 3 fix round\(s\) on its own branch, the last with its base merged in.*The PR is left open\..*Failing checks:.*- unit: https://github.com/acme/widgets/actions/runs/7107/job/1' "$(tr '\n' ' ' < "$GH_LOG")"
+want "  the count did not reset on the new head" "3/head22" "$(rounds 90)"
+want_in "  it says so"                           'rebuild: parked #101 for the PM — 3 fix round\(s\), PR #90 left open' "$OUT"
+echo "  the next pass, the ticket set ready by a PM answer: the same head is not parked again"
+fix_issue 101 OPEN "status:ready,P1"; : > "$GH_LOG"; age 95; fixpass
+want "  no label written, no note"               "0 0" "$(grep -c '^issue edit 101' "$GH_LOG") $(grep -c '^issue comment 101' "$GH_LOG")"
+want_in "  it says it was parked at this head"   'already parked for the PM at this head' "$OUT"
+fix_issue 101 OPEN "status:in-review,P1"
 
 fi
 if suite_case "a fix round that ended without a push: the next round on the same head, then the park"; then
@@ -518,12 +536,16 @@ want "  on the same head"                        "2/head40 queued" "$(rounds 99)
 want_in "  it says the round ended without a push" 'rebuild: PR #99 — fix round 1 ended without a push' "$OUT"
 queued 101 99; age 15; fixpass
 want "round 2 queued and waiting: nothing more"  "2" "$(adds 101)"
-ran 99; : > "$GH_LOG"; age 20; fixpass
-want "2 of 2 ended without a push: never a third run" "2" "$(adds 101)"
+ran 99; age 20; fixpass
+want "2 of 2 ended without a push: the last round is queued" "3" "$(adds 101)"
+queued 101 99; ran 99; : > "$GH_LOG"; age 25; fixpass
+want "the last ended without a push too: never a fourth run" "3" "$(adds 101)"
 want_in "  the ticket is parked for the PM"      'issue edit 101 .*--add-label status:parked' "$(cat "$GH_LOG")"
 want "  the PR is left open"                     "0" "$(closes 99)"
-want "  the cap held"                            "2/head40" "$(rounds 99)"
-want_in "  it says so"                           'rebuild: parked #101 for the PM — 2 fix round\(s\), PR #99 left open' "$OUT"
+want "  the cap held"                            "3/head40" "$(rounds 99)"
+want_in "  its note says only the rounds it had"  'issue comment 101 .*PR #99 had 3 fix round\(s\) on its own branch and still cannot merge' "$(tr '\n' ' ' < "$GH_LOG")"
+want "  never that the base was merged in: the last round never pushed" "0" "$(grep -c 'base merged in' "$GH_LOG")"
+want_in "  it says so"                           'rebuild: parked #101 for the PM — 3 fix round\(s\), PR #99 left open' "$OUT"
 
 fi
 if suite_case "a round is spent only once its run has started"; then
@@ -561,8 +583,8 @@ want "no claim, no live run, its ticket still queued: round 2 starts" "1" "$(add
 want "  on the same head"                        "2/head60 queued" "$(rounds 89) $(state 89)"
 want_in "  it says the round is released"        'rebuild: PR #89 — fix round 1 ended without a push; its run is gone, so it is released' "$OUT"
 want_not_in "  the PR is not left waiting on it" 'it waits for that run' "$OUT"
-printf '89\t2\thead60\tstarted\n' > "$C/fix-rounds.did.tsv"; : > "$QLOG"; : > "$GH_LOG"; age 5; fixpass
-want "its rounds spent and the last run gone: parked for the PM" "1" "$(grep -c 'issue edit 101 .*--add-label status:parked' "$GH_LOG")"
+printf '89\t3\thead60\tstarted\n' > "$C/fix-rounds.did.tsv"; : > "$QLOG"; : > "$GH_LOG"; age 5; fixpass
+want "its rounds and the last round spent, the run gone: parked for the PM" "1" "$(grep -c 'issue edit 101 .*--add-label status:parked' "$GH_LOG")"
 want "  no third round"                          "0" "$(adds 101)"
 echo "  while its run is alive the round is not released"
 printf '89\t1\thead60\tstarted\n' > "$C/fix-rounds.did.tsv"; rm -f "$C"/fix-parks.*; unqueued; : > "$QLOG"
@@ -667,11 +689,11 @@ want "  a clash is not updated in shadow"        "0" "$(updates 95)"
 want "  and no update is recorded"               "" "$(cat "$C"/clash-updates.* 2>/dev/null)"
 want_in "  it says it would"                     'rebuild: would update PR #95 from develop once' "$OUT"
 fresh; base unit:success; rm -f "$UPD"
-printf '98\t2\thead30\n' > "$C/fix-rounds.would.tsv"; printf '98\t2\thead30\n' > "$C/fix-rounds.did.tsv"
+printf '98\t3\thead30\n' > "$C/fix-rounds.would.tsv"; printf '98\t3\thead30\n' > "$C/fix-rounds.did.tsv"
 pr 98 101 head31 BLOCKED '[]' unit:FAILURE:7116
 age 0; COORDINATOR_SHADOW=1 fixpass
 want "  a PR past its rounds is not parked in shadow" "0" "$(grep -c '^issue ' "$GH_LOG")"
-want_in "  it says it would"                     'rebuild: would park #101 for the PM — 2 fix round\(s\)' "$OUT"
+want_in "  it says it would"                     'rebuild: would park #101 for the PM — 3 fix round\(s\)' "$OUT"
 rm -f "$C"/fix-rounds.*
 
 fi
@@ -697,7 +719,7 @@ plant_cases() { # <plant> — the cases that pin it, as a SUITE_ONLY pattern
 }
 if [ -z "${PLANT:-}" ] && [ -z "${NO_PLANTS:-}" ] && [ -z "${SUITE_ONLY:-}" ]; then
   echo "--- every rule's plant fails its case ---"
-  for p in threshold base-red base-update held required clash plan cancelled counted cap fix-cap fix-base-red fix-head fix-queued fix-started fix-released fix-alive fix-mark runners pause; do
+  for p in threshold base-red base-update held required clash plan cancelled counted cap fix-cap fix-last fix-base-red fix-head fix-queued fix-started fix-released fix-alive fix-mark runners pause; do
     only=$(plant_cases "$p")
     PLANT=$p SUITE_ONLY="$only" bash "$0" >"$FIX/plant.out" 2>&1; rc=$?
     want "plant $p: its case fails"              "1" "$([ "$rc" -ne 0 ] && [ "$rc" -ne 3 ] && echo 1 || echo "rc=$rc")"

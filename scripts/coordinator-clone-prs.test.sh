@@ -126,10 +126,10 @@ want "the round is spent, in the clone's ledger" "7 1 h7 started" "$(tr '\t' ' '
 want "still one read of that repo's open PRs a tick" "1" "$(kit_lists)"
 
 echo "--- the cap is the same: after the rounds it parks once for the PM, the PR left open ---"
-printf '7\t2\th7\tstarted\n' > "$C/fix-rounds.did.kit.tsv"
+printf '7\t3\th7\tstarted\n' > "$C/fix-rounds.did.kit.tsv"
 fix_issue 801 OPEN "P1,status:in-review,repo:kit"; : > "$SPAWNS"; log0
 out=$(tick)
-want_in "two rounds spent on a head still red: parked for the PM" 'PR #7' "$(printf '%s\n' "$out" | grep -i 'park')"
+want_in "every round spent, the last too, on a head still red: parked for the PM" 'PR #7' "$(printf '%s\n' "$out" | grep -i 'park')"
 want "no builder is sent a third time" "" "$(cat "$SPAWNS")"
 want "the park is written once for that head, in the clone's ledger" "7 h7" "$(cut -f1,2 "$C/fix-parks.did.kit.tsv" | tr '\t' ' ')"
 want "and the ticket's park goes to this queue's repo" "" "$(grep 'issue \(edit\|comment\) 801' "$FIX/repo.log" | grep -v '^widgets')"
