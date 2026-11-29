@@ -543,6 +543,8 @@ want "the last ended without a push too: never a fourth run" "3" "$(adds 101)"
 want_in "  the ticket is parked for the PM"      'issue edit 101 .*--add-label status:parked' "$(cat "$GH_LOG")"
 want "  the PR is left open"                     "0" "$(closes 99)"
 want "  the cap held"                            "3/head40" "$(rounds 99)"
+want_in "  its note says only the rounds it had"  'issue comment 101 .*PR #99 had 3 fix round\(s\) on its own branch and still cannot merge' "$(tr '\n' ' ' < "$GH_LOG")"
+want "  never that the base was merged in: the last round never pushed" "0" "$(grep -c 'base merged in' "$GH_LOG")"
 want_in "  it says so"                           'rebuild: parked #101 for the PM — 3 fix round\(s\), PR #99 left open' "$OUT"
 
 fi
