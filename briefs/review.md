@@ -2,8 +2,8 @@
 
 # Step 5 · Review
 
-Return a verdict on a finished change, with every finding behind it graded and
-tagged. You edit nothing in this step.
+Return a verdict on a finished change, every finding graded and
+tagged. You edit nothing.
 
 ## Run the reviewer — do not review from this file
 
@@ -25,6 +25,7 @@ subagent of its own fails the step.
 - The renders of every screen it touches: {{RENDERS}}
 - The round: {{ROUND}}
 - This project: {{PROJECT_FACTS}}
+- Its structure: {{ARCHITECTURE}}
 
 ## Report every finding; the check decides what stays
 
