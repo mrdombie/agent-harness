@@ -27,6 +27,8 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/feature-list.sh" || exit 1
 # driver_runtime_check: the third upfront design (where the truth lives), owed by label and path.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/runtime-design.sh" || exit 1
+# driver_architecture_check: where the change belongs, owed when the project has an architecture skill.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/architecture.sh" || exit 1
 
 # BUILD WHOLE, SPLIT ONLY WHEN HUGE (owner, 2026-11-05). A plan writes a feature list, one
 # behaviour a person sees or does per item, each with its test steps, all failing, and the
@@ -519,6 +521,11 @@ driver_step_plan() { # <ticket>
   # THE THIRD UPFRONT DESIGN: where the truth lives, owed by the ticket's label and the
   # plan's paths, never by the model's say-so (driver/runtime-design.sh).
   rc=0; driver_runtime_check "$t" "$ans" "$(driver_state_get "$t" worktree)" || rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
+
+  # WHERE THE CHANGE BELONGS: owed when the project names an architecture skill, read off
+  # the plan's own fields, never by the model's say-so (driver/architecture.sh).
+  rc=0; driver_architecture_check "$t" "$ans" || rc=$?
   [ "$rc" -eq 0 ] || return "$rc"
 
   ntests=$(jq -r '[.tasks[]?.tests[]?] | length' "$ans")
