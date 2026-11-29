@@ -602,8 +602,14 @@ rebuild_resume_draft() {
 # PM. The PR is left open, exactly as it is: its branch is the work the PM decides on.
 # Written once per PR head (FIX_PARKS), and never over a label a person has put on since.
 rebuild_park_open() {
-  local t="$1" why="$2" pj="$3" n="$4" pr head fails
+  local t="$1" why="$2" pj="$3" n="$4" pr head fails r sent merged=""
   pr=$(jq -r .number <<<"$pj"); head=$(jq -r '.headRefOid // ""' <<<"$pj")
+  # Said merged in only when the last round ran and moved the head: one that never pushed, or
+  # a cap lowered under the ledger, had no base merged in by it (20021).
+  IFS=$'\t' read -r r sent <<<"$(awk -F'\t' -v p="$pr" '$1 == p { r = $2; h = $3 } END { printf "%s\t%s\n", r, h }' "$FIX_LEDGER" 2>/dev/null)"
+  if [ "$r" = "$((FIX_ROUNDS + 1))" ] && [ -n "$sent" ] && [ "$sent" != - ] && [ "$sent" != "$head" ]; then
+    merged=", the last with its base merged in,"
+  fi
   coord_act_log fix-park "$t" "PR #$pr: $why ($n fix rounds)"
   if coord_shadow; then say "rebuild: would park #$t for the PM — $n fix round(s), PR #$pr still cannot merge ($why); the PR would stay open"; return 0; fi
   rebuild_labels_now "$t"
@@ -616,7 +622,7 @@ rebuild_park_open() {
     || { say "rebuild: #$t could not be parked after its fix rounds — tried again next tick"; return 1; }
   rebuild_ledger_put "$FIX_PARKS" "$pr" "$head" "$(swarm_now)"
   fails=$(rebuild_fix_checks "$t" "$pj" 2>/dev/null | awk -F'\t' 'NF { printf "- %s%s\n", $1, ($2 != "" ? ": " $2 : "") }')
-  swarm_gh issue comment "$t" --repo "$REPO_SLUG" --body "Parked for the PM: PR #$pr had $n fix round(s) on its own branch, the last with its base merged in, and still cannot merge ($why), so no builder is sent to it again (coordinator.fixRounds $FIX_ROUNDS, then one last round). The PR is left open.${fails:+
+  swarm_gh issue comment "$t" --repo "$REPO_SLUG" --body "Parked for the PM: PR #$pr had $n fix round(s) on its own branch${merged} and still cannot merge ($why), so no builder is sent to it again (coordinator.fixRounds $FIX_ROUNDS, then one last round). The PR is left open.${fails:+
 
 Failing checks:
 $fails}" >/dev/null 2>&1 || say "rebuild: #$t could not be told why it parked"
