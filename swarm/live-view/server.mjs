@@ -1437,6 +1437,9 @@ export function doneSummary(rows) {
 // exists. The marker alone is not enough — a wrapper killed before it could
 // write one leaves a record that looks like a running agent forever, which is
 // how a launcher once reported eight running with three alive.
+// run record file -> its end time, for records that have ended (see snapshot).
+const endedAt = new Map()
+
 export function snapshot(now = Date.now()) {
   const live = []
   const claimRows = claimsNow(now) || []
@@ -1446,10 +1449,15 @@ export function snapshot(now = Date.now()) {
   let files = []
   try { files = fs.readdirSync(RUNS).filter((f) => /^claim-.*\.json$/.test(f)) } catch {}
   for (const f of files) {
+    // An ended run never changes, so its end time is read once: re-reading every
+    // record ever written (6,173 on 2026-11-29) froze the page for up to 45 s a call.
+    const endedMs = endedAt.get(f)
+    if (endedMs !== undefined && now - endedMs > KEEP_HOURS * 3600_000) continue
     let run
     try { run = JSON.parse(fs.readFileSync(path.join(RUNS, f), 'utf8')) } catch { continue }
     let ended = null
     try { ended = JSON.parse(fs.readFileSync(path.join(RUNS, f.replace(/\.json$/, '.ended')), 'utf8')) } catch {}
+    if (ended && Number.isFinite(Date.parse(ended.ended_at))) endedAt.set(f, Date.parse(ended.ended_at))
     const isLive = !ended && alive(runPid(run))
     if (!isLive && (!ended || now - Date.parse(ended.ended_at) > KEEP_HOURS * 3600_000)) continue
     guard('title', () => fetchTitle(run.ticket))

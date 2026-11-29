@@ -1165,4 +1165,29 @@ grep -q "getElementById('feed').innerHTML = ''" "$P4/index.html" || bad "the fee
   && ok "planted: the log left undrawn → red" || bad "planted: the log left undrawn and the test cannot see it"
 s="$s0"
 
+echo "--- an ended run is read once: a refresh never re-reads the whole history ---"
+OLD_ISO=$(date -u -v-10H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '-10 hours' +%Y-%m-%dT%H:%M:%SZ)
+R2="$FIX/runs-once"; mkdir -p "$R2"
+printf '{"run_id":"claim-901-a","ticket":"901","child_pid":%s,"started_at":"%s","budget_usd":150,"log":""}\n' "$DEAD" "$OLD_ISO" > "$R2/claim-901-a.json"
+printf '{"exit_code":0,"ended_at":"%s"}\n' "$OLD_ISO" > "$R2/claim-901-a.ended"
+printf '{"run_id":"claim-902-a","ticket":"902","child_pid":%s,"started_at":"%s","budget_usd":150,"log":""}\n' "$DEAD" "$NOW_ISO" > "$R2/claim-902-a.json"
+printf '{"exit_code":0,"ended_at":"%s"}\n' "$NOW_ISO" > "$R2/claim-902-a.ended"
+twice=$(SWARM_RUNS_DIR="$R2" SWARM_REPO=acme/widgets SWARM_TITLES="$FIX/titles.json" SWARM_GH="$BIN/gh" SWARM_PROGRESS_SYNC=1 \
+  SWARM_HOST=laptop SWARM_SERVER_MJS="$SERVER_URLPATH" ALIVE_PID="$$" OLDJSON="$R2/claim-901-a.json" node --input-type=module -e "
+    import { pathToFileURL } from 'node:url'
+    import fs from 'node:fs'
+    const { snapshot } = await import(pathToFileURL(process.env.SWARM_SERVER_MJS).href)
+    const a = snapshot()
+    // The old record is made unreadable: a refresh that re-reads it would now drop it
+    // silently, so the proof is that the second refresh still never opened it.
+    fs.chmodSync(process.env.OLDJSON, 0)
+    let opened = 0; const real = fs.readFileSync
+    fs.readFileSync = (p, ...r) => { if (String(p) === process.env.OLDJSON) opened++; return real(p, ...r) }
+    const b = snapshot()
+    fs.readFileSync = real; fs.chmodSync(process.env.OLDJSON, 0o644)
+    console.log(JSON.stringify({ a: a.done.map((d) => d.ticket), b: b.done.map((d) => d.ticket), opened }))")
+want "the first refresh shows the recent finished run" '["902"]' "$(printf '%s' "$twice" | jq -c .a)"
+want "the second refresh still shows it"               '["902"]' "$(printf '%s' "$twice" | jq -c .b)"
+want "and never opens the old ended record again"     "0"       "$(printf '%s' "$twice" | jq .opened)"
+
 suite_end "$FAILED"
