@@ -333,6 +333,60 @@
           ]
         }
       }
+    },
+    "testDeferred": {
+      "description": "Only for a task whose tests the plan marks `provenBy`: a whole-part test that passes only once later tasks have landed. Commit the test alone, failing, and change nothing else. The driver runs `command` at testCommit and requires it to FAIL, then requires it to pass at the end of the task `provenBy` names, in the version of the test that task holds. Refused on a task the plan does not mark, when the task changed any file but its tests, and when the test already passes at testCommit.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "test",
+        "command",
+        "testCommit",
+        "failedBefore",
+        "redOutput"
+      ],
+      "properties": {
+        "test": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "file",
+            "behaviour",
+            "redWhen"
+          ],
+          "properties": {
+            "file": {
+              "type": "string",
+              "minLength": 1
+            },
+            "behaviour": {
+              "type": "string",
+              "minLength": 1
+            },
+            "redWhen": {
+              "description": "The production change that makes this test fail — the fix deleted, not a typo introduced. A test whose author cannot name one is measuring the shape of the code.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "testCommit": {
+          "description": "The commit that adds the test, and nothing else. The driver runs the test in a copy of this commit and requires it to fail.",
+          "type": "string",
+          "minLength": 7
+        },
+        "failedBefore": {
+          "const": true
+        },
+        "redOutput": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     }
   },
   "if": {
@@ -366,6 +420,11 @@
       {
         "required": [
           "trunkMerge"
+        ]
+      },
+      {
+        "required": [
+          "testDeferred"
         ]
       }
     ]

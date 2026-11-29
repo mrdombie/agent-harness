@@ -127,6 +127,7 @@ Every field the contract has; `additionalProperties` is false, so no other.
 - `tasks[].tests[].file` (required): string
 - `tasks[].tests[].behaviour` (required): string
 - `tasks[].tests[].redWhen`: string
+- `tasks[].tests[].provenBy`: string
 - `tasks[].risks`: list of string
 - `tasks[].item`: string
 - `tasks[].group`: string

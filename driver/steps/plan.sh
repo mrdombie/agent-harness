@@ -283,6 +283,73 @@ _driver_plan_resend() {
   driver_ai_step "$1" plan "$note"
 }
 
+# A TEST ONLY LATER TASKS CAN TURN GREEN IS DEFERRED IN THE PLAN (`tests[].provenBy`), and
+# what may be deferred is decided here, from the plan's own fields. A whole-part test ("no
+# Reconnect control anywhere") passes only once several removals have landed, so the task
+# that writes it has no green commit of its own; twice in two days a build parked asking
+# the PM where to prove it, and got the same answer. The plan cannot run a test, so the
+# rule it can check is who is allowed to defer: a task that writes nothing but the test.
+# A task that changes any other file could turn its own test green, and proves it red then
+# green as every task does. The build step checks the rest by running it (steps/build.sh).
+#
+# The order a list's tasks build in, wherever they came in the answer: the one sort
+# _driver_plan_build_whole applies, and the order "a later task" is read in.
+DRIVER_PLAN_TASK_RANK='def rank: (.item // "") as $i
+  | if $i == "foundation" then 0 elif $i == "cleanup" then 1e9
+    elif ($i | test("^F[0-9]+$")) then ($i[1:] | tonumber) else 1e8 end;'
+
+# _driver_plan_deferred_problems <plan.json> — what is wrong with the tests it defers, one a line.
+_driver_plan_deferred_problems() {
+  jq -r "$DRIVER_PLAN_TASK_RANK"'
+    # In the order the build takes them (_driver_plan_build_whole sorts by item).
+    (.tasks // [] | sort_by(rank)) as $t
+    | $t | to_entries[] | .key as $at | .value as $k
+    | [$k.tests[]? | select(has("provenBy"))] as $d
+    | select(($d | length) > 0)
+    | ($d | map(.provenBy) | unique) as $to
+    | ([$k.tests[]?.file | ltrimstr("./")]) as $tf
+    | ([$k.files[]?.path | ltrimstr("./")] - $tf) as $other
+    | "task \"\($k.title)\"" as $who
+    | (if ($other | length) > 0 then
+         "\($who) marks `provenBy` on a test its own change could turn green: it also changes \($other | join(", ")). Only a task that writes nothing but the test may defer it; a task that changes code proves its own test red then green, so drop `provenBy` or move the test to a task of its own"
+       else empty end),
+      (if ($d | length) < ($k.tests | length) then
+         "\($who) defers some of its tests and not others: a task that defers writes nothing but deferred tests, each with the same `provenBy`"
+       else empty end),
+      (if ($to | length) > 1 then
+         "\($who) defers its tests to more than one task (\($to | map("\"" + . + "\"") | join(", "))): one task defers to one later task"
+       else empty end),
+      ($to[] | . as $x | [$t | to_entries[] | select(.value.title == $x) | .key] as $hit
+         | if ($hit | length) == 0 then
+             "\($who) defers its test to \"\($x)\", which is the title of no task in this plan: `provenBy` is the exact title of the later task that turns the test green"
+           elif ($hit | length) > 1 then
+             "\($who) defers its test to \"\($x)\", a title \($hit | length) tasks share: give the task that turns it green a title of its own"
+           elif $hit[0] <= $at then
+             "\($who) defers its test to \"\($x)\", which is not built after it (tasks build in order: any foundation, F1, F2…, then cleanup): `provenBy` names a later task"
+           elif ([$t[$hit[0]].tests[]? | has("provenBy")] | any) then
+             "\($who) defers its test to \"\($x)\", which defers its own: name a task that changes code and proves it"
+           else empty end)
+  ' "$1" 2>/dev/null
+}
+
+# _driver_plan_deferred <ticket> <plan.json> — sent back once with what is wrong, then refused.
+_driver_plan_deferred() {
+  local t="$1" ans="$2" probs note rc=0
+  probs=$(_driver_plan_deferred_problems "$ans")
+  [ -n "$probs" ] || return 0
+  note="$(driver_state_dir "$t")/steps/plan.deferred-note.md"
+  printf 'SENT BACK ONCE: the plan defers a test it may not defer.\n\n%s\n\nGive the same answer again with these fixed.\n' \
+    "$(printf '%s\n' "$probs" | sed 's/^/- /')" > "$note"
+  driver_say "↩ plan: it defers a test it may not defer — $(printf '%s' "$probs" | paste -sd';' - | sed 's/;/; /g') — asked once more"
+  driver_ai_step "$t" plan "$note" || rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
+  probs=$(_driver_plan_deferred_problems "$ans")
+  [ -n "$probs" ] || return 0
+  driver_say "✋ plan: asked once and it still defers a test it may not defer — $(printf '%s' "$probs" | paste -sd';' - | sed 's/;/; /g')"
+  driver_state_set "$t" park_note "the plan defers a test it may not defer (provenBy): $(printf '%s' "$probs" | paste -sd';' -)"
+  return "$DRIVER_E_REFUSED"
+}
+
 # _driver_plan_list_problems <ticket> <plan.json> <labels-csv> <title> <body> — what is wrong
 # with how the plan builds its list, one a line. A part of a split checks only that its plan runs its
 # item's steps; any other plan checks its list, and a feature ticket must have one.
@@ -374,9 +441,7 @@ _driver_plan_shape() {
 _driver_plan_build_whole() {
   local t="$1" ans="$2"
   driver_state_set "$t" build_whole 1
-  jq '.tasks |= sort_by((.item // "") as $i
-      | if $i == "foundation" then 0 elif $i == "cleanup" then 1e9
-        elif ($i | test("^F[0-9]+$")) then ($i[1:] | tonumber) else 1e8 end)' "$ans" > "$ans.tmp" && mv "$ans.tmp" "$ans"
+  jq "$DRIVER_PLAN_TASK_RANK"' .tasks |= sort_by(rank)' "$ans" > "$ans.tmp" && mv "$ans.tmp" "$ans"
   swarm_gh issue comment "$t" --repo "$REPO_SLUG" --body "$(feature_list_comment "$(driver_state_dir "$t")/features.json")" >/dev/null 2>&1 || true
 }
 
@@ -490,6 +555,11 @@ driver_step_plan() { # <ticket>
   rc=0; driver_ai_step "$t" plan || rc=$?
   [ "$rc" -eq 0 ] || return "$rc"
   ans="$(driver_state_dir "$t")/steps/plan.json"
+
+  # A DEFERRED TEST (provenBy) IS HELD TO ITS RULE FIRST, so the answer given again goes
+  # through every check below.
+  rc=0; _driver_plan_deferred "$t" "$ans" || rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
 
   # A SCREEN CHANGE WRITES ITS CHECKLIST UP FRONT: per screen state it touches, how it
   # handles loading, failure, a retry in flight, empty and phone width. Sent back once;

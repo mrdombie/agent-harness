@@ -122,9 +122,18 @@ Every field the contract has; `additionalProperties` is false, so no other.
 - `gitActions`: list of object
 - `gitActions[].action` (required): one of "commitMerge", "resetTo", "dropLocalCommits"
 - `gitActions[].sha`: string
+- `testDeferred`: object
+- `testDeferred.test` (required): object
+- `testDeferred.test.file` (required): string
+- `testDeferred.test.behaviour` (required): string
+- `testDeferred.test.redWhen` (required): string
+- `testDeferred.command` (required): string
+- `testDeferred.testCommit` (required): string
+- `testDeferred.failedBefore` (required): true
+- `testDeferred.redOutput` (required): string
 
 Conditional:
-- when `status` is "built": requires `changed`, `changelog`; exactly one of `testFirst`, `testOnly`, `noCode`, `trunkMerge`
+- when `status` is "built": requires `changed`, `changelog`; exactly one of `testFirst`, `testOnly`, `noCode`, `trunkMerge`, `testDeferred`
 - otherwise: requires `question`
 <!-- fields:end -->
 

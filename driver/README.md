@@ -295,6 +295,20 @@ even when inherited. A push still refused falls back to a bundle under
   project's typecheck (`driver.proofTypecheck`, else the typecheck among its
   `gates`), because a runner that strips types passes a test the compiler rejects.
   A test that does not compile goes back to `build`, and the retry is told why.
+- **A test only later tasks can turn green is deferred in the plan, and still proved.**
+  A whole-part test ("nothing of the old thing is left anywhere") passes only once
+  several removal tasks have landed, so its own task has no green commit; builds
+  parked asking where to prove it. A plan test may name the later task that turns it
+  green (`tests[].provenBy`, that task's title). The plan step refuses it on a task
+  that changes any file but its tests (sent back once, then parked): a task that
+  changes code could turn its own test green and proves it as every task does. The
+  build step takes the deferring task's `testDeferred` answer only where the plan
+  marked it, requires its commits to touch nothing but its tests, and runs the test
+  at its own commit, where it must **fail**. Once the named task is proved on its own
+  test, the deferred one is run again, in the version that task holds: **fail** at
+  the test's own commit, **pass** at the named task's end. Still failing, the named
+  task is sent back, told which test from which task. Every task between is proved
+  red then green on its own test, so no commit goes unproven.
 - **Every pull request carries its proof** (`scripts/pr-proof.sh`). Each red/green
   proof keeps its command and the tail of what each half printed on the task's
   `.proved` record, and self-check keeps each green gate's command and output

@@ -1,0 +1,91 @@
+{
+  "step": "plan",
+  "skills": [
+    "superpowers:writing-plans"
+  ],
+  "status": "planned",
+  "designSource": "ticket-body",
+  "premise": {
+    "verdict": "still-true",
+    "evidence": "src/import/Settings.tsx:40, Reports.tsx:71 and Billing.tsx:18 each still render <OldImport />"
+  },
+  "tasks": [
+    {
+      "title": "No screen offers the old import",
+      "files": [
+        {
+          "path": "src/import/no-old-import.test.tsx",
+          "action": "create"
+        }
+      ],
+      "tests": [
+        {
+          "file": "src/import/no-old-import.test.tsx",
+          "behaviour": "none of the three screens renders the old import control",
+          "redWhen": "any one of the three screens keeps its old import control",
+          "provenBy": 4
+        }
+      ]
+    },
+    {
+      "title": "Settings drops the old import",
+      "files": [
+        {
+          "path": "src/import/Settings.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "src/import/Settings.test.tsx",
+          "action": "modify"
+        }
+      ],
+      "tests": [
+        {
+          "file": "src/import/Settings.test.tsx",
+          "behaviour": "Settings renders no old import control",
+          "redWhen": "the old import control is rendered by Settings again"
+        }
+      ]
+    },
+    {
+      "title": "Reports drops the old import",
+      "files": [
+        {
+          "path": "src/import/Reports.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "src/import/Reports.test.tsx",
+          "action": "modify"
+        }
+      ],
+      "tests": [
+        {
+          "file": "src/import/Reports.test.tsx",
+          "behaviour": "Reports renders no old import control",
+          "redWhen": "the old import control is rendered by Reports again"
+        }
+      ]
+    },
+    {
+      "title": "Billing drops the old import",
+      "files": [
+        {
+          "path": "src/import/Billing.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "src/import/Billing.test.tsx",
+          "action": "modify"
+        }
+      ],
+      "tests": [
+        {
+          "file": "src/import/Billing.test.tsx",
+          "behaviour": "Billing renders no old import control",
+          "redWhen": "the old import control is rendered by Billing again"
+        }
+      ]
+    }
+  ]
+}
