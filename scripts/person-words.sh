@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # person-words.sh — how a person's comment is read, in one place. Sourced by
 # scripts/person-stop.sh (does a person's word stop the work?) and driver/ai-step.sh
 # (which answers bind every step?), so the two read the same comment the same way.
