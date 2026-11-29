@@ -19,6 +19,7 @@ how a change is seen to work before anyone says it does.
 - The ticket: {{TICKET}}
 - Why it was sized quick, and the files it named: {{SIZE}}
 - This project: {{PROJECT_FACTS}}
+- Its structure: {{ARCHITECTURE}}
 
 ## Make the change the ticket states
 
