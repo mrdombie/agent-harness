@@ -116,9 +116,19 @@ want "and nothing is said"                      "" "$out"
 
 echo "--- a later PM answer that names no stop clears it ---"
 world "[$HANDOFF"',{"created_at":"2026-10-22T18:00:00Z","user":'"$PERSON"',"body":"**Critical (lost data):** fold."},
-  {"created_at":"2026-10-22T19:00:00Z","user":'"$PERSON"',"body":"## PM answer (2026-10-22)\nFixed at abc1234; the key now carries memberUserId. Ship it."}]' '[]' '[]' "$READY"
+  {"created_at":"2026-10-22T19:00:00Z","user":'"$PERSON"',"body":"## PM answer (2026-10-22)\nFixed at abc1234; the key now carries memberUserId. Ship it."}]' '[]' '[{"event":"committed","committer":{"date":"2026-10-22T18:30:00Z"}}]' "$READY"
 run "$T" "$N"
-want "cleared by the person"                    "0" "$rc"
+want "cleared by the person, the fix pushed after the finding" "0" "$rc"
+# 2026-11-29: "## PM answer: Fix these in #21712, then ship" with nothing pushed was read as a
+# clearing; the resumed run shipped and auto-merge took the Critical to develop.
+world "[$HANDOFF"',{"created_at":"2026-10-22T18:00:00Z","user":'"$PERSON"',"body":"**Critical (lost data):** fold."},
+  {"created_at":"2026-10-22T19:00:00Z","user":'"$PERSON"',"body":"## PM answer\n**Fix these in #50, then ship.**"}]' '[]' '[]' "$READY"
+run "$T" "$N"
+want "a PM answer saying what to fix, with nothing pushed since, leaves it open" "1" "$rc"
+world "[$HANDOFF"',{"created_at":"2026-10-22T18:00:00Z","user":'"$PERSON"',"body":"**Critical (lost data):** fold."},
+  {"created_at":"2026-10-22T19:00:00Z","user":'"$PERSON"',"body":"## PM answer\n**Fix these in #50, then ship.**"}]' '[]' '[{"event":"committed","committer":{"date":"2026-10-22T17:00:00Z"}}]' "$READY"
+run "$T" "$N"
+want "  and a commit from before the finding is not a fix of it" "1" "$rc"
 world "[$HANDOFF"',{"created_at":"2026-10-22T18:00:00Z","user":'"$PERSON"',"body":"**Critical (lost data):** fold."},
   {"created_at":"2026-10-22T19:00:00Z","user":'"$PERSON"',"body":"Thanks, looking."}]' '[]' '[]' "$READY"
 run "$T" "$N"
@@ -156,7 +166,7 @@ want "a Critical after a Cleared blocks again"   "1" "$rc"
 want_in "naming the later finding"               "pm named a blocking finding on #5 on 2026-10-22: $FIND" "$out"
 world "[$HANDOFF,$(c 2026-10-22T19:00:00Z "  ## **PM answer** (2026-10-22)
 The Critical: a restore drops the gate's findings — fixed. Ship.")]" \
-  "[$(c 2026-10-22T18:00:00Z "$FIND")]" '[]' "$READY"
+  "[$(c 2026-10-22T18:00:00Z "$FIND")]" '[{"event":"committed","committer":{"date":"2026-10-22T18:30:00Z"}}]' "$READY"
 run "$T" "$N"
 want "a PM answer on the ticket clears the PR's older Critical, and raises none itself" "0" "$rc"
 

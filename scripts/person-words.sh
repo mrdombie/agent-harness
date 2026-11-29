@@ -4,8 +4,13 @@
 #
 # PERSON_WORDS_JQ is jq definitions, prepended to a filter:
 #   person_opener   the body opens, after whitespace or markdown, with "Cleared:" or
-#                   "PM answer": a person's call. It never raises a finding, and it
-#                   clears every finding a person named before it.
+#                   "PM answer": a person's call. It never raises a finding.
+#   clears_outright "Cleared:": clears every finding a person named before it.
+#   pm_answer       "PM answer": clears a finding before it only once the pull request
+#                   has a commit after that finding (person-stop.sh). On 2026-11-29 a
+#                   "## PM answer: Fix these in #21712, then ship" was read as clearing
+#                   the Critical it asked to have fixed; the resumed run shipped with
+#                   nothing pushed, and auto-merge took the Critical to develop.
 #   owner_answered  the body opens with the driver's "**The owner answered**" relay.
 #   finding_line    a line that GRADES a Critical: "Critical:", "Critical (why):",
 #                   "Critical —", "[Critical]", "grade: Critical". Not a count of none
@@ -18,6 +23,8 @@
 # shellcheck disable=SC2034
 PERSON_WORDS_JQ='
   def person_opener: (. // "") | test("^[\\s#*_]*(Cleared[*_]*\\s*:|PM answer\\b)"; "i");
+  def clears_outright: (. // "") | test("^[\\s#*_]*Cleared[*_]*\\s*:"; "i");
+  def pm_answer: (. // "") | test("^[\\s#*_]*PM answer\\b"; "i");
   def owner_answered: (. // "") | test("^\\s*\\*\\*The owner answered\\*\\*");
   def finding_line:
     ( test("(?<![/\\w])\\[\\s*Critical\\s*\\]")
