@@ -33,6 +33,16 @@ declare -F driver_state_dir >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE
 
 FEATURE_LIST_MARK='<!-- harness:feature-list -->'
 FEATURE_LIST_BROWSER_RE='(^|/)(e2e|playwright|cypress)(/|$)|\.e2e\.|\.(cy|pw)\.[jt]sx?$'
+# A PROJECT SAYS WHICH OF ITS FILES ARE BROWSER CHECKS. The default calls every file under an
+# e2e/ folder one, but a project may keep plain unit tests there: on 2026-11-28 Maktura's
+# e2e/utils/selected-tabs.test.ts, run in the required unit lane, was refused as a browser
+# check and a Revenue fix round parked. `driver.browserTestPattern` (an ERE) replaces it.
+feature_list_browser_re() {
+  local re=""
+  [ -n "${HARNESS_CFG:-}" ] && [ -f "$HARNESS_CFG" ] &&
+    re=$(jq -r '.driver.browserTestPattern // empty | strings' "$HARNESS_CFG" 2>/dev/null)
+  printf '%s' "${re:-$FEATURE_LIST_BROWSER_RE}"
+}
 
 # AN ITEM ALREADY BUILT NEEDS NO TASK. A fix round's plan has tasks only for the red checks
 # handed to it, and every item of its list was built by the run that shipped the pull request.
@@ -92,7 +102,7 @@ feature_list_problems() { # <plan.json> [built.json]
   # behaviours of one screen or tab into one item with more steps. 0 switches it off.
   local max="${FEATURE_LIST_MAX:-${DRIVER_PLAN_FEATURES_MAX:-6}}"
   case "$max" in ''|*[!0-9]*) max=6 ;; esac
-  out=$(jq -r --arg br "$FEATURE_LIST_BROWSER_RE" --argjson built "$built" --argjson known "$known" --argjson max "$max" '
+  out=$(jq -r --arg br "$(feature_list_browser_re)" --argjson built "$built" --argjson known "$known" --argjson max "$max" '
     (.features // []) as $f | (.tasks // []) as $t | ([$f[].id]) as $ids
     | ([$t[] | select(.item == "foundation")] | length) as $nf
     | (.foundation.built == true) as $fb
