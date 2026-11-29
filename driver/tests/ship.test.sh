@@ -988,18 +988,26 @@ want_in "the park names the person and their words" 'put this back to draft on 2
 want "and parks for the person, not the machine"  "pm" "$(driver_state_get 731 park_cause)"
 rm -f "$FIX/person-stop.out" "$FIX/person-stop.rc"; printf '[]\n' > "$FIX/gh/prs.json"
 
-echo "--- a person's Critical newer than the review makes ship refuse at the hand-off ---"
+echo "--- a person's Critical newer than the review stops the hand-off, and goes to fix ---"
+# Whole cases, on the real read of a person's stop: ship-person-findings.test.sh.
 setup_wt 732
 driver_state_put 732 review '{"verdict":"SHIP","findings":[]}'; driver_state_bump 732 review
 for st in start plan build self-check review record; do driver_state_done 732 "$st"; done
 printf 'pm named a blocking finding on #732 on 2026-10-22: Critical (lost data): erasing one member deletes another'"'"'s facts\n' > "$FIX/person-stop.out"
+printf '{"login":"pm","where":"#732","at":"2026-10-22T18:00:00Z","line":"Critical (lost data): erasing one member","body":"Critical (lost data): erasing one member deletes another member facts"}\n' > "$FIX/person-stop.findings"
 printf '1\n' > "$FIX/person-stop.rc"; : > "$GH_LOG"
 out=$(driver_step_ship 732 2>&1); rc=$?
-want "a SHIP verdict does not outvote a person's Critical" "24" "$rc"
+want "a SHIP verdict does not outvote a person's Critical: back to fix" "30" "$rc"
 want_not_in "the PR is never readied or armed"    'pr ready|pr merge' "$(cat "$GH_LOG")"
-want_in "the refusal names the finding"           'Critical \(lost data\)' "$out"
+want_in "the stop names the finding"              'Critical \(lost data\)' "$out"
 want_not_in "no hand-off is announced"            'Handed off at' "$(cat "$GH_LOG")"
-rm -f "$FIX/person-stop.out" "$FIX/person-stop.rc"
+# A stop read whose findings come back as something else is unread, never a fix round.
+printf 'not json\n' > "$FIX/person-stop.findings"; : > "$GH_LOG"
+driver_state_put 732 review '{"verdict":"SHIP","findings":[]}'
+rc=0; driver_step_ship 732 >/dev/null 2>&1 || rc=$?
+want "findings that cannot be read hold"          "26" "$rc"
+want_not_in "and nothing is readied or armed"     'pr ready|pr merge' "$(cat "$GH_LOG")"
+rm -f "$FIX/person-stop.out" "$FIX/person-stop.rc" "$FIX/person-stop.findings"
 
 echo "--- a stop that cannot be read holds, as a stop does ---"
 setup_wt 733

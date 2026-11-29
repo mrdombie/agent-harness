@@ -534,10 +534,74 @@ _driver_ship_proof_check() {
   bash "${DRIVER_PR_PROOF:-$KIT_ROOT/scripts/pr-proof.sh}" check ${ta[@]+"${ta[@]}"} --body-file -
 }
 
+# _driver_ship_person_to_fix <ticket> <pr> <person-stop's check output> — a person's
+# blocking finding nobody has fixed goes to the fix step, whole; it does not park.
+#   0  sent back: the findings are on the review record for fix, then review, then ship
+#   1  not this path (another stop beside it, or ship's rounds are spent): park as before
+#   2  the findings could not be read in full
+#   3  this run fixed them and a person has not cleared them: parked for the PM, note set
+# 2026-11-29: a second review named a Critical and four Majors on a PR. Ship parked
+# with nothing fixed; the PM's answer set the ticket ready, the run resumed with every
+# step done, went straight to ship and landed all five.
+# ONLY WHEN EVERY STOP IS A FINDING: a do-not-merge label, a person's draft or a hold
+# label is a person saying "not yet", and no fix round answers that.
+# THE FIX DOES NOT CLEAR IT. A person's stop is theirs to clear (22 Oct), so after the
+# fix round ship still readies and arms nothing: it parks for the PM, saying the
+# findings were fixed here and that a comment starting 'Cleared:' lets it land.
+# Bounded by ship's own rounds (ship_rework, DRIVER_MAX_REVIEW_ROUNDS).
+_driver_ship_person_to_fix() {
+  local t="$1" pr="$2" out="$3" rows rc=0 n key head fixes done_rounds f list
+  [ -z "$(printf '%s\n' "$out" | sed '/^$/d' | grep -vE '^[^ ]+ named a blocking finding on ')" ] || return 1
+  # shellcheck disable=SC2086
+  rows=$(bash "${DRIVER_PERSON_STOP:-$KIT_ROOT/scripts/person-stop.sh}" findings "$t" $pr 2>/dev/null) || rc=$?
+  [ "$rc" -eq 1 ] || return 2
+  n=$(printf '%s\n' "$rows" | jq -s '[.[] | select(type == "object" and ((.body // "") != ""))] | length' 2>/dev/null)
+  case "$n" in ''|*[!0-9]*|0) return 2 ;; esac
+  key=$(printf '%s\n' "$rows" | jq -rs '[.[] | "\(.at // "") \(.where // "") \(.login // "")"] | sort | join("|")' 2>/dev/null)
+  list=$(printf '%s\n' "$rows" | jq -rs '[.[] | "\(.login // "a person") on \(.where // "?")"] | unique | join(", ")' 2>/dev/null)
+  head=$(git -C "$(driver_state_get "$t" worktree)" rev-parse HEAD 2>/dev/null)
+  fixes=$(driver_state_count "$t" fix)
+  if [ "$(driver_state_get "$t" person_fix_key)" = "$key" ] && [ "$(driver_state_get "$t" person_fix_head)" != "$head" ] \
+     && [ "${fixes:-0}" -gt "$(driver_state_get "$t" person_fix_round | sed 's/[^0-9]//g; s/^$/0/')" ]; then
+    driver_say "✋ ship: the $n finding(s) a person named ($list) were fixed in this run, pushed at $(printf '%s' "$head" | cut -c1-8) — and a person's stop is theirs to clear, so nothing is readied or armed."
+    driver_state_set "$t" park_note "Fixed in this run, and needs the person who stopped it to clear it: the $n blocking finding(s) a person named ($list) went through a fix round, each with its proof, and the fix is pushed${pr:+ on PR #$pr} at $(printf '%s' "$head" | cut -c1-8). Read the fix, then clear it with a comment starting 'Cleared:' on the ticket or the PR and set the ticket ready; the next run readies and arms it. Nothing lands until then."
+    driver_state_set "$t" park_cause pm
+    return 3
+  fi
+  done_rounds=$(driver_state_count "$t" ship_rework)
+  if [ "${done_rounds:-0}" -ge "$DRIVER_MAX_REVIEW_ROUNDS" ]; then
+    driver_say "   ship: $done_rounds extra fix round(s) from ship already ran and a person's finding still has no fix — parked for the PM."
+    return 1
+  fi
+  # ON THE REVIEW RECORD, where the fix step reads what blocks: the whole comment, never
+  # check's one line of it. Critical, the only grade a person's finding is read as.
+  f="$(driver_state_dir "$t")/steps/review.json"
+  [ -s "$f" ] || printf '{"verdict":"BLOCKED","findings":[]}\n' > "$f"
+  printf '%s\n' "$rows" | jq -s --slurpfile r "$f" '
+    [ to_entries[] | .value as $p
+      | { id: "person-\(.key + 1)", grade: "critical", person: true,
+          file: "(\($p.where // "a comment"), not a file)", line: 0,
+          summary: "\($p.login // "a person") named this on \($p.where // "?") at \($p.at // "?"). The whole comment follows; fix EVERY finding it lists, whatever its grade, not only the line that grades the Critical:\n\($p.body)",
+          reason: "A person named it after this change was reviewed, and a person\u0027s stop wins over the machine: ship readies and arms nothing while it stands.",
+          fix: "Fix each finding the comment lists in this change, each with a test that fails without its fix. The person clears it afterwards with a comment starting \u0027Cleared:\u0027." } ] as $new
+    | $r[0] | .verdict = "BLOCKED"
+    | .findings = ([(.findings // [])[] | select((.person // false) != true)] + $new)' > "$f.t" 2>/dev/null \
+    && mv "$f.t" "$f" || { rm -f "$f.t"; return 2; }
+  driver_state_set "$t" person_fix_key "$key"
+  driver_state_set "$t" person_fix_head "$head"
+  driver_state_set "$t" person_fix_round "${fixes:-0}"
+  driver_state_bump "$t" ship_rework
+  driver_state_set "$t" park_note ""
+  driver_say "↩ ship: $n blocking finding(s) a person named ($list) have no fix yet — back to fix with each comment whole, then review, then ship again (ship's round $((done_rounds + 1)) of $DRIVER_MAX_REVIEW_ROUNDS). A person still clears it after the fix."
+  return 0
+}
+
 # _driver_ship_person_stop <ticket> <branch> [<pr>] — 0 when no person has stopped it.
 # A PERSON'S STOP WINS OVER THE MACHINE: a do-not-merge label, a draft a person made, or
-# a Critical a person named since the last hand-off parks the run for that person —
-# never readied, armed or pushed onto a PR that would land it. mergeFirst relaxes none.
+# a Critical a person named since the last hand-off is never readied, armed or pushed
+# onto a PR that would land it. A label, a draft or a hold parks the run for that
+# person; a finding alone goes to the fix step first (_driver_ship_person_to_fix) and
+# parks for the person to clear once fixed. mergeFirst relaxes none.
 _driver_ship_person_stop() {
   local t="$1" branch="$2" pr="${3:-}" out rc=0
   if [ -z "$pr" ]; then
@@ -559,6 +623,14 @@ _driver_ship_person_stop() {
          driver_state_set "$t" park_cause hold
          return "$DRIVER_E_REFUSED"
        fi
+       local pfrc=0; _driver_ship_person_to_fix "$t" "$pr" "$out" || pfrc=$?
+       case "$pfrc" in
+         0) return "$DRIVER_E_REWORK" ;;
+         2) driver_say "✋ ship: the finding(s) a person named on #$t${pr:+ / PR #$pr} could not be read in full, so they cannot go to the fix step. Nothing is readied or armed."
+            driver_state_set "$t" park_note "could not read in full the finding(s) a person named on #$t${pr:+ / PR #$pr}, to hand them to the fix step"
+            return "$DRIVER_E_UNREAD" ;;
+         3) return "$DRIVER_E_REFUSED" ;;
+       esac
        driver_state_set "$t" park_note "Needs the person who stopped it: $(printf '%s' "$out" | tr '\n' ' ')— fix what they named and have them clear it (a '## PM answer' or a comment starting 'Cleared:'), take the label off, or ready the PR themselves."
        driver_state_set "$t" park_cause pm
        return "$DRIVER_E_REFUSED" ;;
