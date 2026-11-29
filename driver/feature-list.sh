@@ -34,9 +34,9 @@ declare -F driver_state_dir >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE
 FEATURE_LIST_MARK='<!-- harness:feature-list -->'
 FEATURE_LIST_BROWSER_RE='(^|/)(e2e|playwright|cypress)(/|$)|\.e2e\.|\.(cy|pw)\.[jt]sx?$'
 # A PROJECT SAYS WHICH OF ITS FILES ARE BROWSER CHECKS. The default calls every file under an
-# e2e/ folder one, but a project may keep plain unit tests there: on 2026-11-28 Maktura's
-# e2e/utils/selected-tabs.test.ts, run in the required unit lane, was refused as a browser
-# check and a Revenue fix round parked. `driver.browserTestPattern` (an ERE) replaces it.
+# e2e/ folder one, but a project may keep plain unit tests there: on 2026-11-28 a project's
+# e2e/utils/selected-tabs.test.ts, run in its required unit lane, was refused as a browser
+# check and a fix round parked. `driver.browserTestPattern` (an ERE) replaces it.
 feature_list_browser_re() {
   local re=""
   [ -n "${HARNESS_CFG:-}" ] && [ -f "$HARNESS_CFG" ] &&
