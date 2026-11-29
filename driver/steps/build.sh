@@ -234,6 +234,38 @@ _driver_typecheck_run() {
   ! _driver_tool_crashed "$tc_rc" "$outf" || tc_crash=1
   return 0
 }
+# A TYPE ERROR THE BASE ALREADY HAD IS NOT THE CHANGE'S. On 2026-11-28 develop carried a
+# broken billing test fixture for an hour; a Revenue build whose tasks were proved on
+# commits from that hour was refused 5 times as "does not type-check" on a file it never
+# touched, and parked. So when the tree with the change fails the typecheck, the base is
+# checked too, without the task's test file (its errors always count), and only error lines
+# the base does not have are the change's. Every error line already in the base: tc_rc=0.
+_driver_typecheck_error_set() { # <output file> <tree> — error lines, tree path stripped, sorted
+  grep -E 'error TS[0-9]+|: error' "$1" 2>/dev/null | sed -e "s#$2/##g" -e 's/[[:space:]]*$//' | sort -u
+}
+_driver_typecheck_only_base() { # <with-change out> <its tree> <base out> <base tree>
+  local a b
+  a=$(_driver_typecheck_error_set "$1" "$2"); [ -n "$a" ] || return 1
+  b=$(_driver_typecheck_error_set "$3" "$4"); [ -n "$b" ] || return 1
+  [ -z "$(comm -23 <(printf '%s\n' "$a") <(printf '%s\n' "$b"))" ]
+}
+# _driver_typecheck_excuse_base <repo> <base> <test file> <tmp> <command> — reads and may
+# clear tc_rc after _driver_typecheck_run on "$tmp/after".
+_driver_typecheck_excuse_base() {
+  local repo="$1" base="$2" tfile="$3" tmp="$4" tc="$5" a_rc="$tc_rc" b_rc b_crash
+  [ "$a_rc" -ne 0 ] && [ "$a_rc" -ne 124 ] && [ "$tc_crash" -eq 0 ] || return 0
+  [ -d "$tmp/before" ] || return 0
+  # The base often holds the test commit itself (base is the change's parent), so the
+  # test file is taken out, never restored: its errors are always the change's.
+  rm -f "$tmp/before/$tfile"
+  _driver_typecheck_run "$tmp/before" "$tc" "$tmp/typecheck-base.out"
+  b_rc=$tc_rc b_crash=$tc_crash
+  tc_rc=$a_rc tc_crash=0
+  [ "$b_crash" -eq 0 ] && [ "$b_rc" -ne 0 ] && [ "$b_rc" -ne 124 ] || return 0
+  _driver_typecheck_only_base "$tmp/typecheck.out" "$tmp/after" "$tmp/typecheck-base.out" "$tmp/before" || return 0
+  driver_say "proof: every type error with the change is already in the tree without it, so it is the base's, not the change's: $(_driver_typecheck_lines "$tmp/typecheck.out")" >&2
+  tc_rc=0
+}
 _driver_typecheck_crash_line() { # <command> <exit code> <output lines>
   printf 'machine fault, not the change: the typecheck (%s) died (exit %s) and died again when taken once more: %s\n' "$1" "$2" "$3"
 }
@@ -571,6 +603,7 @@ _driver_prove_red_green_at() {
   if [ "$rc_red" -ne 0 ] && [ "$rc_red" -ne 124 ] && [ "$rc_green" -eq 0 ] && [ -n "$tc" ]; then
     _driver_typecheck_run "$tmp/after" "$tc" "$tmp/typecheck.out"
     tc_out=$(_driver_typecheck_lines "$tmp/typecheck.out")
+    _driver_typecheck_excuse_base "$repo" "$base" "$tfile" "$tmp" "$tc"
   fi
 
   # A DATABASE THAT COULD NOT BE MADE IS NOT A RED: the test never ran against one.

@@ -538,6 +538,34 @@ cfg ".driver.proofTypecheck = $(jq -Rn --arg c "$TC" '$c')"
 rc=0; driver_prove_red_green "$REPO" tc.test.sh "$TC_TEST" "$TC_IMPL" "bash tc.test.sh" >/dev/null 2>&1 || rc=$?
 want "a real type error is still the change's"          "6" "$rc"
 
+echo "--- a type error the base already had is not the change's ---"
+# 2026-11-28: a Revenue build was refused 5 times as "does not type-check" on a billing
+# test fixture develop had broken for an hour, a file the change never touched.
+TCB='r=0; if [ -f basebroken.txt ]; then echo "billing.test.tsx(15,7): error TS2741: Property trialEndsAt is missing."; r=2; fi; if [ -f newbroken.txt ]; then echo "people.ts(4,1): error TS2322: Type string is not number."; r=2; fi; exit $r'
+printf 'x\n' > "$REPO/basebroken.txt"; printf 'no\n' > "$REPO/bb.txt"; printf 'no\n' > "$REPO/bb2.txt"
+git -C "$REPO" add basebroken.txt bb.txt bb2.txt; git -C "$REPO" commit -qm "base: develop broke a fixture"
+printf '#!/usr/bin/env bash\ngrep -q yes bb.txt\n' > "$REPO/bb.test.sh"
+git -C "$REPO" add bb.test.sh; git -C "$REPO" commit -qm "test: bb"
+BB_TEST=$(git -C "$REPO" rev-parse HEAD)
+printf 'yes\n' > "$REPO/bb.txt"
+git -C "$REPO" add bb.txt; git -C "$REPO" commit -qm "feat: bb"
+BB_IMPL=$(git -C "$REPO" rev-parse HEAD)
+cfg ".driver.proofTypecheck = $(jq -Rn --arg c "$TCB" '$c')"
+rc=0; out=$(driver_prove_red_green "$REPO" bb.test.sh "$BB_TEST" "$BB_IMPL" "bash bb.test.sh" 2>&1) || rc=$?
+want "every error already in the base: proved"          "0" "$rc"
+want_in "  saying it is the base's"                     "the base's, not the change's" "$out"
+printf '#!/usr/bin/env bash\ngrep -q yes bb2.txt\n' > "$REPO/bb2.test.sh"
+git -C "$REPO" add bb2.test.sh; git -C "$REPO" commit -qm "test: bb2"
+BB2_TEST=$(git -C "$REPO" rev-parse HEAD)
+printf 'yes\n' > "$REPO/bb2.txt"; printf 'x\n' > "$REPO/newbroken.txt"
+git -C "$REPO" add bb2.txt newbroken.txt; git -C "$REPO" commit -qm "feat: bb2, with an error of its own"
+BB2_IMPL=$(git -C "$REPO" rev-parse HEAD)
+rc=0; out=$(driver_prove_red_green "$REPO" bb2.test.sh "$BB2_TEST" "$BB2_IMPL" "bash bb2.test.sh" 2>&1) || rc=$?
+want "an error of the change's own beside the base's: refused" "6" "$rc"
+want_in "  naming it"                                   'TS2322' "$out"
+git -C "$REPO" rm -q basebroken.txt newbroken.txt; git -C "$REPO" commit -qm "base: fixtures mended"
+cfg ".driver.proofTypecheck = $(jq -Rn --arg c "$TC" '$c')"
+
 echo "--- the build step sends it back, and the next try is told why ---"
 export DRIVER_TICKET=141
 driver_state_init 141 --worktree "$REPO" --repo "$REPO"
