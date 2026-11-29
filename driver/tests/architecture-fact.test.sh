@@ -67,7 +67,18 @@ if suite_case "planted: with the hunter's slot dropped, the review is told nothi
   want_in "the planted kit tells the hunter nothing is owed" '^\(none' "$(SUT_KIT="$KIT2" k driver_fact_architecture "$REVIEW_SLOT")"
 fi
 
-if suite_case "only the plan and the review are asked"; then
+if suite_case "the quick route, which has no plan step, is asked in its one session"; then
+  Q=$(k driver_fact_architecture quick)
+  want_in "it names the project's skill" '`structure-rules`' "$Q"
+  want_in "it is told to invoke it before editing" 'Invoke it with the Skill tool before you edit' "$Q"
+  want_in "a second way or a write outside the owner is bigger than its size" 'is bigger than its size' "$Q"
+  want_in "and goes to the full route" 'moves it to the full route' "$Q"
+  want "quick.md has the placeholder" "1" "$(grep -c '{{ARCHITECTURE}}' "$ROOT/briefs/quick.md")"
+  want "facts.json declares it for quick" "true" "$(jq -r '.steps.quick.facts | has("ARCHITECTURE")' "$ROOT/briefs/facts.json")"
+  want_in "steps/quick.sh runs it in the quick slot" '^[1-9]' "$(grep -cE -- 'driver_ai_step "\$t" quick( |$)' "$ROOT/driver/steps/quick.sh")"
+fi
+
+if suite_case "the build, the fix and the findings check are not asked"; then
   want_in "a build step is not" '^\(none — ' "$(k driver_fact_architecture build)"
   want_in "nor a fix" '^\(none — ' "$(k driver_fact_architecture fix)"
   want_in "nor the check that judges the review's findings" '^\(none — ' "$(k driver_fact_architecture review-check)"

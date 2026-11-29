@@ -111,7 +111,8 @@
       "facts": {
         "TICKET": "the ticket body, verbatim, including its acceptance criteria and its type labels",
         "SIZE": "the size step's verdict: why the ticket was sized quick, by rule or by the size call, the files it named, its kind (fix or change) and the most files a quick change of that kind touches",
-        "PROJECT_FACTS": "the consuming project's facts from its harness config: commit and changelog convention, gate commands"
+        "PROJECT_FACTS": "the consuming project's facts from its harness config: commit and changelog convention, gate commands",
+        "ARCHITECTURE": "what the project's architecture skill owes this step (the config key architecture.skill), in the driver's words; a marker saying none is owed when the project names no such skill"
       }
     }
   }

@@ -14,12 +14,12 @@
       "const": "quick"
     },
     "skills": {
-      "description": "Every Superpowers skill invoked in this step. The driver cross-checks this against the Skill calls in the run log.",
+      "description": "Every skill invoked in this step: the Superpowers ones, and the project's architecture skill when the step was told to invoke one. The driver cross-checks this against the Skill calls in the run log.",
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "string",
-        "pattern": "^superpowers:[a-z][a-z-]*$"
+        "pattern": "^(superpowers:)?[a-z][a-z-]*$"
       }
     },
     "status": {
