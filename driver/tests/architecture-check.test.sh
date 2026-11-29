@@ -19,7 +19,7 @@ T=7200
 mkdir -p "$(driver_state_dir "$T")/steps"
 CFG="$FIX/cfg.json"   # outside the repo: the fixture tracks its own config
 cfg() { jq -n --arg m "$1" '{architecture: ({skill:"structure-rules"} + (if $m == "" then {} else {mode:$m} end))}' > "$CFG"; export HARNESS_CFG="$CFG"; }
-FULL='{"existing":"lib/posts/schedule.ts","owner":"lib/posts/","layer":"the rule goes in the action","removes":"the route copy"}'
+FULL='{"existing":"lib/posts/schedule.ts","owner":"lib/posts/","layer":"the rule goes in the action","guarantee":"none: no guarded write","removes":"the route copy"}'
 # plan <status> <skills json> [structure json]
 plan() { jq -n --arg s "$1" --argjson k "$2" --argjson st "${3:-null}" '{status:$s, skills:$k} + (if $st == null then {} else {structure:$st} end)' > "$FIX/plan.json"; }
 check() { driver_architecture_check "$T" "$FIX/plan.json"; }
@@ -49,12 +49,12 @@ if suite_case "block: a plan with no structure is refused, and the note says wha
   plan planned '["superpowers:writing-plans","structure-rules"]'
   check; want "refused" "$DRIVER_E_REFUSED" "$?"
   n=$(driver_state_get "$T" park_note); got=no
-  case "$n" in *"structure has no existing, owner, layer, removes"*) got=named ;; esac
+  case "$n" in *"structure has no existing, owner, layer, removes, guarantee"*) got=named ;; esac
   want "the park note names all four" named "$got"
 fi
 
 if suite_case "block: one empty answer is a missing answer"; then
-  plan planned '["superpowers:writing-plans","structure-rules"]' '{"existing":"a","owner":"","layer":"c","removes":"d"}'
+  plan planned '["superpowers:writing-plans","structure-rules"]' '{"existing":"a","owner":"","layer":"c","removes":"d","guarantee":"e"}'
   check; want "refused" "$DRIVER_E_REFUSED" "$?"
   n=$(driver_state_get "$T" park_note); got=no
   case "$n" in *"structure has no owner."*) got=owner ;; esac

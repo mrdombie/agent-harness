@@ -117,6 +117,7 @@ Every field the contract has; `additionalProperties` is false, so no other.
 - `structure.owner` (required): string
 - `structure.layer` (required): string
 - `structure.removes` (required): string
+- `structure.guarantee` (required): string
 - `tasks`: list of object
 - `tasks[].title` (required): string
 - `tasks[].files` (required): list of object
