@@ -24,6 +24,12 @@ want_in "a task naming an item the list does not have"    'task 2 .* names F9' "
 want_in "the ids run F1, F2, … in order"                  'ids run F1, F2' "$(problems "$(plan_with '.features[1].id = "F3" | .tasks[2].item = "F3"')")"
 want_in "a browser check is not a test step"              'F1 .*browser' "$(problems "$(plan_with '.features[0].test = "e2e/saved.spec.ts" | .tasks[1].tests[0].file = "e2e/saved.spec.ts"')")"
 want_in "  playwright too"                                'F2 .*browser' "$(problems "$(plan_with '.features[1].test = "tests/playwright/list.test.ts" | .tasks[2].tests[0].file = "tests/playwright/list.test.ts"')")"
+# A project that keeps unit tests under e2e/ names its browser checks itself (2026-11-28).
+printf '{"driver":{"browserTestPattern":"\\\\.spec\\\\.[jt]sx?$"}}' > "$FIX/hc-browser.json"
+E2E_UNIT='.features[0].test = "e2e/utils/tabs.test.ts" | .tasks[1].tests[0].file = "e2e/utils/tabs.test.ts"'
+want "  a project's pattern lets a unit test under e2e/ be a step" "" "$(HARNESS_CFG="$FIX/hc-browser.json" problems "$(plan_with "$E2E_UNIT")" | grep browser)"
+want_in "  and still refuses its own browser checks"     'F1 .*browser' "$(HARNESS_CFG="$FIX/hc-browser.json" problems "$(plan_with '.features[0].test = "e2e/saved.spec.ts" | .tasks[1].tests[0].file = "e2e/saved.spec.ts"')")"
+want_in "  with no pattern the default still refuses it" 'F1 .*browser' "$(HARNESS_CFG=/nonexistent problems "$(plan_with "$E2E_UNIT")")"
 want_in "the item's steps run in a test its part writes"  'F2 .*filter-list.test.tsx.* no task of F2' "$(problems "$(plan_with '.tasks[2].tests[0].file = "src/inbox/other.test.tsx"')")"
 want_in "a foundation names its reason"                   'foundation tasks and no `foundation`' "$(problems "$(plan_with 'del(.foundation)')")"
 want_in "a reason with no foundation task"                '`foundation` .* no task' "$(problems "$(plan_with 'del(.tasks[0]) | .features[0].needsFoundation = false')")"
