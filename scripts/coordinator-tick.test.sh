@@ -820,6 +820,15 @@ want_in "  with the resume brief"               'spawn	501	new — Resume: PR #5
 want "  no fix round is queued or spent"        "" "$(cat "$C"/fix-rounds.* 2>/dev/null)"
 want "  the ticket is never parked"             "0" "$(grep -c 'status:parked' "$GH_LOG")"
 want_not_in "  nor said to be"  'parked #501' "$out"
+echo "  a fix round the PM queued for that draft keeps its note: the resume never writes over it"
+rb_world
+jq '.[0].isDraft = true' "$FIX/gh/prs-all.json" > "$FIX/p.json" && mv "$FIX/p.json" "$FIX/gh/prs-all.json"
+jq -n '{ticket:"501", mode:"build", step:"ship", done:["start","plan","build"], counters:{}}' > "$STATE/driver/501/state.json"
+fix_issue 501 OPEN "P1,status:ready"; bash "$Q" add 501 --first --note "Fix: PR #5501 — the PM's five findings" >/dev/null
+out="$(OPEN_WORK_PERSON_STOP="$BIN/pstop-none" OPEN_WORK_DRAFTED_CACHE="$FIX/pdrafted-none.tsv" fix_tick)"
+want_in "  the tick says the fix round is kept"   'a fix round is already queued for it; its note is kept' "$out"
+want_in "  it starts with the PM's note"         'spawn	501	new — Fix: PR #5501 — the PM' "$(cat "$C/actions.log" 2>/dev/null)"
+want_not_in "  never with the resume brief"       'spawn	501	new — Resume: PR #5501' "$(cat "$C/actions.log" 2>/dev/null)"
 echo "  its rounds spent: parked for the PM once per head, whatever the ticket wears afterwards"
 rb_world; printf '5501\t2\told-head\tstarted\n' > "$C/fix-rounds.did.tsv"
 out=$(fix_tick)
