@@ -29,9 +29,11 @@
 #                  Critical ("Critical:", "[Critical]", "Critical —", "grade: Critical";
 #                  scripts/person-words.sh). A mention is not a grade ("only a Critical
 #                  blocks", "the Critical is fixed"). Read oldest to newest: a later
-#                  person's comment opening "Cleared:" or "PM answer" (after whitespace
-#                  or markdown) clears every finding before it on the ticket and the PR,
-#                  and never raises one itself; a Critical after it blocks again.
+#                  person's comment opening "Cleared:" (after whitespace or markdown)
+#                  clears every finding before it on the ticket and the PR; one opening
+#                  "PM answer" clears them only once the PR has a commit after the
+#                  finding (an answer saying what to fix is not the fix). Neither ever
+#                  raises one itself; a Critical after it blocks again.
 #
 # A PERSON is told from the machine the way approval-kept.sh does it (a user that is not
 # a bot), and a comment is the machine's when it carries the marker gh_call adds to every
@@ -134,6 +136,7 @@ check() {
         (.rv[] | select((.body // "") != "") | {at: (.submitted_at // ""), user: .user, body: .body, where: "a review on PR #\($pr)"}) ]
       | sort_by(.at) ) as $all
     | [ $all[] | select((.user | human) and (.body | machine_body | not)) ] as $people
+    | ([ .tl[]? | select(.event == "committed") | (.committer.date // .author.date // "") ]) as $pushes
     | (if $since != "" then $since
        else ([ $all[] | select(.body | handoff) | .at ] | max // "") end) as $cut
     | [
@@ -150,7 +153,9 @@ check() {
           | range(0; $new | length) as $i | $new[$i] as $c
           | ($c.body | finding) as $line
           | select($line != null)
-          | select(([ $new[$i + 1:][] | select(.body | person_opener) ] | length) == 0)
+          | select(([ $new[$i + 1:][]
+                      | select((.body | clears_outright)
+                               or ((.body | pm_answer) and ($pr == "" or ($pushes | any(. > $c.at))))) ] | length) == 0)
           | "\($c.user.login) named a blocking finding on \($c.where) on \($c.at | day): \($line | oneline)" )
       ] | .[]' "$f" 2>/dev/null) || rc=$?
   rm -rf "$d"
