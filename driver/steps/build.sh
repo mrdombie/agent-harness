@@ -498,7 +498,9 @@ _driver_prove_red_green_once() {
   printf '%s\n' "$out"; return "$rc2"
 }
 
-# _driver_prove_red_green_at <repo> <test-file> <test-commit> <change-commit> <command> [green-commit]
+# _driver_prove_red_green_at <repo> <test-file> <test-commit> <change-commit> <command> [green-commit] [red-commit]
+# <red-commit> is the tree the red half runs in when it is not the change's parent: a test
+# deferred to a later task is red at its own commit and green at the end of that task.
 _driver_prove_red_green_at() {
   local repo="$1" tfile="$2" tsha="$3" isha="$4" cmd="$5"
   local base tmp rc_red rc_green
@@ -519,7 +521,7 @@ _driver_prove_red_green_at() {
       "$(printf '%s' "$isha" | cut -c1-8)"; return 3
   fi
 
-  base=$(git -C "$repo" rev-parse --verify "$isha^" 2>/dev/null) || {
+  base=$(git -C "$repo" rev-parse --verify "${7:-$isha^}^{commit}" 2>/dev/null) || {
     printf 'the change commit %s has no parent to compare against\n' "$isha"; return 3; }
   git -C "$repo" cat-file -e "$tsha:$tfile" 2>/dev/null || {
     printf 'no %s in %s — the commit named as adding the test does not contain it\n' "$tfile" "$tsha"; return 3; }
@@ -787,6 +789,77 @@ _driver_prove_by_break_once() {
   return 0
 }
 
+# driver_prove_red_at <repo> <test-file> <test-commit> <command>
+#
+# THE FIRST HALF OF A DEFERRED TEST'S PROOF. A whole-part test ("nothing of the old thing
+# left anywhere") passes only once several later tasks have landed, so the task that
+# writes it has no change of its own to go green on, and the plan defers it
+# (`tests[].provenBy`). Its task still commits it RED, and that is measured here: the
+# test is run in a copy of its own commit and must fail. A test that passes there has
+# nothing left to wait for and was never one to defer. The second half is
+# driver_prove_deferred, at the task the plan names.
+#
+# 0 red at its own commit · 1 it passes there · 3 the commit cannot be read · 4 out of
+# time · 5 the tree could not be prepared · 7 the command cannot be run as given ·
+# 9 it could not reach the app — never run there
+driver_prove_red_at() { _driver_proof_machine _driver_prove_red_at_once "$@"; }
+_driver_prove_red_at_once() {
+  local repo="$1" tfile="$2" tsha="$3" cmd="$4" tmp rc cwhy low dbwhy="" t0 secs
+  if ! cwhy=$(driver_proof_cmd_check "$repo" "$cmd" "$tfile"); then
+    printf '%s, so the test was never run\n' "$cwhy"; return 7
+  fi
+  git -C "$repo" cat-file -e "$tsha:$tfile" 2>/dev/null || {
+    printf 'no %s in %s — the commit named as adding the test does not contain it\n' "$tfile" "$tsha"; return 3; }
+  if [ -f "$DRIVER_HOME/../scripts/disk-guard.sh" ] \
+     && ! low=$(bash "$DRIVER_HOME/../scripts/disk-guard.sh" check "a red/green proof"); then
+    printf '%s, so the test was never run\n' "$low"; return 5
+  fi
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/driver-red-XXXXXX")
+  git -C "$repo" worktree add -q --detach "$tmp/tree" "$tsha" 2>/dev/null || {
+    rm -rf "$tmp"; printf 'could not check out %s\n' "$tsha"; return 3; }
+  _driver_red_done() { git -C "$repo" worktree remove --force "$tmp/tree" >/dev/null 2>&1; rm -rf "$tmp"; }
+  if ! _driver_proof_install "$repo" "$tmp/tree"; then
+    _driver_red_done
+    printf 'a driver fault, not the change: the tree at the test commit could not be prepared, so the test was never run there: %s\n' "$DRIVER_PREPARE_WHY"
+    return 5
+  fi
+  t0=$(date +%s)
+  ( cd "$tmp/tree" && driver_with_test_db --for "$tfile" "$tmp/red.db" "$tmp/tree" driver_run_project "$DRIVER_CMD_TIMEOUT" "$cmd" ) >"$tmp/red.out" 2>&1
+  rc=$?
+  secs=$(( $(date +%s) - t0 ))
+  [ ! -s "$tmp/red.db" ] || dbwhy=$(cat "$tmp/red.db")
+  local uwhy="" red_out
+  ! _driver_proof_unreachable "$rc" "$tmp/red.out" || uwhy=$(_driver_proof_unreachable_why "$tfile" "$tmp/red.out")
+  red_out=$(_driver_fail_lines "$tmp/red.out")
+  _driver_red_done
+  [ -z "$uwhy" ] || { printf '%s' "$uwhy"; return 9; }
+  if [ -n "$dbwhy" ]; then
+    printf 'the test database could not be prepared at the test commit: %s, so the test was never run there\n' "$dbwhy"; return 5
+  fi
+  if [ "$rc" -eq 124 ]; then
+    printf '%s ran out of time: `%s` did not finish within %ss (%s) — a proof cut off proves nothing.%s\n' \
+      "$tfile" "$cmd" "$DRIVER_CMD_TIMEOUT" "$(_driver_proof_took "$rc" "$secs")" "$(_driver_proof_filter_hint "$repo" "$tfile" "$cmd")"
+    return 4
+  fi
+  if [ "$rc" -eq 0 ]; then
+    printf '%s already passes at its own commit %s, so nothing is left for a later task to turn green: it is not a test to defer. Prove it in this task (testOnly, with a break). (%s)\n' \
+      "$tfile" "$(printf '%s' "$tsha" | cut -c1-8)" "$red_out"
+    return 1
+  fi
+  printf '%s: red (exit %s) at its own commit %s\n' "$tfile" "$rc" "$(printf '%s' "$tsha" | cut -c1-8)"
+  return 0
+}
+
+# driver_prove_deferred <repo> <test-file> <test-commit> <end-of-the-named-task> <command>
+#
+# THE SECOND HALF: the later task the plan named must have turned the test green. Red in
+# a copy of the test's own commit, green at the end of the named task, and ONE version of
+# the test in both (the one the named task holds), so a test edited until it passes is
+# green in the red half too and is refused. The codes are driver_prove_red_green's.
+driver_prove_deferred() { # the named task's end stands as the change; the red half is the test's own commit
+  _driver_proof_machine _driver_prove_red_green_at "$1" "$2" "$3" "$4" "$5" "$4" "$3"
+}
+
 # driver_prove_no_code <repo> <head-before-the-task> <run url or id>
 #
 # THE PROOF FOR A TASK THAT CHANGES NO CODE (re-run a failed CI job). No commit, so no
@@ -1033,7 +1106,7 @@ driver_step_build() { # <ticket>
     rm -f "$proved"
 
     # The one task this call builds, as the brief's own placeholder.
-    driver_fact_put "$t" "$slot" PLAN_TASK "$(_driver_build_task_fact "$t" "$task" "$whole")"
+    driver_fact_put "$t" "$slot" PLAN_TASK "$(_driver_build_task_fact "$t" "$task" "$whole" "$i")"
     # What the driver said about the last try at this task, so a retry is not blind.
     if [ -s "$(driver_state_dir "$t")/steps/$slot.refused" ]; then
       driver_fact_put "$t" "$slot" LAST_TRY "$(cat "$(driver_state_dir "$t")/steps/$slot.refused")"
@@ -1067,6 +1140,8 @@ driver_step_build() { # <ticket>
     driver_git_actions "$t" "$repo" "$ans" "build $slot" || return "$DRIVER_E_REFUSED"
     # The task's own last commit, before the driver's formatting adds one.
     after=$(git -C "$repo" rev-parse --verify -q HEAD 2>/dev/null)
+    # Kept: a test an earlier task deferred to this one is proved green at this commit.
+    printf '%s\n' "$after" > "$(driver_state_dir "$t")/steps/$slot.end"
     # Formatted with the task, so a format check can never be the thing self-check
     # sends back. After the answer is read: the proof names its own two commits.
     driver_format_changed "$t" "$repo" "build $slot" || true
@@ -1099,6 +1174,26 @@ driver_step_build() { # <ticket>
         bad=1; continue
       fi
       driver_say "   build: the answer calls this task '$got_task'; the plan calls it '$want_task'"
+    fi
+    # A TEST IS DEFERRED BY THE PLAN, NEVER BY THE ANSWER. `testDeferred` is the one answer
+    # with no green half of its own, so it is taken only from a task whose tests the plan
+    # marks `provenBy` (and the plan step let it: a task that writes nothing but the test).
+    # Any other task answering it is refused, as an unproved change always was.
+    local defer_to; why=""
+    defer_to=$(_driver_build_defers_to "$(driver_state_dir "$t")/steps/plan.json" "$task")
+    if jq -e '.testDeferred | type == "object"' "$ans" >/dev/null 2>&1; then
+      if [ -z "$defer_to" ]; then
+        why="the answer defers its test (testDeferred) and the plan marks no \`provenBy\` on this task: every task proves its own change red then green (testFirst, or testOnly with a break)"
+      elif [ "$defer_to" -le "$i" ]; then
+        why="the plan defers this task's test to a task that is not built after it, so nothing could turn it green: \`provenBy\` names a later task of the plan by its title"
+      fi
+    else
+      [ -z "$defer_to" ] || why="the plan defers this task's test to task $defer_to (\`provenBy\`): commit the test alone, failing, and answer testDeferred"
+    fi
+    if [ -n "${why:-}" ]; then
+      printf '%s\n' "$why" > "$(driver_state_dir "$t")/steps/$slot.refused"
+      driver_say "✋ build '$want_task' — $why"
+      why=""; bad=1; continue
     fi
     # A TASK THAT CHANGES NO CODE has no commit to prove: no diff, and a green run on the head.
     if jq -e '.noCode | type == "object"' "$ans" >/dev/null 2>&1; then
@@ -1162,6 +1257,35 @@ driver_step_build() { # <ticket>
 "
       why=""; prc=0; rm -f "$proved.proof"
       why=$(DRIVER_PROOF_KEEP="$proved.proof" driver_prove_by_break "$repo" "$tfile" "$tsha" "$bfile" "$(jq -r '.testOnly.break.find' "$ans")" "$(jq -r '.testOnly.break.replace' "$ans")" "$tcmd") || prc=$?
+    # A TASK THAT WRITES A DEFERRED TEST commits it red and nothing else. Red is measured
+    # in a copy of its commit; green is owed at the end of the task the plan named, and
+    # checked there (_driver_build_deferred). Its commits may touch only its tests: a
+    # change riding along in this task would be the one commit nothing proved.
+    elif jq -e '.testDeferred | type == "object"' "$ans" >/dev/null 2>&1; then
+      isha=""
+      tfile=$(jq -r '.testDeferred.test.file // ""' "$ans")
+      tcmd=$(jq -r  '.testDeferred.command // ""'   "$ans")
+      tsha=$(jq -r  '.testDeferred.testCommit // ""' "$ans")
+      local own extra
+      own=$(jq -r '.tests[]?.file | ltrimstr("./")' <<<"$task")
+      extra=""; [ -z "$before" ] || extra=$(git -C "$repo" diff --name-only "$before" "$after" 2>/dev/null | grep -Fxv -f <(printf '%s\n' "$own") | paste -sd, - | sed 's/,/, /g')
+      why=""
+      if [ -z "$tfile" ] || [ -z "$tcmd" ] || [ -z "$tsha" ]; then
+        why="the answer defers its test and does not name it (testDeferred needs test.file, command and testCommit)"
+      elif ! grep -Fxq -- "${tfile#./}" <<<"$own"; then
+        why="the answer defers $tfile, which is not a test the plan gives this task ($(printf '%s' "$own" | paste -sd, - | sed 's/,/, /g'))"
+      elif [ -n "$extra" ]; then
+        why="the task defers its test to task $defer_to and changed $extra as well: a task that defers writes nothing but its tests, and a change is proved red then green in a task of its own"
+      fi
+      if [ -n "$why" ]; then
+        printf '%s\n' "$why" > "$(driver_state_dir "$t")/steps/$slot.refused"
+        driver_say "✋ build '${got_task:-$want_task}' — $why"
+        bad=1; continue
+      fi
+      pair="deferred:$(git -C "$repo" rev-parse --verify -q "$tsha^{commit}" 2>/dev/null || printf '%s' "$tsha"):$tfile"
+      why=""; prc=0; rm -f "$proved.proof" "$proved.green"
+      why=$(driver_prove_red_at "$repo" "$tfile" "$tsha" "$tcmd") || prc=$?
+      [ "$prc" -ne 0 ] || why="$why, to be turned green by task $defer_to"
     else
     tfile=$(jq -r '.testFirst.test.file // ""' "$ans")
     tcmd=$(jq -r  '.testFirst.command // ""'   "$ans")
@@ -1229,6 +1353,13 @@ driver_step_build() { # <ticket>
     fi
   done
 
+  # EVERY DEFERRED TEST IS OWED AT THE TASK ITS PLAN NAMED: green at that task's end, or
+  # that task is sent back. Before the list is read, so an item never passes on a test
+  # that was only ever red.
+  local drc=0
+  _driver_build_deferred "$t" "$repo" || drc=$?
+  case "$drc" in 0) ;; 1) bad=1 ;; *) return "$drc" ;; esac
+
   # A list kept here is this ticket's to pass, whatever the record says of build_whole: a
   # rebuild from before it was set left proved items false and parked asking a person.
   local frc=0
@@ -1262,6 +1393,71 @@ driver_step_build() { # <ticket>
   return "$DRIVER_E_REWORK"
 }
 
+# _driver_build_defers_to <plan.json> <task> — the number (from 1) of the task <task>'s tests
+# are deferred to, by the title its `provenBy` gives. Nothing when it defers no test; 0 when
+# the title is no task's.
+_driver_build_defers_to() {
+  jq -r --argjson k "$2" '([$k.tests[]?.provenBy // empty] | first) as $to
+    | if $to == null then empty else (([.tasks[]?.title] | index($to)) // -1) + 1 end' "$1" 2>/dev/null
+}
+
+# _driver_build_deferred <ticket> <repo> — each test a task deferred (`testDeferred`) is
+# proved at the task its plan names (`provenBy`): red at its own commit, green at the end
+# of the named task (driver_prove_deferred). Checked once both tasks are proved, kept or
+# built, and again whenever either one's commits move. A test the named task did not turn
+# green sends THAT task back, by name: its record is dropped and its next try is told
+# which test, from which task, still fails. 0 every one holds, or is not due yet · 1 a
+# named task was sent back · else the driver's own code to stop on (out of time, a tree
+# that could not be prepared, the machine), with the reason on the record.
+_driver_build_deferred() {
+  local t="$1" repo="$2" d mp m n tp tfile tcmd tsha gsha why rc sent=0 title
+  d="$(driver_state_dir "$t")/steps"
+  for mp in "$d"/build-task-*.proved; do
+    [ -s "$mp" ] && jq -e '.answer.testDeferred | type == "object"' "$mp" >/dev/null 2>&1 || continue
+    m=${mp##*/build-task-}; m=${m%.proved}
+    n=$(_driver_build_defers_to "$d/plan.json" "$(jq -c '.task' "$mp")")
+    tp="$d/build-task-$n.proved"
+    # The named task is not proved: it is already being sent back, and this is owed after it.
+    [ "${n:-0}" -gt 0 ] && [ -s "$tp" ] || { rm -f "$mp.green"; continue; }
+    tfile=$(jq -r '.answer.testDeferred.test.file' "$mp")
+    tcmd=$(jq -r '.answer.testDeferred.command' "$mp")
+    tsha=$(git -C "$repo" rev-parse --verify -q "$(jq -r '.answer.testDeferred.testCommit' "$mp")^{commit}" 2>/dev/null)
+    # The named task's end: the head its call left, else the last commit that proved it.
+    gsha=$(cat "$d/build-task-$n.end" 2>/dev/null)
+    [ -n "$gsha" ] && git -C "$repo" merge-base --is-ancestor "$gsha" HEAD 2>/dev/null \
+      || gsha=$(git -C "$repo" rev-parse --verify -q "$(jq -r '.commits | last // ""' "$tp")^{commit}" 2>/dev/null)
+    [ "$(cat "$mp.green" 2>/dev/null)" != "$tsha $gsha" ] || continue
+    rm -f "$mp.green" "$mp.proof"
+    title=$(jq -r '.title // "?"' "$tp")
+    why=""; rc=0
+    why=$(DRIVER_PROOF_KEEP="$mp.proof" driver_prove_deferred "$repo" "$tfile" "$tsha" "$gsha" "$tcmd") || rc=$?
+    if [ "$rc" -eq 0 ]; then
+      # The whole proof goes on the deferring task's record, for the pull request.
+      [ ! -s "$mp.proof" ] || { jq --slurpfile p "$mp.proof" --arg l "$why" '.proof = ($p[0] + {line: $l})' "$mp" > "$mp.tmp" 2>/dev/null && mv "$mp.tmp" "$mp"; }
+      rm -f "$mp.proof" "$mp.tmp"
+      printf '%s %s' "$tsha" "$gsha" > "$mp.green"
+      driver_say "   build $title — turned task $m's deferred test green: $why"
+      continue
+    fi
+    rm -f "$mp.proof"
+    case "$rc" in
+      1) why="$tfile, the test task $m deferred to this task (\`provenBy\`), passes at its own commit $(printf '%s' "$tsha" | cut -c1-8) in the version this task holds: it was edited until it passes and no longer tests the change. Restore the test; never edit a deferred test to make it pass" ;;
+      2) why="$tfile, the test task $m deferred to this task (\`provenBy\`), is not green at the end of this task ($(printf '%s' "$gsha" | cut -c1-8)): $why. This task must turn it green" ;;
+      *) why="$tfile, the test task $m deferred to this task (\`provenBy\`), could not be proved at the end of it: $why" ;;
+    esac
+    case "$rc" in
+      8) driver_say "🛑 build $title — $why"; driver_state_set "$t" park_note "$why"; return "$DRIVER_E_BUSY" ;;
+      5) driver_say "✋ build $title — $why"; driver_state_set "$t" park_note "$why"; return "$DRIVER_E_REFUSED" ;;
+      4) driver_say "✋ build $title — $why"; driver_state_set "$t" park_note "$why"; return "$DRIVER_E_TIMEOUT" ;;
+    esac
+    printf '%s\n' "$why" > "$d/build-task-$n.refused"
+    rm -f "$tp"
+    driver_say "✋ build $title — $why"
+    sent=1
+  done
+  return "$sent"
+}
+
 # _driver_build_group_goes_on <ticket> <group> <last group> <last slot> <tasks in its session>
 # 0 when this task resumes the last call's session: the same named group, under
 # DRIVER_BUILD_GROUP_MAX tasks, and that call's context under DRIVER_BUILD_GROUP_CTX.
@@ -1278,14 +1474,25 @@ _driver_build_group_goes_on() {
 
 # _driver_build_task_fact <ticket> <task> <whole> — the task as the brief reads it. A task of
 # a ticket building its whole list carries its item: the session sees no ticket and no list.
+# A task that defers its tests (`provenBy`), and the task they are deferred to, are each told
+# so here, in the driver's words: what to commit, what to answer, and what is run where.
 _driver_build_task_fact() {
-  local list; list="$(driver_state_dir "$1")/features.json"
+  local list out; list="$(driver_state_dir "$1")/features.json"
   if [ -n "$3" ] && [ -s "$list" ] && jq -e --slurpfile l "$list" --argjson task "$2" -n \
        '$l[0].items | any(.id == $task.item)' >/dev/null 2>&1; then
-    jq --slurpfile l "$list" '. + {feature: (.item as $i | $l[0].items[] | select(.id == $i) | {id, behaviour, steps, test, rule: "This item passes only when a task of it proves `test`: when this task'"'"'s tests name that file, it is your testFirst.test.file. Never edit its steps."})}' <<<"$2"
+    out=$(jq --slurpfile l "$list" '. + {feature: (.item as $i | $l[0].items[] | select(.id == $i) | {id, behaviour, steps, test, rule: "This item passes only when a task of it proves `test`: when this task'"'"'s tests name that file, it is your testFirst.test.file. Never edit its steps."})}' <<<"$2")
   else
-    printf '%s' "$2" | jq .
+    out=$(printf '%s' "$2" | jq .)
   fi
+  jq --slurpfile p "$(driver_state_dir "$1")/steps/plan.json" --argjson n "${4:-0}" '
+    ([.tests[]?.provenBy // empty] | first) as $to
+    | ((if $n > 0 then $p[0].tasks[$n - 1].title else null end) // "") as $me
+    | ([$p[0].tasks[]? | .tests[]? | select(.provenBy == $me) | .file] | unique) as $owed
+    | (if $to then . + {deferred: {toTask: $to,
+          rule: "The plan defers this task'"'"'s test (`provenBy`). Commit the test alone, failing, change no other file, and answer `testDeferred`, never testFirst. The driver runs it at testCommit and requires it to FAIL; the task named in toTask must turn it green."}} else . end)
+    | (if ($owed | length) > 0 then . + {turnsGreen: {tests: $owed,
+          rule: "Earlier tasks committed these tests failing and deferred them to this task (`provenBy`). Each must pass at the end of this task: the driver runs them there and sends this task back when one still fails. Prove your own change with your own test as usual, and never edit a deferred test to make it pass."}} else . end)
+  ' <<<"$out" 2>/dev/null || printf '%s\n' "$out"
 }
 
 # _driver_build_item_key <task> <test-file> <whole> — what joins a list item's proof key. Two
@@ -1342,6 +1549,8 @@ _driver_build_features() {
       # A trunk merge proves no test and cannot be made twice: it is never the task sent back.
       case "$(jq -r '.pair // ""' "$m" 2>/dev/null)" in merge:*) ;; *) back="$i" ;; esac
       jq -e --arg f "$test" '((.answer.testFirst.test.file // .answer.testOnly.test.file // "") | ltrimstr("./")) == ($f | ltrimstr("./"))' "$m" >/dev/null 2>&1 && hit=1
+      # A deferred test proves its file only once the task it named turned it green.
+      [ ! -s "$m.green" ] || { jq -e --arg f "$test" '((.answer.testDeferred.test.file // "") | ltrimstr("./")) == ($f | ltrimstr("./"))' "$m" >/dev/null 2>&1 && hit=1; }
     done
     pass=false
     if [ -z "$last" ] && [ "$kept" = true ]; then pass=true

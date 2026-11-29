@@ -171,6 +171,11 @@
                   "description": "The production change that makes this test fail. A test whose author cannot name one is measuring the shape of the code.",
                   "type": "string",
                   "minLength": 1
+                },
+                "provenBy": {
+                  "description": "Only for a whole-part test this task cannot turn green: one that passes only once several later tasks have each landed (nothing of the old thing left anywhere). The `title` of the later task at whose end it passes, copied exactly. This task then writes nothing but the test, committed failing: every one of its tests carries the same `provenBy` and its `files` are its test files only. Every other task, the named one included, keeps its own test of its own change. The driver refuses it on a task that changes another file, on a test that already passes at its own commit, and at the named task when the test still fails there.",
+                  "type": "string",
+                  "minLength": 1
                 }
               }
             }

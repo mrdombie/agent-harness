@@ -1,0 +1,29 @@
+{
+  "step": "build",
+  "skills": [
+    "superpowers:subagent-driven-development",
+    "superpowers:test-driven-development"
+  ],
+  "status": "built",
+  "task": "No screen offers the old import",
+  "changed": [
+    {
+      "path": "src/import/no-old-import.test.tsx",
+      "action": "create"
+    }
+  ],
+  "changelog": {
+    "skipped": "a test, proven by a later task"
+  },
+  "testDeferred": {
+    "test": {
+      "file": "src/import/no-old-import.test.tsx",
+      "behaviour": "none of the three screens renders the old import control",
+      "redWhen": "any one of the three screens keeps its old import control"
+    },
+    "command": "npx vitest run src/import/no-old-import.test.tsx",
+    "testCommit": "a1b2c3d4",
+    "failedBefore": true,
+    "redOutput": "FAIL src/import/no-old-import.test.tsx > settings renders no old import"
+  }
+}
