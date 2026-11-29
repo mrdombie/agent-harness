@@ -290,6 +290,21 @@ driver_fact_standards() {
     || _driver_fact_none "harness.json names no standards document — set 'standards' to this project's coding standard. The design law is not one, and is given separately as the screen rules"
 }
 
+# driver_fact_architecture <slot> — what the project's architecture skill owes this step.
+# A project that keeps its structure in a skill names it in `architecture.skill`; the plan
+# then answers for where the change belongs before it names a file, and the review grades a
+# structural fault as a defect, not as taste. The words live here, not in the briefs: a
+# brief is the same for every project, and only some projects have such a skill.
+driver_fact_architecture() { # <slot>
+  local k; k=$(driver_opt architecture.skill "")
+  [ -n "$k" ] || { _driver_fact_none "harness.json names no architecture skill (architecture.skill), so this step owes no structural answer"; return 0; }
+  case "$1" in
+    plan) printf 'This project keeps its structure in the skill `%s`. Invoke it with the Skill tool before you name a file, and list it in `skills`. Then fill `structure`: `existing` (what already does this or part of it, by path: extend it, never add a second way), `owner` (the module that owns the thing being changed, or "none"), `layer` (where each new piece of logic belongs), `removes` (what this change deletes, or why it deletes nothing). Where the skill'"'"'s documents are silent on the area, say so in `structure.layer`; do not fill the gap from the nearest code.' "$k" ;;
+    review) printf 'This project keeps its structure in the skill `%s`. Invoke it with the Skill tool before you grade, and list it in `skills`. A finding of any kind it lists under reviewing a change (a second implementation, a rule decided in a screen or a route that belongs in a module, a write to a thing'"'"'s table from outside the module that owns it, a one-case patch in shared code, an import across an area boundary the wrong way) is tagged `important` and graded `major` or above, never `nit`. Its `reason` names the existing home or the design section by `file:line`; without that it is a `nit`.' "$k" ;;
+    *) _driver_fact_none "the architecture skill is the plan's and the review's" ;;
+  esac
+}
+
 driver_fact_surface_rules() {
   local v; v=$(driver_opt design.philosophy ""); [ -n "$v" ] || v=$(driver_opt law "")
   if [ -n "$v" ]; then printf '%s' "$v"
@@ -514,6 +529,7 @@ driver_facts_common() { # <ticket> <slot>
   driver_fact_put "$t" "$s" PREMISE_REPORT  "$(driver_fact_premise "$t")"
   driver_fact_put "$t" "$s" IN_FLIGHT       "$(driver_fact_in_flight "$t")"
   driver_fact_put "$t" "$s" STANDARDS       "$(driver_fact_standards)"
+  driver_fact_put "$t" "$s" ARCHITECTURE    "$(driver_fact_architecture "$s")"
   driver_fact_put "$t" "$s" SURFACE_RULES   "$(driver_fact_surface_rules)"
   driver_fact_put "$t" "$s" SCREEN_STEPS    "$(driver_fact_screen_steps "$t")"
   driver_fact_put "$t" "$s" POLISH_LIST     "$(driver_fact_polish_list "$t")"

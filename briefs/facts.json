@@ -24,6 +24,7 @@
         "PREMISE_REPORT": "what the driver's premise gather printed: each path the ticket cites, marked present, moved or absent",
         "IN_FLIGHT": "open pull requests, remote branches and live claims that touch the files this ticket names",
         "PROJECT_FACTS": "the consuming project's facts from .claude/harness.json: trunk branch, gate commands, coding-standards path, the component kit, the design law",
+        "ARCHITECTURE": "what the project's architecture skill owes this step (the config key architecture.skill), in the driver's words; a marker saying none is owed when the project names no such skill",
         "SCREEN_STEPS": "the setup-step vocabulary this project's renderer can perform for a screen state (design.renderSteps), or a sentence saying it takes none",
         "POLISH_LIST": "when the ticket is itself a polish list, its unticked items and how to tick one — or a sentence saying there is none (lists no longer ride along with other tickets)",
         "CRITIC_FINDINGS": "the independent design critic's graded findings from its latest verdict on this ticket's open pull request when that verdict did not pass, each in scope for this change and blocking at its grade — or a sentence saying there are none, or no pull request yet",
@@ -65,7 +66,8 @@
         "DIFF": "the change under review, against the trunk it will merge into",
         "RENDERS": "the renders of every screen the change touches, both themes — empty when it touches none",
         "ROUND": "which review round this is: 1 or 2",
-        "PROJECT_FACTS": "the consuming project's facts from .claude/harness.json: the design law, the component kit, the gate commands"
+        "PROJECT_FACTS": "the consuming project's facts from .claude/harness.json: the design law, the component kit, the gate commands",
+        "ARCHITECTURE": "what the project's architecture skill owes this step (the config key architecture.skill), in the driver's words; a marker saying none is owed when the project names no such skill"
       }
     },
     "review-check": {

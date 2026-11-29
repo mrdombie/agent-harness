@@ -7,13 +7,13 @@ You are planning one ticket, not building it.
 ## Invoke the skill — do not work from this file
 
 Run **`superpowers:writing-plans`**. It owns how a plan is written; this brief
-owns only what is true about *this* project and what the driver needs back.
+owns what is true about this project and what the driver needs.
 
 On a ticket whose type label is a bug, run **`superpowers:systematic-debugging`**
 first and let the plan follow the root cause. The test for that path is an
 observed failure you can reproduce — not that a feature feels investigative.
 
-The approved design stands in for a brainstorm. Nothing in this step asks a
+The approved design stands in for a brainstorm. Nothing here asks a
 person anything; when you need to, return a question and the driver parks it.
 
 ## What you are given
@@ -24,6 +24,7 @@ person anything; when you need to, return a question and the driver parks it.
 - The premise gather: {{PREMISE_REPORT}}
 - Already in flight: {{IN_FLIGHT}}
 - This project: {{PROJECT_FACTS}}
+- Its structure: {{ARCHITECTURE}}
 - Screen steps the renderer performs: {{SCREEN_STEPS}}
 - In scope, blocking at their grade: {{POLISH_LIST}} {{CRITIC_FINDINGS}}
 - Ticket items: {{TICKET_ITEMS}}
@@ -111,6 +112,11 @@ Every field the contract has; `additionalProperties` is false, so no other.
 - `schemaChange`: boolean
 - `dataModelSpec`: string
 - `runtimeDesign`: string
+- `structure`: object
+- `structure.existing` (required): string
+- `structure.owner` (required): string
+- `structure.layer` (required): string
+- `structure.removes` (required): string
 - `tasks`: list of object
 - `tasks[].title` (required): string
 - `tasks[].files` (required): list of object
