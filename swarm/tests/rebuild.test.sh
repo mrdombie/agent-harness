@@ -689,11 +689,11 @@ want "  a clash is not updated in shadow"        "0" "$(updates 95)"
 want "  and no update is recorded"               "" "$(cat "$C"/clash-updates.* 2>/dev/null)"
 want_in "  it says it would"                     'rebuild: would update PR #95 from develop once' "$OUT"
 fresh; base unit:success; rm -f "$UPD"
-printf '98\t2\thead30\n' > "$C/fix-rounds.would.tsv"; printf '98\t2\thead30\n' > "$C/fix-rounds.did.tsv"
+printf '98\t3\thead30\n' > "$C/fix-rounds.would.tsv"; printf '98\t3\thead30\n' > "$C/fix-rounds.did.tsv"
 pr 98 101 head31 BLOCKED '[]' unit:FAILURE:7116
 age 0; COORDINATOR_SHADOW=1 fixpass
 want "  a PR past its rounds is not parked in shadow" "0" "$(grep -c '^issue ' "$GH_LOG")"
-want_in "  it says it would"                     'rebuild: would park #101 for the PM — 2 fix round\(s\)' "$OUT"
+want_in "  it says it would"                     'rebuild: would park #101 for the PM — 3 fix round\(s\)' "$OUT"
 rm -f "$C"/fix-rounds.*
 
 fi
