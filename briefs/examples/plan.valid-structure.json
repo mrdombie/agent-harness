@@ -40,6 +40,7 @@
     "existing": "lib/posts/schedule-post.ts already schedules a post; this change extends it",
     "owner": "lib/posts/",
     "layer": "The new rule goes in the action; the route only adapts",
-    "removes": "The route's own copy of the scheduling rule, app/api/posts/[postId]/route.ts"
+    "removes": "The route's own copy of the scheduling rule, app/api/posts/[postId]/route.ts",
+    "guarantee": "none: the change adds no guarded write"
   }
 }

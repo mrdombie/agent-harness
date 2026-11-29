@@ -8,8 +8,8 @@
 #
 # Owed, checked with no model: the project names an architecture skill and the plan is
 # `planned`. Then the plan must list that skill in `skills` (the driver cross-checks the
-# run log for the call) and carry `structure` with all four answers: existing, owner,
-# layer, removes. A model saying "not owed" is never asked.
+# run log for the call) and carry `structure` with all five answers: existing, owner,
+# layer, removes, guarantee. A model saying "not owed" is never asked.
 #
 # The project turns it on in its config; with no `architecture.skill` it is never owed:
 #
@@ -32,7 +32,7 @@ driver_architecture_gaps() {
   local ans="$1" skill="$2" gaps="" missing
   jq -e --arg k "$skill" '(.skills // []) | index($k) != null' "$ans" >/dev/null 2>&1 \
     || gaps="it does not list the skill \`$skill\` in skills"
-  missing=$(jq -r '["existing","owner","layer","removes"]
+  missing=$(jq -r '["existing","owner","layer","removes","guarantee"]
       - ((.structure // {}) | to_entries | map(select((.value | type) == "string" and (.value | length) > 0) | .key))
       | join(", ")' "$ans" 2>/dev/null)
   [ -z "$missing" ] || gaps="${gaps:+$gaps, and }structure has no $missing"

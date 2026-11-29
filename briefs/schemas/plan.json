@@ -79,7 +79,7 @@
       "description": "Where this change belongs, answered before any file is named. Owed when the step was told the project has an architecture skill.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["existing", "owner", "layer", "removes"],
+      "required": ["existing", "owner", "layer", "removes", "guarantee"],
       "properties": {
         "existing": {
           "description": "What already does this or part of it, by path. The plan extends it; it never adds a second way.",
@@ -98,6 +98,11 @@
         },
         "removes": {
           "description": "What this change deletes, by path, or why it deletes nothing.",
+          "type": "string",
+          "minLength": 1
+        },
+        "guarantee": {
+          "description": "Which guarantee of the project's design this change rests on or changes (a claim that stops a double send, a guarded state change, keeping workspaces apart), and the test that would fail if it broke, by path; or 'none' and why.",
           "type": "string",
           "minLength": 1
         }
