@@ -35,8 +35,10 @@
 # tick's spawn); queued and not started, it has cost nothing. One round per PR head: a started
 # round whose run is gone (no claim, no live process) and left the head where it was is
 # released, and the next is spent on the same head. coordinator.fixRounds (2) per PR,
-# counted in fix-rounds.<mode>.tsv and never reset by a new head; past it the ticket parks
-# for the PM with the PR left open. A clash gets one update from its base first
+# counted in fix-rounds.<mode>.tsv and never reset by a new head. Past it, one last round
+# (owner, 2026-11-24: "Never close a stuck or clashing PR to rebuild it; merge develop in"):
+# its brief merges the base into the PR's branch first, then fixes what is left. Past that
+# the ticket parks for the PM with the PR left open, never closed or rebuilt (20021). A clash gets one update from its base first
 # (clash-updates.<mode>.tsv), then counts as a red. Never for a cancelled check (re-run
 # above), a base-red, a PR a person owns or a ticket something works. Nothing else sends
 # work to an open PR: no fixer, no stall guard.
@@ -427,6 +429,18 @@ rebuild_fix_checks() {
 rebuild_fix_brief() {
   local pr="$1" br="$2" base="$3" why="$4" kind="$5" round="$6" checks="$7"
   printf 'Fix: PR #%s — %s\n' "$pr" "$why"
+  if [ "$round" -gt "$FIX_ROUNDS" ]; then
+    # The last round (20021): the base merged in first, then what is left. Never a rebuild.
+    printf '\nFix round %s of %s, the last: its %s fix round(s) are spent and it still cannot merge. The pull request is open on %s and this run continues on that branch: cut no new branch and do not open a new pull request.\n' "$round" "$round" "$FIX_ROUNDS" "$br"
+    printf '\nMerge origin/%s into %s first and resolve any conflicts.\n' "$base" "$br"
+    if [ "$kind" != clash ]; then
+      printf 'Then fix what is left of the required checks that failed, each with its job log:\n'
+      printf '%s\n' "$checks" | awk -F'\t' 'NF { printf "- %s%s\n", $1, ($2 != "" ? ": " $2 : "") }'
+    fi
+    printf 'Change nothing else. After this round the ticket parks for the PM with the pull request left open.\n'
+    printf 'The fix ships as a push to %s, which the open pull request picks up.\n' "$br"
+    return 0
+  fi
   printf '\nFix round %s of %s. The pull request is open on %s and this run continues on that branch: cut no new branch and do not open a new pull request.\n' "$round" "$FIX_ROUNDS" "$br"
   if [ "$kind" = clash ]; then
     printf '\nIt conflicts with %s. Merge origin/%s into %s, resolve the conflicts, and change nothing else.\n' "$base" "$base" "$br"
@@ -602,7 +616,7 @@ rebuild_park_open() {
     || { say "rebuild: #$t could not be parked after its fix rounds — tried again next tick"; return 1; }
   rebuild_ledger_put "$FIX_PARKS" "$pr" "$head" "$(swarm_now)"
   fails=$(rebuild_fix_checks "$t" "$pj" 2>/dev/null | awk -F'\t' 'NF { printf "- %s%s\n", $1, ($2 != "" ? ": " $2 : "") }')
-  swarm_gh issue comment "$t" --repo "$REPO_SLUG" --body "Parked for the PM: PR #$pr had $n fix round(s) on its own branch and still cannot merge ($why), so no builder is sent to it again (coordinator.fixRounds $FIX_ROUNDS). The PR is left open.${fails:+
+  swarm_gh issue comment "$t" --repo "$REPO_SLUG" --body "Parked for the PM: PR #$pr had $n fix round(s) on its own branch, the last with its base merged in, and still cannot merge ($why), so no builder is sent to it again (coordinator.fixRounds $FIX_ROUNDS, then one last round). The PR is left open.${fails:+
 
 Failing checks:
 $fails}" >/dev/null 2>&1 || say "rebuild: #$t could not be told why it parked"
@@ -674,7 +688,8 @@ rebuild_fix() {
     || say "rebuild: PR #$pr is a draft and #$t's build record is not on this host — whether its build is unfinished could not be seen; treated as any stuck PR"
   # A clash is updated from its base once per PR before any builder is sent.
   if [ "$kind" = clash ] && rebuild_clash_update "$pj" "$why"; then return 0; fi
-  if [ "$rounds" -ge "$FIX_ROUNDS" ]; then
+  # The rounds spent, one last round merges the base in; only past that does it park (20021).
+  if [ "$rounds" -gt "$FIX_ROUNDS" ]; then
     rebuild_park_open "$t" "$why" "$pj" "$rounds" || true
     return 0
   fi
@@ -696,7 +711,11 @@ rebuild_fix() {
     || { say "rebuild: #$t could not be queued for its fix — no round spent, tried again next tick"; return 0; }
   awk -F'\t' -v p="$pr" '$1 != p' "$FIX_LEDGER" > "$FIX_LEDGER.$$" 2>/dev/null; mv -f "$FIX_LEDGER.$$" "$FIX_LEDGER" 2>/dev/null
   printf '%s\t%s\t%s\tqueued\n' "$pr" "$((rounds + 1))" "$head" >> "$FIX_LEDGER"
-  say "rebuild: PR #$pr goes back to its builder on $br — fix round $((rounds + 1)) of $FIX_ROUNDS ($why)"
+  if [ "$rounds" -ge "$FIX_ROUNDS" ]; then
+    say "rebuild: PR #$pr goes back to its builder on $br — the last fix round, $((rounds + 1)) ($base merged in first) ($why)"
+  else
+    say "rebuild: PR #$pr goes back to its builder on $br — fix round $((rounds + 1)) of $FIX_ROUNDS ($why)"
+  fi
 }
 
 # rebuild_pass — every open ticket PR in this tick's read (PRS, fresh, PRS_STALE 0): its clock
