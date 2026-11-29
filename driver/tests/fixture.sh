@@ -206,10 +206,14 @@ SH
   export DRIVER_BRIEFS="$FIX/briefs"
   mkdir -p "$DRIVER_BRIEFS/schemas"
   # A person's stop (scripts/person-stop.sh) answers from $FIX/person-stop.{rc,out}:
-  # absent, nobody stopped it. Its own suite runs the real one.
+  # absent, nobody stopped it. Its own suite runs the real one. `findings` answers the
+  # whole findings from $FIX/person-stop.findings (JSON lines) when a case wrote one.
   cat > "$BIN/person-stop" <<'PS'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$FIX/person-stop.log"
+if [ "$1" = findings ] && [ -f "$FIX/person-stop.findings" ]; then
+  cat "$FIX/person-stop.findings"; [ -s "$FIX/person-stop.findings" ] && exit 1; exit 0
+fi
 [ -f "$FIX/person-stop.out" ] && cat "$FIX/person-stop.out"
 exit "$(cat "$FIX/person-stop.rc" 2>/dev/null || echo 0)"
 PS

@@ -6,6 +6,13 @@
 #       0  nothing stops it
 #       1  stopped: one sentence per stop on stdout, each naming who, when and what
 #       2  could not be read: the caller holds, as for a stop
+#   person-stop.sh findings <ticket> [<pr>] [--since <iso>]
+#       the Critical stop alone, each finding IN FULL: one JSON object a line,
+#       {login, where, at, line, body} — who named it, where ("#<ticket>", "PR #<pr>",
+#       "a review on PR #<pr>"), when (ISO), the line that grades it and the whole
+#       comment. For a caller that hands the finding on as a brief (the ship step's
+#       fix round); check's sentence keeps 240 characters of one line.
+#       0  none stands · 1 some, on stdout · 2 could not be read
 #   person-stop.sh drafted <pr>
 #       0  a person put it back to draft (one sentence on stdout) · 1 not · 2 unread
 #
@@ -32,8 +39,14 @@
 #                  person's comment opening "Cleared:" (after whitespace or markdown)
 #                  clears every finding before it on the ticket and the PR; one opening
 #                  "PM answer" clears them only once the PR has a commit after the
-#                  finding (an answer saying what to fix is not the fix). Neither ever
-#                  raises one itself; a Critical after it blocks again.
+#                  finding (an answer saying what to fix is not the fix), and a merge
+#                  of another branch ("Merge branch …", "Merge remote-tracking branch
+#                  …", or two parents) is not such a commit. A "Cleared:" never raises
+#                  one itself. A "PM answer" that LISTS a finding (a line opening with
+#                  the grade: "1. **Critical:** …") is a brief, never a clearance: it
+#                  clears nothing before it and its finding stands like any person's,
+#                  until a later "Cleared:" or a later answer that lists none with a
+#                  commit after it. A Critical after a clearing blocks again.
 #
 # A PERSON is told from the machine the way approval-kept.sh does it (a user that is not
 # a bot), and a comment is the machine's when it carries the marker gh_call adds to every
@@ -53,7 +66,7 @@ REPO="${GH_REPO:-$REPO_SLUG}"
 # The ticket lives in the queue's repo when that is another (issueRepo); the pull request never does.
 TICKET_REPO="${ISSUE_REF:-$REPO}"
 
-usage() { sed -n '5,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 # The machine marker gh_call puts in the comments the harness posts.
 PERSON_STOP_MARK='<!-- harness:machine -->'
@@ -94,8 +107,8 @@ ps_read() { # <endpoint> — every page as one array, or exit 1
   printf '%s' "$out" | jq -cs 'if all(.[]; type == "array") then add // [] else error("not a list") end' 2>/dev/null
 }
 
-check() {
-  local t="" pr="" since=""
+check() { # PS_MODE=findings: the Critical stop alone, each finding whole, as JSON lines
+  local t="" pr="" since="" mode="${PS_MODE:-check}"
   while [ $# -gt 0 ]; do
     case "$1" in
       --since) since="${2:-}"; shift 2 ;;
@@ -109,9 +122,11 @@ check() {
   dnm="${LBL_DO_NOT_MERGE:-do-not-merge}"
   drivers=$(jq -c '.driver.accounts // [] | if type == "array" then map(tostring) else [] end' "$HARNESS_CFG" 2>/dev/null) || drivers='[]'
   tc=$(ps_read "repos/$TICKET_REPO/issues/$t/comments?per_page=100") || { echo "could not read the comments on #$t"; return 2; }
-  local hold hrc=0
-  hold=$(bash "$SELF_DIR/person-hold.sh" check "$t" 2>/dev/null) || hrc=$?
-  case "$hrc" in 0) hold="" ;; 1) ;; *) echo "could not read the hold labels on #$t"; return 2 ;; esac
+  local hold="" hrc=0
+  if [ "$mode" != findings ]; then
+    hold=$(bash "$SELF_DIR/person-hold.sh" check "$t" 2>/dev/null) || hrc=$?
+    case "$hrc" in 0) hold="" ;; 1) ;; *) echo "could not read the hold labels on #$t"; return 2 ;; esac
+  fi
   if [ -n "$pr" ]; then
     pj=$(gh_read "pull request #$pr" api "repos/$REPO/pulls/$pr" 2>/dev/null) && jq -e '.number' >/dev/null 2>&1 <<<"$pj" \
       || { echo "could not read pull request #$pr"; return 2; }
@@ -126,7 +141,7 @@ check() {
     'if ([$tc, $pc, $rv, $tl, $pj] | all(length == 1)) then {tc: $tc[0], pc: $pc[0], rv: $rv[0], tl: $tl[0], pj: $pj[0]} else error("not one value each") end' > "$f" 2>/dev/null \
     || { rm -rf "$d"; echo "could not read what GitHub answered"; return 2; }
   local out rc=0
-  out=$(jq -r --arg t "$t" --arg pr "$pr" --arg since "$since" --arg dnm "$dnm" --arg mark "$PERSON_STOP_MARK" \
+  out=$(jq -r --arg t "$t" --arg pr "$pr" --arg since "$since" --arg dnm "$dnm" --arg mark "$PERSON_STOP_MARK" --arg mode "$mode" \
           --argjson near "$PS_NEAR" --argjson quiet "$PS_QUIET" \
           --argjson drivers "$drivers" "$PERSON_WORDS_JQ$DRIVER_DRAFT_JQ$PS_JQ"'
     def day: (. // "") | .[0:10];
@@ -136,10 +151,24 @@ check() {
         (.rv[] | select((.body // "") != "") | {at: (.submitted_at // ""), user: .user, body: .body, where: "a review on PR #\($pr)"}) ]
       | sort_by(.at) ) as $all
     | [ $all[] | select((.user | human) and (.body | machine_body | not)) ] as $people
-    | ([ .tl[]? | select(.event == "committed") | (.committer.date // .author.date // "") ]) as $pushes
+    # A merge of another branch is not a fix of anything a person named.
+    | ([ .tl[]? | select(.event == "committed")
+         | select(((.parents // []) | length) < 2
+                  and ((.message // "") | test("^Merge (branch|remote-tracking branch) ") | not))
+         | (.committer.date // .author.date // "") ]) as $pushes
     | (if $since != "" then $since
        else ([ $all[] | select(.body | handoff) | .at ] | max // "") end) as $cut
-    | [
+    | [ [ $people[] | select(.at > $cut) ] as $new
+        | range(0; $new | length) as $i | $new[$i] as $c
+        | ($c.body | finding) as $line
+        | select($line != null)
+        | select(([ $new[$i + 1:][]
+                    | select((.body | clears_outright)
+                             or ((.body | pm_answer) and ((.body | finding) == null)
+                                 and ($pr == "" or ($pushes | any(. > $c.at))))) ] | length) == 0)
+        | {login: $c.user.login, where: $c.where, at: $c.at, line: $line, body: $c.body} ] as $found
+    | if $mode == "findings" then $found[] | tojson else
+      [
         ( if $pr != "" and any(.pj.labels[]?; .name == $dnm)
           then "PR #\($pr) carries the `\($dnm)` label: nothing merges it, and no run readies or arms it, until a person takes the label off." else empty end ),
         ( if $pr != "" and (.pj.draft == true) then
@@ -149,15 +178,8 @@ check() {
                 | "a person (\($c.actor.login)) put this back to draft on \($c.created_at | day): \(($why.body // "no comment") | oneline)"
               else empty end
           else empty end ),
-        ( [ $people[] | select(.at > $cut) ] as $new
-          | range(0; $new | length) as $i | $new[$i] as $c
-          | ($c.body | finding) as $line
-          | select($line != null)
-          | select(([ $new[$i + 1:][]
-                      | select((.body | clears_outright)
-                               or ((.body | pm_answer) and ($pr == "" or ($pushes | any(. > $c.at))))) ] | length) == 0)
-          | "\($c.user.login) named a blocking finding on \($c.where) on \($c.at | day): \($line | oneline)" )
-      ] | .[]' "$f" 2>/dev/null) || rc=$?
+        ( $found[] | "\(.login) named a blocking finding on \(.where) on \(.at | day): \(.line | oneline)" )
+      ] | .[] end' "$f" 2>/dev/null) || rc=$?
   rm -rf "$d"
   [ "$rc" -eq 0 ] || { echo "could not read the comments and the timeline as JSON"; return 2; }
   out=$(printf '%s\n%s\n' "$hold" "$out" | sed '/^$/d')
@@ -187,6 +209,7 @@ drafted() {
 
 case "${1:-}" in
   check) shift; check "$@" ;;
+  findings) shift; PS_MODE=findings check "$@" ;;
   drafted) shift; drafted "$@" ;;
   *) usage ;;
 esac

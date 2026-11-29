@@ -170,6 +170,75 @@ The Critical: a restore drops the gate's findings — fixed. Ship.")]" \
 run "$T" "$N"
 want "a PM answer on the ticket clears the PR's older Critical, and raises none itself" "0" "$rc"
 
+echo "--- a PM answer that lists findings is a brief, never a clearance ---"
+# 2026-11-29: "## PM answer: Fix these in #21712, then ship" listed a Critical and four
+# Majors; a commit after the review's finding (a merge of the trunk) made it the clearing.
+BRIEF='## PM answer
+**Fix these in #50, then ship.**
+
+1. **Critical:** the crop goes through the edit guard.
+2. the held press is answered as held: THE-LAST-LINE.'
+REALPUSH='{"event":"committed","message":"fix: one red test","parents":[{"sha":"a"}],"committer":{"date":"2026-10-22T19:30:00Z"}}'
+world "[$HANDOFF,$(c 2026-10-22T19:00:00Z "$BRIEF")]" "[$(c 2026-10-22T18:00:00Z "$FIND")]" "[$REALPUSH]" "$READY"
+run "$T" "$N"
+want "it does not clear the finding before it, even with a commit pushed since" "1" "$rc"
+want_in "the earlier finding still stands"       "pm named a blocking finding on PR #50 on 2026-10-22: $FIND" "$out"
+want_in "and the answer's own finding stands beside it" 'pm named a blocking finding on #5 on 2026-10-22: 1. \*\*Critical:\*\* the crop' "$out"
+world "[$HANDOFF,$(c 2026-10-22T19:00:00Z "$BRIEF"),$(c 2026-10-22T20:00:00Z "Cleared: read the fix, both are in.")]" "[$(c 2026-10-22T18:00:00Z "$FIND")]" "[$REALPUSH]" "$READY"
+run "$T" "$N"
+want "a later Cleared clears the brief and what it answered" "0" "$rc"
+world "[$HANDOFF,$(c 2026-10-22T19:00:00Z "$BRIEF"),$(c 2026-10-22T20:00:00Z "## PM answer
+Read the fix. Ship.")]" "[$(c 2026-10-22T18:00:00Z "$FIND")]" "[$REALPUSH]" "$READY"
+run "$T" "$N"
+want "so does a later answer that lists none, with a commit after the brief" "0" "$rc"
+world "[$HANDOFF,$(c 2026-10-22T19:00:00Z "## PM answer
+The Critical: a restore drops the gate's findings — fixed. Ship.")]" "[$(c 2026-10-22T18:00:00Z "$FIND")]" "[$REALPUSH]" "$READY"
+run "$T" "$N"
+want "an answer that only mentions the Critical in a sentence is still a clearing" "0" "$rc"
+
+echo "--- a merge of another branch is not the commit after the finding ---"
+PLAIN='## PM answer
+Fix it in #50, then ship.'
+for m in "Merge branch 'develop' into tkt-5/work" "Merge remote-tracking branch 'origin/develop' into tkt-5/work"; do
+  world "[$HANDOFF,$(c 2026-10-22T18:00:00Z "$FIND"),$(c 2026-10-22T19:00:00Z "$PLAIN")]" '[]' \
+    "[$(jq -nc --arg m "$m" '{event:"committed", message:$m, parents:[{sha:"a"}], committer:{date:"2026-10-22T19:30:00Z"}}')]" "$READY"
+  run "$T" "$N"
+  want "by its message: ${m%% into*}"            "1" "$rc"
+done
+world "[$HANDOFF,$(c 2026-10-22T18:00:00Z "$FIND"),$(c 2026-10-22T19:00:00Z "$PLAIN")]" '[]' \
+  '[{"event":"committed","message":"take the trunk","parents":[{"sha":"a"},{"sha":"b"}],"committer":{"date":"2026-10-22T19:30:00Z"}}]' "$READY"
+run "$T" "$N"
+want "or by its two parents"                     "1" "$rc"
+world "[$HANDOFF,$(c 2026-10-22T18:00:00Z "$FIND"),$(c 2026-10-22T19:00:00Z "$PLAIN")]" '[]' \
+  "[$(jq -nc '{event:"committed", message:"Merge branch x into y", parents:[{sha:"a"},{sha:"b"}], committer:{date:"2026-10-22T19:30:00Z"}}'),$REALPUSH]" "$READY"
+run "$T" "$N"
+want "a real commit beside the merge is one"     "0" "$rc"
+
+echo "--- findings: the blocking findings in full, with check's exit codes ---"
+fd() { out=$(bash "$P" findings "$@" 2>/dev/null); rc=$?; }
+LONG="A second review of this change.
+
+1. **Major —** the chat says Done with nothing scheduled.
+2. **Critical — the crop finds the picture by id only.** $(printf 'x%.0s' $(seq 1 300))
+3. **Major —** the last one, far past 240 characters: THE-LAST-FINDING."
+world "[$HANDOFF,$(c 2026-10-22T19:00:00Z "$BRIEF")]" "[$(c 2026-10-22T18:00:00Z "$LONG")]" '[]' '{"number":50,"draft":true,"labels":[{"name":"do-not-merge"}]}'
+fd "$T" "$N"
+want "some stand"                                "1" "$rc"
+want "one JSON object a line, oldest first"      "PR #50|#5" "$(printf '%s\n' "$out" | jq -r .where | paste -sd'|' -)"
+want "who, when and the line that grades it"     "pm 2026-10-22T18:00:00Z 2. **Critical — the crop finds the picture by id only.**" \
+  "$(printf '%s\n' "$out" | jq -rs '.[0] | "\(.login) \(.at) \(.line[0:56])"')"
+want "the whole comment, not 240 characters of one line" "$LONG" "$(printf '%s\n' "$out" | jq -rs '.[0].body')"
+want_in "the brief whole too"                    'THE-LAST-LINE' "$(printf '%s\n' "$out" | jq -rs '.[1].body')"
+want_not_in "only findings: a label is check's to report" 'do-not-merge' "$out"
+run "$T" "$N"
+want_in "check still says the label"             '`do-not-merge` label' "$out"
+world "[$HANDOFF,$(c 2026-10-22T18:00:00Z "$FIND"),$(c 2026-10-22T19:00:00Z "Cleared: fixed.")]" '[]' '[]' "$READY"
+fd "$T" "$N"
+want "none stands: 0, and nothing said"          "0:" "$rc:$out"
+rm -f "$FIX/gh/api-repos_acme_widgets_issues_50_timeline_per_page_100.json"
+fd "$T" "$N"
+want "unread is 2, never none"                   "2" "$rc"
+
 echo "--- a review on the PR counts like a comment ---"
 world "[$HANDOFF]" '[]' '[]' "$READY"
 api "repos/$R/pulls/$N/reviews?per_page=100" '[{"submitted_at":"2026-10-22T18:00:00Z","user":'"$PERSON"',"body":"Critical: erasing one member deletes another'"'"'s facts."}]'
