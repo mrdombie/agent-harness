@@ -562,6 +562,12 @@ rebuild_resume_draft() {
   case "$note" in Resume:*)
     say "rebuild: PR #$pr is a draft part-way through its build ($steps step(s) done) — its resume is queued and waits for a place; no fix round"
     return 0 ;;
+  # A FIX NOTE ALREADY QUEUED IS NEVER WRITTEN OVER. On 2026-11-29 the PM queued a fix round
+  # for five review findings (one Critical) on a draft parked at ship; the resume replaced the
+  # note, so the run went straight back to ship and was refused again with nothing fixed.
+  Fix:*)
+    say "rebuild: PR #$pr is a draft part-way through its build ($steps step(s) done) — a fix round is already queued for it; its note is kept"
+    return 0 ;;
   esac
   tries=$(awk -F'\t' -v p="$pr" -v h="$head" -v s="$steps" '$1 == p && $2 == h && $3 == s { n = $4 } END { print n + 0 }' "$DRAFT_RESUMES" 2>/dev/null)
   case "$tries" in ''|*[!0-9]*) tries=0 ;; esac
