@@ -160,13 +160,17 @@ required_check() { # <sha> <check name> — 0 required, 1 not, 2 unknown
 # a path (a leading '/' or a file's extension last): status 1, never sent, or 3 when that commit
 # is not in this clone yet, so the row waits. Any other name, 'lint/web' too, is the check's.
 TRACKED=""; TRACKED_HEAD=""; TRACKED_SHA="-"; SHA_HERE=""
+# The repo whose files are read: this checkout, else the main clone. The coordinator runs from
+# launchd with no checkout around it, so REPO_ROOT is empty there and "." is "/": every red read
+# as unknown from 2026-11-15 to 2026-11-29 and none was filed.
+TRACKED_ROOT="${REPO_ROOT:-${MAIN_REPO:-.}}"
 develop_red_clean() {
   case "$1" in */*) ;; *) printf '%s' "$1"; return 0 ;; esac
-  [ -n "$TRACKED_HEAD" ] || { TRACKED_HEAD=$(git -C "${REPO_ROOT:-.}" ls-files 2>/dev/null) && TRACKED_HEAD="$TRACKED_HEAD"$'\n' || return 2; }
+  [ -n "$TRACKED_HEAD" ] || { TRACKED_HEAD=$(git -C "$TRACKED_ROOT" ls-files 2>/dev/null) && TRACKED_HEAD="$TRACKED_HEAD"$'\n' || return 2; }
   if [ "$TRACKED_SHA" != "${2:-}" ]; then
     TRACKED_SHA="${2:-}"; TRACKED="$TRACKED_HEAD"; SHA_HERE=""
-    if [ -n "$TRACKED_SHA" ] && git -C "${REPO_ROOT:-.}" cat-file -e "$TRACKED_SHA^{commit}" 2>/dev/null; then
-      SHA_HERE=1; TRACKED="$TRACKED$(git -C "${REPO_ROOT:-.}" ls-tree -r --name-only "$TRACKED_SHA" 2>/dev/null)" || return 2
+    if [ -n "$TRACKED_SHA" ] && git -C "$TRACKED_ROOT" cat-file -e "$TRACKED_SHA^{commit}" 2>/dev/null; then
+      SHA_HERE=1; TRACKED="$TRACKED$(git -C "$TRACKED_ROOT" ls-tree -r --name-only "$TRACKED_SHA" 2>/dev/null)" || return 2
     fi
   fi
   local p="${1#/}"

@@ -327,6 +327,15 @@ want "check runs 502: develop-red.tsv is untouched" "same" "$(cmp -s "$FIX/befor
 want "check runs 502: nothing counted"         "" "$(cat "$COUNT")"
 want "check runs 502: nothing ledgered"        "" "$(cat "$LEDGER")"
 
+echo "--- run from outside any checkout (the coordinator under launchd): the main clone's files are read ---"
+fresh "$A	Users/someone/proj-wt/sh-1-abc/src/x.test.ts	623		23"; requires src/x.test.ts
+cd / || exit 1
+R_RC=0
+R=$(env -u HARNESS_REPO_ROOT HARNESS_MAIN_REPO="$REPO" DEVELOP_RED_GH="$BIN/fgh" SWARM_GH="$BIN/fgh" DEVELOP_RED_QUEUE=off bash "${SUT:-$HERE}/develop-red.sh" file 2>&1) || R_RC=$?
+cd "$HERE" || exit 1
+want "from /: not unknown"                      "0" "$(grep -c '^unknown — the files' <<<"$R" | tr -d ' ')"
+want "from /: one ticket"                       "1" "$(creates)"
+
 echo "--- a check named by a builder's worktree path: filed under the tracked file, no host path reaches the forge ---"
 HOSTP="Users/someone/proj-wt/sh-1-abc/src/x.test.ts"
 fresh "$A	$HOSTP	624		24"; requires src/x.test.ts
