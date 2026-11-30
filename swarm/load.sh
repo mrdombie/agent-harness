@@ -46,6 +46,9 @@
 #                                  SWARM_IDLE / _FILE, the fixed value alone counts
 #   SWARM_IDLE_SAMPLES             samples the median is taken over (default 5)
 #   SWARM_IDLE_MAX_AGE             oldest sample counted, in seconds (default 1800)
+#   SWARM_NOW                      the clock, epoch secs, as everywhere in the swarm
+#                                  (default: date +%s): what a sample's age and the
+#                                  5s it is shared for are counted from
 #
 # top on macOS, /proc on Linux — the CI runner is Linux and the operator's
 # machine is not, so a script that knows only one of them is a script that is
@@ -95,6 +98,8 @@ swarm_parse_stat_idle() { # <line-before> <line-after>
     printf "%d", id * 100 / t + 0.5 }'
 }
 
+_swarm_load_now() { if [ -n "${SWARM_NOW:-}" ]; then printf '%s' "$SWARM_NOW"; else date +%s; fi; }
+
 _swarm_sample_idle() {
   local v="" a b
   if [ -n "${SWARM_IDLE_SAMPLER:-}" ]; then "$SWARM_IDLE_SAMPLER" 2>/dev/null; return; fi
@@ -115,7 +120,7 @@ swarm_cpu_idle() {
   fi
   if [ -n "${SWARM_IDLE:-}" ]; then printf '%s' "${SWARM_IDLE%%.*}"; return; fi
   local cache="${SWARM_IDLE_CACHE:-$HOME/.cache/agent-harness/cpu-idle}" now at v
-  now=$(date +%s)
+  now=$(_swarm_load_now)
   if [ -z "${SWARM_IDLE_FRESH:-}" ] && [ -f "$cache" ] && read -r at v < "$cache" && [ -n "${v:-}" ] && [ $(( now - ${at:-0} )) -lt 5 ] 2>/dev/null; then
     printf '%s' "$v"; return
   fi
@@ -138,7 +143,7 @@ swarm_cpu_idle_smoothed() {
   hist="${SWARM_IDLE_HISTORY:-${SWARM_IDLE_CACHE:-$HOME/.cache/agent-harness/cpu-idle}.history}"
   n="${SWARM_IDLE_SAMPLES:-5}"; case "$n" in ''|*[!0-9]*|0) n=5 ;; esac
   age="${SWARM_IDLE_MAX_AGE:-1800}"; case "$age" in ''|*[!0-9]*|0) age=1800 ;; esac
-  now=$(date +%s)
+  now=$(_swarm_load_now)
   mkdir -p "$(dirname "$hist")" 2>/dev/null
   last=$(tail -1 "$hist" 2>/dev/null | awk '{print $1}')
   # A reading inside the cache's 5s is the same sample: counting it twice weights it.

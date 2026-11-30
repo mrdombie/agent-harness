@@ -126,7 +126,7 @@ short_run() { # <ticket> <i> <exit> <result> [secs] — a run that ended that lo
 }
 NOTHING="✓ #860 has nothing left to do — all 9 step(s) were already finished."
 
-if suite_case "the tick's sequential cases, from shadow to a machine stop that parks nothing"; then
+if suite_case "the tick's sequential cases, from shadow to a ceiling that follows the machine"; then
 echo "--- shadow is the default, and it does nothing ---"
 fresh; queue 501 502
 out=$(tick)
@@ -178,20 +178,32 @@ want_in "and it names the memory"          'no room for more \(2 GB free, floor 
 fresh; queue 501
 out=$(COORDINATOR_SHADOW=0 SWARM_IDLE=90 COORDINATOR_MIN_FREE_MEM_GB=20 tick)
 want "the memory floor is configurable"    "" "$(spawned)"
+fi
 
-echo "--- room is decided on the recent CPU samples, never on the one just taken ---"
+if suite_case "room is decided on the recent CPU samples, never on the one just taken"; then
 # One sample read 5%, 55%, 19%, 4%, 44% within minutes on a busy 10-core Mac.
 H="$FIX/idle-history"
+# Each tick here runs at one held instant (SWARM_NOW, T0 unless the check moves it). Its
+# reads are whole seconds apart on a busy machine, and a read 5s after the last is by design
+# a new sample: on record, and in the median the hold floor names.
+T0=$(date +%s)
 seed() { # <age-sec> <idle> … — samples already on record, oldest first
-  local now; now=$(date +%s); : > "$H"
+  local now; now=$T0; : > "$H"
   while [ $# -gt 1 ]; do printf '%s %s\n' $(( now - $1 )) "$2" >> "$H"; shift 2; done
 }
-htick() { SWARM_IDLE_HISTORY="$H" SWARM_CORES=10 COORDINATOR_SHADOW=0 tick; }
+htick() { SWARM_NOW="${SWARM_NOW:-$T0}" SWARM_IDLE_HISTORY="$H" SWARM_CORES=10 COORDINATOR_SHADOW=0 tick; }
 fresh; queue 501; seed 1200 40 900 42 600 38 300 41
 out=$(SWARM_IDLE=5 htick)
 want "a steady 40% with one 5% dip: it starts" "501" "$(spawned)"
 want_in "the log gives the median and its sample count" 'room for 3 more: cpu idle 40% \(median of 5\), 16 GB free' "$out"
+# The ceiling, the hold floor and the critic sweep in housekeeping each read; on 2026-11-30,
+# under load, the later reads came over 5s of real time after the first and this failed 2 runs in 3.
 want "one tick reads twice and records once" "5" "$(wc -l < "$H" | tr -d ' ')"
+want "and the one on record is this tick's reading" "$T0 5" "$(tail -1 "$H")"
+SWARM_NOW=$(( T0 + 4 )) SWARM_IDLE=9 htick >/dev/null
+want "a read 4s on is still that sample: nothing more on record" "$T0 5" "$(tail -1 "$H")"
+SWARM_NOW=$(( T0 + 5 )) SWARM_IDLE=9 htick >/dev/null
+want "a read 5s on is a new sample: it goes on record, once" "6 $(( T0 + 5 )) 9" "$(wc -l < "$H" | tr -d ' ') $(tail -1 "$H")"
 fresh; queue 501; live_run 900; seed 1200 5 900 8 600 4 300 6
 out=$(SWARM_IDLE=55 htick)
 want "a busy machine with one 55% spike: the hold floor holds" "" "$(spawned)"
@@ -207,7 +219,9 @@ want_in "so the median is of one"          'cpu idle 40% \(median of 1\)' "$out"
 fresh; queue 501; seed 1200 5 900 5 600 5 300 40
 out=$(SWARM_IDLE=40 SWARM_IDLE_SAMPLES=3 htick)
 want "swarm.idleSamples sets how many count" "501" "$(spawned)"
+fi
 
+if suite_case "the tick's sequential cases, from filling the spare room to a machine stop that parks nothing"; then
 
 echo "--- it fills the spare room in one tick (Dom, 2026-10-16) ---"
 fresh; queue 501 502 503 504 505 506
