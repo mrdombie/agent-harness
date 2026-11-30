@@ -29,7 +29,8 @@ if suite_case "a write tool in a shared temp dir"; then
   deny  "$(write_call /tmp/sh21957-r2/fix.py)"        "Write in a directory under /tmp that is not the step's"
   allow "$(write_call "$S/ed.py")"                    "Write inside the scratch directory"
   allow "$(write_call "$S/deep/er/ed.py" Edit)"       "Edit deeper inside it"
-  allow "$(write_call "$TMP/repo/src/a.ts")"          "Write in the worktree"
+  # A path outside every temp dir on any machine: mktemp's is under /tmp on Linux. Nothing is written.
+  allow "$(write_call "/srv/wt/repo/src/a.ts")"       "Write in the worktree"
   allow "$(write_call "/tmp/claude-$(id -u)/proj/sess/scratchpad/a.py")" "Write in Claude Code's own session directory"
   deny  "$(write_call "/tmp/claude-ed.py")"           "a file that only starts with claude-"
   allow "$(jq -nc '{tool_name:"Read",tool_input:{file_path:"/tmp/ed.py"}}')" "Read /tmp/ed.py"
