@@ -97,7 +97,9 @@ ticket_parts_check() { # <tree> <body-file> <ticket> [features.json]
   for r in "origin/${INTEGRATION_BRANCH:-develop}" "${INTEGRATION_BRANCH:-develop}"; do
     base=$(git -C "$wt" merge-base "$r" HEAD 2>/dev/null) && [ -n "$base" ] && break
   done
-  [ -z "${base:-}" ] || git -C "$wt" diff --name-only "$base" HEAD > "$touched" 2>/dev/null
+  # --no-renames: a file moved elsewhere is a deletion of the path the ticket names. With
+  # rename detection on, git prints only the new path, and the old one read as untouched.
+  [ -z "${base:-}" ] || git -C "$wt" diff --no-renames --name-only "$base" HEAD > "$touched" 2>/dev/null
   # A split part's files were listed under its parent's number; any path keyed by that number
   # (a folder, a changelog fragment, an evidence plan) is the part's own under its number.
   parent=$(sed -nE 's/.*<!-- harness:feature-item parent=([0-9]+) .*/\1/p' "$body" | tail -1)
