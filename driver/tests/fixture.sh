@@ -161,7 +161,10 @@ printf '%s\n' "$step" >> "$CLAUDE_LOG"
 # were unreadable from outside and each one shipped a defect: which directory the
 # agent ran in (F8), whether the Stop hook was told to stand down (F1), and the
 # prompt it was actually sent (F4).
-printf '%s\t%s\t%s\t%s\n' "$step" "$PWD" "${HARNESS_DRIVER_RUN:-}" "${HARNESS_DEV_URL:-}" >> "$FIX/claude-env.log"
+# Columns 5 to 7: the scratch directory it was handed, its TMPDIR, and whether that
+# directory exists while the agent runs.
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$step" "$PWD" "${HARNESS_DRIVER_RUN:-}" "${HARNESS_DEV_URL:-}" \
+  "${HARNESS_SCRATCH_DIR:-}" "${TMPDIR:-}" "$([ -d "${HARNESS_SCRATCH_DIR:-/nonexistent}" ] && echo there || echo missing)" >> "$FIX/claude-env.log"
 printf '%s' "$schema" > "$FIX/claude-schema-$step.json"
 printf '%s\n' "$@" > "$FIX/claude-args-$step.txt"
 # The prompt arrives on STDIN, not in argv — argv has a ceiling and a substituted

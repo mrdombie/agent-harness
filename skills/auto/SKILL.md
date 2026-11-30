@@ -214,15 +214,15 @@ gh issue list --repo "$REPO_SLUG" --state open --limit 500 \
   --label "$HOLD_LABEL" --json number,title,labels \
   -q '.[] | [(.number|tostring),
              ([.labels[].name|select(startswith("'"$STATUS_PREFIX"'"))|ltrimstr("'"$STATUS_PREFIX"'")]|first//"NONE"),
-             .title[0:60]] | @tsv' > /tmp/auto-held.tsv
+             .title[0:60]] | @tsv' > "${TMPDIR:-/tmp}"/auto-held.tsv
 
 PRS=$(gh pr list --repo "$REPO_SLUG" --state open --limit 200 \
         --json number,headRefName,body -q '.[] | "\(.headRefName) \(.body//"")"' | tr '\n' ' ')
 while IFS=$'\t' read -r n st title; do
   echo "$PRS" | grep -qE "(^| |/)(${BRANCH_PREFIX})?${n}[-/]|#${n}([^0-9]|$)" \
     && printf 'PARKED\t%s\t%s\t%s\n' "$n" "$st" "$title"
-done < /tmp/auto-held.tsv
-wc -l < /tmp/auto-held.tsv   # total carrying the label — context only, never the headline
+done < "${TMPDIR:-/tmp}"/auto-held.tsv
+wc -l < "${TMPDIR:-/tmp}"/auto-held.tsv   # total carrying the label — context only, never the headline
 ```
 
 Report the parked rows by name. Report the label total only as a one-line

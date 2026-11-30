@@ -80,8 +80,9 @@ fi
 # When this run started: a commit authored before it is an earlier run's (ship's verdict check).
 DRIVER_RUN_STARTED=$(date +%s); export DRIVER_RUN_STARTED
 # The run's reused proof trees go with the run (steps/build.sh driver_proof_trees_drop).
-# So does the dev server the driver started in the run's tree, however the run ends.
-trap 'declare -F driver_proof_trees_drop >/dev/null && DRIVER_TICKET="$TICKET" driver_proof_trees_drop; driver_dev_stop "$(driver_state_get "$TICKET" worktree 2>/dev/null)" >/dev/null 2>&1; driver_ticket_snap_drop "$TICKET"' EXIT
+# So does the dev server the driver started in the run's tree, however the run ends,
+# and a step's scratch directory when the run is stopped inside the step (ai-step.sh).
+trap 'declare -F driver_proof_trees_drop >/dev/null && DRIVER_TICKET="$TICKET" driver_proof_trees_drop; driver_dev_stop "$(driver_state_get "$TICKET" worktree 2>/dev/null)" >/dev/null 2>&1; driver_ticket_snap_drop "$TICKET"; declare -F driver_step_scratch_sweep >/dev/null && driver_step_scratch_sweep mine' EXIT
 # Every GitHub call this run and its children make is logged as the builder's.
 export GH_CALLER=build-ticket
 unset GH_ESSENTIAL   # the coordinator's reads are essential; a build's wait for the reset

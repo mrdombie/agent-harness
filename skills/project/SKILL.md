@@ -59,7 +59,7 @@ latency for a board you already hold:
 
 ```bash
 gh issue list --repo "$REPO" --state open --limit 1000 --json number,labels \
-  -q '.[] | [([.labels[].name]|join(","))] | @tsv' > /tmp/board.tsv
+  -q '.[] | [([.labels[].name]|join(","))] | @tsv' > "${TMPDIR:-/tmp}"/board.tsv
 ```
 
 With no argument, print **both** tables from that one read — programmes with open/closed, areas with
@@ -114,13 +114,13 @@ instead. (Measured 2026-08-27: `'event registry OR eventregistry'` → 0 results
 dozens.)
 
 ```bash
-: > /tmp/cand.tsv
+: > "${TMPDIR:-/tmp}"/cand.tsv
 for term in "eventregistry" "event registry" "concept sweep" "IntelMention" "er-concepts"; do
   gh search issues --repo "$REPO" --limit 100 "$term" --json number,title,state \
     -q '.[] | [(.number|tostring), .state, (.title[0:70])] | @tsv' 2>/dev/null \
-    | sed "s/\$/\t$term/" >> /tmp/cand.tsv
+    | sed "s/\$/\t$term/" >> "${TMPDIR:-/tmp}"/cand.tsv
 done
-awk -F'\t' '!seen[$1]++' /tmp/cand.tsv | sort -t$'\t' -k1,1n
+awk -F'\t' '!seen[$1]++' "${TMPDIR:-/tmp}"/cand.tsv | sort -t$'\t' -k1,1n
 ```
 
 **Tier the results before showing them.** A raw match list is unusable — ER returns 149 tickets,

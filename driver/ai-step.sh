@@ -309,7 +309,54 @@ SHIM
   chmod +x "$dir/git"
 }
 
+# A STEP'S SCRATCH DIRECTORY. Every builder on a machine shares /tmp, and on
+# 2026-11-30 one ran /tmp/ed2.py, an edit script another build had left there five
+# hours before, inside its own worktree. Each call of driver_ai_step
+# gets a directory of its own under the driver's temp dir, handed to the step's session
+# as TMPDIR and HARNESS_SCRATCH_DIR and removed when the call returns, whatever it
+# returns. hooks/scratch-dir-only.sh refuses a write or a script run in the shared
+# temp dirs from a session that carries the variable.
+# Under the temp dir, not the worktree (a park stages what it finds there) and not the
+# state dir (~/.claude is a protected path to the step's permission mode). The name is
+# short on purpose: a socket made under TMPDIR has about 104 bytes of path in all.
+_driver_scratch_root() { local r="${TMPDIR:-/tmp}"; printf '%s' "${r%/}"; }
+driver_step_scratch_make() { # <ticket> — prints the new directory
+  local tk="${1//[!A-Za-z0-9]/_}"
+  mktemp -d "$(_driver_scratch_root)/hscratch-${tk:-0}-$$.XXXXXX"
+}
+# Only a directory this run made: its name carries this run's pid, and it is this user's.
+driver_step_scratch_drop() { # <dir>
+  local d="${1:-}"
+  case "${d##*/}" in hscratch-*-"$$".??????) ;; *) return 0 ;; esac
+  [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || return 0
+  rm -rf "$d"
+}
+# driver_step_scratch_sweep [mine] — the scratch directories of runs that are gone (a
+# killed run fires no return), or with `mine` this run's own, for build-ticket's exit.
+driver_step_scratch_sweep() {
+  local d pid
+  for d in "$(_driver_scratch_root)"/hscratch-*-*.??????; do
+    [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || continue
+    pid=${d##*-}; pid=${pid%.*}
+    case "$pid" in ''|*[!0-9]*) continue ;; esac
+    if [ "${1:-}" = mine ]; then [ "$pid" = "$$" ] || continue
+    else [ "$pid" != "$$" ] || continue; ! kill -0 "$pid" 2>/dev/null || continue; fi
+    rm -rf "$d"
+  done
+  return 0
+}
+
 driver_ai_step() { # <ticket> <step> [--as <slot>] [--continue <log>] [context-file…]
+  local _driver_step_scratch rc=0
+  driver_step_scratch_sweep
+  _driver_step_scratch=$(driver_step_scratch_make "${DRIVER_TICKET:-${1:-}}" 2>/dev/null) \
+    || { _driver_step_scratch=""; driver_say "⚠ ${2:-step}: no scratch directory could be made under $(_driver_scratch_root), so this step runs on the shared temp dir"; }
+  _driver_ai_step "$@" || rc=$?
+  driver_step_scratch_drop "$_driver_step_scratch"
+  return "$rc"
+}
+
+_driver_ai_step() { # driver_ai_step's arguments; _driver_step_scratch is the caller's
   local t="${1:?driver_ai_step: need a ticket}" step="${2:?driver_ai_step: need a step}"; shift 2
   local slot="$step" cont_log=""
   while [ $# -gt 0 ]; do
@@ -733,17 +780,23 @@ _driver_ai_run() {
     # The Stop hook stands down for a driver step: the sign-off banner is an
     # instruction to a person's terminal, and here it rewrites a machine's answer.
     export HARNESS_DRIVER_RUN="${DRIVER_TICKET:-$t}:$step"
+    # The step's own scratch directory (driver_ai_step); hooks/scratch-dir-only.sh reads it.
+    local sdir=()
+    if [ -n "${_driver_step_scratch:-}" ] && [ -d "$_driver_step_scratch" ]; then
+      export TMPDIR="$_driver_step_scratch" HARNESS_SCRATCH_DIR="$_driver_step_scratch"
+      sdir=(--add-dir "$_driver_step_scratch")
+    fi
     if [ -n "$schema_for_model" ]; then
       ${dbw[@]+"${dbw[@]}"} "$DRIVER_CLAUDE" -p ${resume[@]+"${resume[@]}"} ${mf[@]+"${mf[@]}"} \
         --output-format stream-json --verbose --name "$step" \
         --permission-mode "$DRIVER_PERMISSION_MODE" "${lean[@]}" \
-        --add-dir "$wt" --json-schema "$(cat "$schema_for_model")" \
+        --add-dir "$wt" ${sdir[@]+"${sdir[@]}"} --json-schema "$(cat "$schema_for_model")" \
         < "$in" > "$out" 2>"$out.err"
     else
       ${dbw[@]+"${dbw[@]}"} "$DRIVER_CLAUDE" -p ${resume[@]+"${resume[@]}"} ${mf[@]+"${mf[@]}"} \
         --output-format stream-json --verbose --name "$step" \
         --permission-mode "$DRIVER_PERMISSION_MODE" "${lean[@]}" \
-        --add-dir "$wt" < "$in" > "$out" 2>"$out.err"
+        --add-dir "$wt" ${sdir[@]+"${sdir[@]}"} < "$in" > "$out" 2>"$out.err"
     fi
   ) || true
   [ -z "$devurl" ] || driver_dev_stop "$wt" >/dev/null 2>&1

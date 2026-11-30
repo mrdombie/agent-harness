@@ -87,7 +87,7 @@ every number glued together, producing `issue(number:8175 8580 9340 ...)` and
 ```bash
 ALIASES=$(sort -un "$LEDGER" | awk '{printf " i%d:issue(number:%s){number title state stateReason labels(first:20){nodes{name}} timelineItems(last:1,itemTypes:CROSS_REFERENCED_EVENT){nodes{__typename}}}", NR-1, $1}')
 gh api graphql -f query="query{repository(owner:\"${REPO_SLUG%/*}\",name:\"${REPO_SLUG#*/}\"){$ALIASES}}" \
-  > /tmp/standup.json
+  > "${TMPDIR:-/tmp}"/standup.json
 ```
 
 Parse locally with jq. **No further per-ticket calls.**
