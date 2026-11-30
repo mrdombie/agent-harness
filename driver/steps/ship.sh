@@ -217,11 +217,11 @@ _driver_ship_pictures() {
 # setup — and is recorded as picture_shots for the body's "## Required evidence". The
 # independent critic fails the PR while any of them has no pinned shot.
 _driver_ship_evidence_plan() {
-  local t="$1" wt="$2" trunk="$3" pics rc=0 req dir plan new pe="$KIT_ROOT/scripts/picture-evidence.py"
+  local t="$1" wt="$2" trunk="$3" pics rc=0 req plan new pe="$KIT_ROOT/scripts/picture-evidence.py"
   driver_state_set "$t" picture_shots ""
   _driver_ship_place_plan "$t" "$wt" "$trunk"
   pics=$(_driver_ship_pictures "$t" "$wt" "$trunk")
-  [ -n "$pics" ] || { _driver_ship_derived_plan "$t" "$wt" "$trunk"; return 0; }
+  [ -n "$pics" ] || { _driver_ship_derived_plan "$t" "$wt" "$trunk"; return $?; }
   local -a paths=(); local f
   while IFS= read -r f; do paths+=("$wt/$f"); done <<<"$pics"
   # A picture approved before the region markers has its regions derived — its frames,
@@ -237,14 +237,82 @@ _driver_ship_evidence_plan() {
   [ "$rc" -eq 0 ] || { driver_say "   ship: the approved picture's regions could not be read (exit $rc)"; return 0; }
   driver_state_set "$t" picture_shots "$req"
   driver_state_set "$t" picture_files "$pics"
-  plan=$(driver_evidence_plan "$t"); dir=${plan%/plan.json}
+  plan=$(driver_evidence_plan "$t")
   new=$(python3 -I "$pe" plan "${popt[@]}" --into "$wt/$plan" "${paths[@]}" 2>/dev/null) || { driver_say "   ship: $plan could not be merged with the picture's shots"; return 0; }
-  if [ -f "$wt/$plan" ] && [ "$(jq -S . "$wt/$plan" 2>/dev/null)" = "$(printf '%s' "$new" | jq -S . 2>/dev/null)" ]; then return 0; fi
-  mkdir -p "$wt/$dir" && printf '%s\n' "$new" > "$wt/$plan" || return 0
-  driver_format_files "$wt" "$plan" || true
+  if _driver_ship_plan_empty "$new"; then
+    driver_say "   ship: no capture plan is written for #$t — the approved picture ($(printf '%s' "$pics" | tr '\n' ' ' | sed 's/ $//')) gives no shot, and a plan with an empty shots list is not a plan"
+    return 0
+  fi
+  _driver_ship_write_plan "$t" "$wt" "$plan" "$new" "chore(evidence-plan): the shots the approved picture declares (#$t)" || return $?
+  driver_say "   ship: $plan holds the $(printf '%s\n' "$req" | grep -c .) shot(s) the approved picture declares"
+}
+
+# _driver_ship_plan_empty <plan json> — 0 when it reads as a plan with no shot in it.
+# Ship once committed {"shots": []}, which the consuming project's plan check refuses by
+# name; with nothing to photograph there is no plan to write.
+_driver_ship_plan_empty() {
+  [ "$(printf '%s' "$1" | jq -r '(.shots // []) | length' 2>/dev/null)" = 0 ]
+}
+
+# _driver_ship_write_plan <ticket> <tree> <plan path> <plan json> <commit subject> — the
+# capture plan ship worked out, written, formatted, FILLED BY THE PROJECT and committed.
+# 0 committed · 1 nothing to commit · DRIVER_E_REWORK / DRIVER_E_REFUSED the filler refused it.
+# A plan already saying the same is left alone, unless it sits uncommitted (the filler
+# refused it on an earlier ship): then it goes through the filler and the commit again.
+_driver_ship_write_plan() {
+  local t="$1" wt="$2" plan="$3" new="$4" subject="$5"
+  if [ -f "$wt/$plan" ] && [ "$(jq -S . "$wt/$plan" 2>/dev/null)" = "$(printf '%s' "$new" | jq -S . 2>/dev/null)" ]; then
+    [ -n "$(git -C "$wt" status --porcelain -- "$plan" 2>/dev/null)" ] || return 1
+  else
+    mkdir -p "$wt/${plan%/plan.json}" && printf '%s\n' "$new" > "$wt/$plan" || return 1
+    driver_format_files "$wt" "$plan" || true
+  fi
+  _driver_ship_fill_plan "$t" "$wt" "$plan" || return $?
   git -C "$wt" add $(bash "$KIT_ROOT/scripts/worktree-sparse.sh" add-flag "$wt" 2>/dev/null) -- "$plan" >/dev/null 2>&1
-  git -C "$wt" commit -q --no-verify -m "chore(evidence-plan): the shots the approved picture declares (#$t)" >/dev/null 2>&1 \
-    && driver_say "   ship: $plan holds the $(printf '%s\n' "$req" | grep -c .) shot(s) the approved picture declares"
+  # --no-verify stays: the project's commit hooks are not the driver's to pass, and a
+  # refusal here would be thrown away with the plan left staged. The one thing they did
+  # for a plan, completing it, is evidence.planFill above.
+  git -C "$wt" commit -q --no-verify -m "$subject" >/dev/null 2>&1 || return 1
+}
+
+# _driver_ship_fill_plan <ticket> <tree> <plan path> — THE PROJECT COMPLETES THE PLAN SHIP
+# WROTE, before it is committed. A project's own filler adds what its plan check asks of
+# every shot (seeds, the phone/error/empty/loading states); it ran from the commit hook,
+# which ship's commit skips, so the plan landed unfilled and the project's CI check was
+# red on it (96 of 112 plans on one project, 61 of them green had the filler run).
+# `evidence.planFill` is that command; the plan's path is added as its last argument and
+# it runs in the tree. Not set (or false): nothing runs. A refusal is the builder's to
+# answer — the filler names the shot it could not complete — so its output goes to fix as
+# a gate finding, within the gate-fix ceiling; the plan stays in the tree, uncommitted,
+# for fix to finish. A filler that cannot run at all (126/127), no fix step, or the
+# ceiling used: a park carrying the same output.
+_driver_ship_fill_plan() {
+  local t="$1" wt="$2" plan="$3" cmd line out rc=0 why reds f
+  cmd=$(driver_opt evidence.planFill "")
+  case "$cmd" in ''|false) return 0 ;; esac
+  line="$cmd $(printf '%q' "$plan")"
+  out="$(driver_state_dir "$t")/steps/ship-plan-fill.out"
+  mkdir -p "${out%/*}"
+  ( cd "$wt" && driver_run_project "${DRIVER_CMD_TIMEOUT:-900}" "$line" ) >"$out" 2>&1 || rc=$?
+  [ "$rc" -ne 0 ] || return 0
+  why=$(awk 'NF && !seen[$0]++' "$out" 2>/dev/null | tail -40 | cut -c1-400)
+  driver_say "✋ ship: the project's plan filler (evidence.planFill) refused $plan, exit $rc — the plan is not committed. It said: $(printf '%s' "$why" | tr '\n' ' ' | cut -c1-600) (all of it: $out)"
+  driver_state_set "$t" park_note "the project's plan filler (\`$line\`) refused the capture plan ship wrote, exit $rc, so $plan is left uncommitted in the worktree: $(printf '%s' "$why" | tr '\n' ' ' | cut -c1-900)"
+  case "$rc" in 126|127) return "$DRIVER_E_REFUSED" ;; esac
+  case " ${DRIVER_STEPS:-} " in *" fix "*) ;; *) return "$DRIVER_E_REFUSED" ;; esac
+  reds=$(driver_state_count "$t" plan_fill_red)
+  driver_state_bump "$t" plan_fill_red
+  if [ "${reds:-0}" -ge "$DRIVER_MAX_GATE_FIXES" ]; then
+    driver_say "   ship: not sent to fix — the plan filler refused $DRIVER_MAX_GATE_FIXES plans on this run."
+    return "$DRIVER_E_REFUSED"
+  fi
+  f="$(driver_state_dir "$t")/steps/self-check.findings.json"
+  jq -n --arg cmd "$line" --argjson rc "$rc" --arg plan "$plan" --arg out "$why" \
+    '[{id: "gate-evidence-plan", gate: "evidence-plan", command: $cmd, exit: $rc,
+       output: ("The capture plan ship wrote is at " + $plan + ", uncommitted. Add what the filler names to it and commit it.\n" + $out)}]' > "$f" || return "$DRIVER_E_REFUSED"
+  driver_state_set "$t" park_note ""
+  driver_say "↩ ship: the plan filler's output goes to fix as the finding."
+  return "$DRIVER_E_REWORK"
 }
 
 # _driver_ship_place_plan <ticket> <tree> <trunk> — A PLAN FILED WHERE CI NEVER LOOKS is
@@ -279,14 +347,14 @@ _driver_ship_dropped_routes() {
 # fallback the judge uses for an unmarked picture. Merged into the capture plan: a shot the
 # plan already has for a route, width and theme keeps its own setup.
 _driver_ship_derived_plan() {
-  local t="$1" wt="$2" trunk="$3" dir plan new routes mb r body=""
+  local t="$1" wt="$2" trunk="$3" plan new routes mb r body=""
   mb=$(git -C "$wt" merge-base "$trunk" HEAD 2>/dev/null) || return 0
   routes=$( { _driver_ship_page_routes "$t" "$wt" "$trunk"
               printf '%s\n' "$body"
               bash "${DRIVER_EVIDENCE_GAPS:-$KIT_ROOT/scripts/evidence-gaps.sh}" routes "$wt" "$mb" HEAD 2>/dev/null
             } | grep '^/' | grep -v '\[' | awk '!seen[$0]++' | head -8)
   [ -n "$routes" ] || return 0
-  plan=$(driver_evidence_plan "$t"); dir=${plan%/plan.json}
+  plan=$(driver_evidence_plan "$t")
   # A route a commit on this branch took out of the plan stays out: it was dropped on purpose.
   local dropped
   dropped=$(_driver_ship_dropped_routes "$wt" "$mb" "$plan")
@@ -297,12 +365,12 @@ _driver_ship_derived_plan() {
   local -a a=(plan --into "$wt/$plan")
   while IFS= read -r r; do [ -n "$r" ] && a+=(--route "$r"); done <<<"$routes"
   new=$(python3 -I "$KIT_ROOT/scripts/evidence-gaps.py" "${a[@]}" 2>/dev/null) || { driver_say "   ship: $plan could not be merged with the derived shots"; return 0; }
-  if [ -f "$wt/$plan" ] && [ "$(jq -S . "$wt/$plan" 2>/dev/null)" = "$(printf '%s' "$new" | jq -S . 2>/dev/null)" ]; then return 0; fi
-  mkdir -p "$wt/$dir" && printf '%s\n' "$new" > "$wt/$plan" || return 0
-  driver_format_files "$wt" "$plan" || true
-  git -C "$wt" add $(bash "$KIT_ROOT/scripts/worktree-sparse.sh" add-flag "$wt" 2>/dev/null) -- "$plan" >/dev/null 2>&1
-  git -C "$wt" commit -q --no-verify -m "chore(evidence-plan): the changed screens at laptop and phone, light and dark (#$t)" >/dev/null 2>&1 \
-    && driver_say "   ship: no picture binds #$t — $plan photographs $(printf '%s\n' "$routes" | paste -sd' ' -) at laptop 1440 / phone 390 x light / dark"
+  if _driver_ship_plan_empty "$new"; then
+    driver_say "   ship: no capture plan is written for #$t — the changed screens ($(printf '%s\n' "$routes" | paste -sd' ' -)) give no shot, and a plan with an empty shots list is not a plan"
+    return 0
+  fi
+  _driver_ship_write_plan "$t" "$wt" "$plan" "$new" "chore(evidence-plan): the changed screens at laptop and phone, light and dark (#$t)" || return $?
+  driver_say "   ship: no picture binds #$t — $plan photographs $(printf '%s\n' "$routes" | paste -sd' ' -) at laptop 1440 / phone 390 x light / dark"
 }
 
 # _driver_ship_required <ticket> — the "## Required evidence" section, or nothing.
@@ -708,7 +776,12 @@ driver_step_ship() { # <ticket>
   # THE TIER IS SAID IN THE BODY, and only a screen build owes pictures (tier.sh).
   local tier tierwhy
   IFS=$'\t' read -r tier tierwhy <<<"$(driver_change_tier "$t" "$wt" "$ptrunk")"
-  [ "$tier" != screen ] || _driver_ship_evidence_plan "$t" "$wt" "$ptrunk"
+  if [ "$tier" = screen ]; then
+    # Only the project's plan filler refusing the plan stops ship here (_driver_ship_fill_plan).
+    local planrc=0
+    _driver_ship_evidence_plan "$t" "$wt" "$ptrunk" || planrc=$?
+    case "$planrc" in "$DRIVER_E_REWORK"|"$DRIVER_E_REFUSED") return "$planrc" ;; esac
+  fi
 
   _driver_ship_commit_baselines "$t" "$wt" || true
   dirty=$(git -C "$wt" status --porcelain 2>/dev/null)
