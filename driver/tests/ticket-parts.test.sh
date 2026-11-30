@@ -98,6 +98,21 @@ rc=0; driver_step_self_check 303 >/dev/null 2>&1 || rc=$?
 want "a deletion delivers it" "0" "$rc"
 git -C "$REPO" checkout -q develop
 
+echo "--- a file moved elsewhere, byte for byte, counts as touched at the path it left ---"
+git -C "$REPO" checkout -q -b tkt-305
+mkdir -p "$REPO/server/lib"
+printf 'export const page = 1\nexport const kept = "the same words in the new place"\n' > "$REPO/src/Moved.ts"
+git -C "$REPO" add -A; git -C "$REPO" commit -qm "a file to move"
+git -C "$REPO" checkout -q develop; git -C "$REPO" merge -q --ff-only tkt-305; git -C "$REPO" checkout -q tkt-305
+git -C "$REPO" mv src/Moved.ts server/lib/Moved.ts; git -C "$REPO" commit -qm moved
+want "git itself reads it as a rename" "server/lib/Moved.ts" "$(git -C "$REPO" diff --name-only develop HEAD | paste -sd' ' -)"
+driver_state_init 305 --worktree "$REPO"
+body 305 "## The change
+1. Remove \`src/Moved.ts\` (moved to the server)."
+rc=0; driver_step_self_check 305 >/dev/null 2>&1 || rc=$?
+want "a move delivers the path it left" "0" "$rc"
+git -C "$REPO" checkout -q develop
+
 echo "--- an acceptance item with no passing feature goes back with the item named ---"
 driver_state_init 304 --worktree "$REPO"
 body 304 "## Acceptance criteria
