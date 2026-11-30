@@ -285,7 +285,8 @@ _driver_ship_write_plan() {
 # answer — the filler names the shot it could not complete — so its output goes to fix as
 # a gate finding, within the gate-fix ceiling; the plan stays in the tree, uncommitted,
 # for fix to finish. A filler that cannot run at all (126/127), no fix step, or the
-# ceiling used: a park carrying the same output.
+# ceiling used: a park carrying the same output. Under release.mergeFirst a refusal stops
+# nothing: the plan is committed as it stands and the body says so (plan_fill_refused).
 _driver_ship_fill_plan() {
   local t="$1" wt="$2" plan="$3" cmd line out rc=0 why reds f
   cmd=$(driver_opt evidence.planFill "")
@@ -294,8 +295,16 @@ _driver_ship_fill_plan() {
   out="$(driver_state_dir "$t")/steps/ship-plan-fill.out"
   mkdir -p "${out%/*}"
   ( cd "$wt" && driver_run_project "${DRIVER_CMD_TIMEOUT:-900}" "$line" ) >"$out" 2>&1 || rc=$?
-  [ "$rc" -ne 0 ] || return 0
+  [ "$rc" -ne 0 ] || { driver_state_set "$t" plan_fill_refused ""; return 0; }
   why=$(awk 'NF && !seen[$0]++' "$out" 2>/dev/null | tail -40 | cut -c1-400)
+  # MERGE FIRST: NO NEW STOP BEFORE THE RELEASE. About a third of one project's plans are
+  # still refused by its filler; each would cost a fix round here, then a park. So the plan
+  # is committed as it stands, and what the filler said goes to the log and the PR body.
+  if driver_merge_first; then
+    driver_say "   ship: the project's plan filler (evidence.planFill) refused $plan, exit $rc — merge first until the release, so the plan is committed as it stands, not completed. It said: $(printf '%s' "$why" | tr '\n' ' ' | cut -c1-600) (all of it: $out)"
+    driver_state_set "$t" plan_fill_refused "$(printf '`%s` exited %s on `%s`:\n%s' "$cmd" "$rc" "$plan" "$(printf '%s\n' "$why" | head -20 | sed 's/^/    /')")"
+    return 0
+  fi
   driver_say "✋ ship: the project's plan filler (evidence.planFill) refused $plan, exit $rc — the plan is not committed. It said: $(printf '%s' "$why" | tr '\n' ' ' | cut -c1-600) (all of it: $out)"
   driver_state_set "$t" park_note "the project's plan filler (\`$line\`) refused the capture plan ship wrote, exit $rc, so $plan is left uncommitted in the worktree: $(printf '%s' "$why" | tr '\n' ' ' | cut -c1-900)"
   case "$rc" in 126|127) return "$DRIVER_E_REFUSED" ;; esac
@@ -990,6 +999,7 @@ driver_step_ship() { # <ticket>
   fi
   tierline=$(_driver_ship_tier_line "$t" "$tier" "$tierwhy")
   deferred=$(_driver_ship_deferred "$t")
+  local planfill=""; [ "$tier" != screen ] || planfill=$(driver_state_get "$t" plan_fill_refused)
   local pmsteps; pmsteps=$(driver_state_get "$t" pm_after_merge)
   body=$(cat <<PRBODY
 $closes ${ISSUE_REF:-}#$t
@@ -1020,6 +1030,10 @@ $pmsteps
 $polish
 }${deferred:+
 $deferred
+}${planfill:+
+## Capture plan, not completed
+Merge first until the release: not blocking. The plan filler of this project refused the plan ship wrote, so it is committed as it stands.
+$planfill
 }${replaced:+
 ## Deleted tests
 $replaced}

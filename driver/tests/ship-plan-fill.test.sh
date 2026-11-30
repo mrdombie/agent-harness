@@ -114,6 +114,37 @@ want "still nothing is committed"            "" "$(committed 304)"
 want_not_in "and nothing is opened"          'pr create' "$(cat "$GH_LOG")"
 rm -f "$FIX/refuse"
 
+echo "--- merge first until the release: a refusal stops nothing, the plan is committed as it stands ---"
+# About a third of one project's plans are still refused by its filler; a fix round and a
+# park for each would be a new stop before the release.
+jq '.release = {mergeFirst: true}' "$FIX/cfg-fill.json" > "$FIX/cfg-fill-mf.json"
+export HARNESS_CFG="$FIX/cfg-fill-mf.json" HARNESS_CFG_PATH="$FIX/cfg-fill-mf.json"
+: > "$GH_LOG"; : > "$FIX/refuse"
+setup_wt 307
+rc=0; out=$(driver_step_ship 307 2>&1) || rc=$?
+want "it ships"                              "0" "$rc"
+want "the plan is committed, not completed"  "4 0" \
+  "$(committed 307 | jq -r '"\(.shots | length) \([.shots[] | select(has("seed"))] | length)"')"
+want "and the tree is clean"                 "" "$(git -C "$FIX/wt307" status --porcelain)"
+want_in "the run log carries the filler's message" 'merge first until the release.*shot desk-laptop-light reads data the filler cannot tell' "$out"
+want "no gate finding is written for fix"    "" "$(cat "$(driver_state_dir 307)/steps/self-check.findings.json" 2>/dev/null)"
+want "no park note is left"                  "" "$(driver_state_get 307 park_note)"
+want_in "the whole output is kept"           'shot desk-laptop-light' "$(cat "$(driver_state_dir 307)/steps/ship-plan-fill.out" 2>/dev/null)"
+want_in "the pull request is opened"         'pr create' "$(cat "$GH_LOG")"
+want_in "its body has the section"           'Capture plan, not completed' "$(cat "$GH_LOG")"
+want_in "with the filler's message"          'shot desk-laptop-light reads data the filler cannot tell' "$(cat "$GH_LOG")"
+rm -f "$FIX/refuse"
+
+echo "--- under merge first a filler that passes still fills, and the body has no such section ---"
+: > "$GH_LOG"
+setup_wt 308
+rc=0; out=$(driver_step_ship 308 2>&1) || rc=$?
+want "it ships"                              "0" "$rc"
+want "every committed shot is filled"        "4 4" \
+  "$(committed 308 | jq -r '"\(.shots | length) \([.shots[] | select(.seed == "filled")] | length)"')"
+want_not_in "no section in the body"         'Capture plan, not completed' "$(cat "$GH_LOG")"
+export HARNESS_CFG="$FIX/cfg-fill.json" HARNESS_CFG_PATH="$FIX/cfg-fill.json"
+
 echo "--- a filler that cannot run is a park, not the builder's to fix ---"
 jq '.evidence.planFill = "no-such-filler-here --write"' "$BASE_CFG" > "$FIX/cfg-nofill.json"
 export HARNESS_CFG="$FIX/cfg-nofill.json" HARNESS_CFG_PATH="$FIX/cfg-nofill.json"
