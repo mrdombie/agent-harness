@@ -1193,7 +1193,9 @@ merge commits so a routine catch-up does not void an approval.
 1. Read every AC checkbox + the "How to verify" section.
 2. Implement until every AC is met. Run the checks as you go, **scoped, not
    whole-repo**: inside the loop run the project's `gates.changed` commands
-   (`jq -r '.gates.changed[]' .claude/harness.json`); the full `gates.local`
+   (`jq -r '.gates.changed[]' .claude/harness.json`), each through the machine
+   gate (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/machine-gate.sh" run -- <command>`;
+   exit 75 means the machine was full and nothing ran, so run it again); the full `gates.local`
    run happens once, at finish. A whole-repo typecheck answers a question about
    files you did not touch, several times per ticket.
 3. **When you believe the AC is fully met, immediately invoke `/agent-harness:finish`.** Do NOT stop and ask the user "should I finish?" — that's the question the AC list already answered.
