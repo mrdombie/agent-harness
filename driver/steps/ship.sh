@@ -638,8 +638,15 @@ _driver_ship_person_to_fix() {
   list=$(printf '%s\n' "$rows" | jq -rs '[.[] | "\(.login // "a person") on \(.where // "?")"] | unique | join(", ")' 2>/dev/null)
   head=$(git -C "$(driver_state_get "$t" worktree)" rev-parse HEAD 2>/dev/null)
   fixes=$(driver_state_count "$t" fix)
-  if [ "$(driver_state_get "$t" person_fix_key)" = "$key" ] && [ "$(driver_state_get "$t" person_fix_head)" != "$head" ] \
-     && [ "${fixes:-0}" -gt "$(driver_state_get "$t" person_fix_round | sed 's/[^0-9]//g; s/^$/0/')" ]; then
+  # THE FINDINGS WERE THIS RUN'S BRIEF (the coordinator's fix round for them, rebuild.sh): the
+  # build fixed them and the review read them, so with a commit after each one they are fixed
+  # in this run already. Sent to fix again, the round had nothing to change and never parked so.
+  local briefed="" bf; bf=$(driver_state_get "$t" run_brief)
+  if [ -n "$pr" ] && [ "$(driver_fix_brief_pr "$bf")" = "$pr" ] && driver_fix_brief_finding "$bf" \
+     && [ -z "$(driver_state_get "$t" person_fix_key)" ] \
+     && printf '%s\n' "$rows" | jq -es 'all(.[]; .fixed == true)' >/dev/null 2>&1; then briefed=1; fi
+  if [ -n "$briefed" ] || { [ "$(driver_state_get "$t" person_fix_key)" = "$key" ] && [ "$(driver_state_get "$t" person_fix_head)" != "$head" ] \
+     && [ "${fixes:-0}" -gt "$(driver_state_get "$t" person_fix_round | sed 's/[^0-9]//g; s/^$/0/')" ]; }; then
     driver_say "✋ ship: the $n finding(s) a person named ($list) were fixed in this run, pushed at $(printf '%s' "$head" | cut -c1-8) — and a person's stop is theirs to clear, so nothing is readied or armed."
     driver_state_set "$t" park_note "Fixed in this run, and needs the person who stopped it to clear it: the $n blocking finding(s) a person named ($list) went through a fix round, each with its proof, and the fix is pushed${pr:+ on PR #$pr} at $(printf '%s' "$head" | cut -c1-8). Read the fix, then clear it with a comment starting 'Cleared:' on the ticket or the PR and set the ticket ready; the next run readies and arms it. Nothing lands until then."
     driver_state_set "$t" park_cause pm

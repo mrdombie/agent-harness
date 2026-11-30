@@ -865,6 +865,85 @@ want_in "  it is left as it is"                 'rebuild: PR #5501 left as it is
 want_in "  10 of 11 count: new work may start"  'open changes 10 / cap 10: new work may start' "$out"
 want_in "  the tick names why"                  '#5501 waits on a person \(status:pm-decision\)' "$out"
 want "  the new ticket starts"                  "701" "$(spawned)"
+
+echo "--- a person's blocking finding on a PR already handed off: a fix round of its own, green as the PR is ---"
+# person-stop.sh's findings, answered from $FIX/findings.jsonl; each call counted.
+cat > "$BIN/pstop-find" <<'SH'
+#!/usr/bin/env bash
+[ "$1" = findings ] || exit 1
+printf '%s\n' "$*" >> "$FIX/pstop-find.log"
+[ -s "$FIX/findings.jsonl" ] || exit 0
+cat "$FIX/findings.jsonl"; exit 1
+SH
+chmod +x "$BIN/pstop-find"
+# find_world <labels> <fixed: true|false|none> — ticket 501's PR green, and what a person named on it.
+find_world() {
+  rb_world "${1:-P1,status:in-review}"
+  jq '.[0].statusCheckRollup[0].conclusion = "SUCCESS" | .[0].mergeStateStatus = "CLEAN"' "$FIX/gh/prs-all.json" > "$FIX/p.json" && mv "$FIX/p.json" "$FIX/gh/prs-all.json"
+  : > "$FIX/pstop-find.log"; : > "$FIX/findings.jsonl"
+  [ "${2:-false}" = none ] || jq -nc --argjson fx "${2:-false}" '{login: "pm", where: "PR #5501", at: "2026-11-29T05:16:43Z", line: "Critical: the crop skips the edit guard", fixed: $fx,
+    body: "1. Critical: the crop skips the edit guard.\n2. Major: the write is outside the transaction: THE-SECOND-FINDING-MARKER."}' > "$FIX/findings.jsonl"
+}
+find_tick() { COORDINATOR_PERSON_STOP="$BIN/pstop-find" fix_tick; }
+find_world
+out=$(find_tick)
+want_in "the pass sends it back to its builder" 'rebuild: PR #5501 goes back to its builder on tkt-501-x — fix round 1 of 2 \(pm named a blocking finding\)' "$out"
+want_in "  the brief carries the whole comment" 'THE-SECOND-FINDING-MARKER' "$(note_of 501; cat "$C/actions.log" 2>/dev/null)"
+out="$out
+$(find_tick)"
+want "  its ticket is spawned on its green, open PR" "501" "$(spawned)"
+want_in "  with the Fix: brief on the act log"  'spawn	501	new — Fix: PR #5501 — pm named a blocking finding' "$(cat "$C/actions.log" 2>/dev/null)"
+want_not_in "  never skipped for its open PR, or for not being red" 'skip #501' "$out"
+want "  one round, spent because its run started" "1 started" "$(cut -f2,4 "$C/fix-rounds.did.tsv" 2>/dev/null | tr '\t' ' ')"
+echo "  the finding has a fix commit and nobody cleared it: no round is queued"
+find_world "P1,status:in-review" true
+out=$(find_tick)
+want "  nothing is queued"                      "" "$(note_of 501)"
+want "  nothing is spawned"                     "" "$(spawned)"
+want "  it was asked for once"                  "1" "$(grep -c '^findings 501 5501$' "$FIX/pstop-find.log")"
+echo "  a round queued while the finding stood, fixed since: it sends no builder"
+find_world "P1,status:ready" true
+bash "$Q" add 501 --first --note "Fix: PR #5501 — pm named a blocking finding" >/dev/null 2>&1
+out=$(find_tick)
+want "  nothing is spawned"                     "" "$(spawned)"
+want_in "  and the skip says why"               'skip #501 \(new\): its fix round waits — no finding a person named on PR #5501 stands unfixed now' "$out"
+echo "  cleared since: the same"
+find_world "P1,status:ready" none
+bash "$Q" add 501 --first --note "Fix: PR #5501 — pm named a blocking finding" >/dev/null 2>&1
+out=$(find_tick)
+want "  nothing is spawned"                     "" "$(spawned)"
+echo "  a note a PM queued by hand for the open, green PR starts: the note is the brief"
+find_world "P1,status:in-review" none
+out=$(bash "$Q" add 501 --first --note "Fix: PR #5501 — the crop skips the edit guard; route it through the guard, with a test" 2>&1)
+want_not_in "  the queue does not say it waits for the PR to merge" 'waits until that PR merges' "$out"
+out=$(find_tick)
+want "  its ticket is spawned"                  "501" "$(spawned)"
+want_in "  with the PM's note as the brief"     'spawn	501	new — Fix: PR #5501 — the crop skips the edit guard' "$(cat "$C/actions.log" 2>/dev/null)"
+echo "  a hand note naming another PR does not"
+find_world "P1,status:in-review" none
+bash "$Q" add 501 --first --note "Fix: PR #7777 — the crop skips the edit guard" >/dev/null 2>&1
+out=$(find_tick)
+want "  nothing is spawned"                     "" "$(spawned)"
+want_in "  the skip names the PR it has"        'skip #501 \(new\): has an open PR #5501' "$out"
+echo "  a do-not-merge label beside the finding: left exactly as it is"
+find_world
+jq '.[0].labels = [{name: "do-not-merge"}]' "$FIX/gh/prs-all.json" > "$FIX/p.json" && mv "$FIX/p.json" "$FIX/gh/prs-all.json"
+out=$(find_tick)
+want "  nothing is queued"                      "" "$(note_of 501)"
+want "  its findings are not asked for"         "0" "$(grep -c . "$FIX/pstop-find.log")"
+want "  the ticket's status is not touched"     "0" "$(grep -c '^issue edit 501' "$GH_LOG")"
+echo "  a machine reading another's sheet queues no round, as for a red"
+find_world
+out=$(COORDINATOR_SHEET_OWNER=some-other-host find_tick)
+want "  nothing is queued for a fix"            "" "$(note_of 501)"
+want "  no round is spent here"                 "" "$(cat "$C"/fix-rounds.* 2>/dev/null)"
+want "  the ticket's status is not touched"     "0" "$(grep -c '^issue edit 501' "$GH_LOG")"
+echo "  shadow says what it would do and writes nothing"
+find_world
+out=$(COORDINATOR_PERSON_STOP="$BIN/pstop-find" env -u COORDINATOR_FIX_ROUNDS COORDINATOR_REBUILD_AFTER_MIN=0 SWARM_IDLE=90 SWARM_GH="$BIN/gh-labels" bash "$T" 2>&1)
+want_in "  it says it would send it back"       'rebuild: would send PR #5501 back to its builder — fix round 1 of 2 \(pm named a blocking finding\)' "$out"
+want "  nothing is queued"                      "" "$(note_of 501)"
+want "  no label is written"                    "0" "$(grep -c '^issue edit 501' "$GH_LOG")"
 rm -rf "$STATE/driver/501"; fix_required
 
 echo "--- a frozen run is noticed; a busy one is not ---"

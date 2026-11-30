@@ -281,10 +281,12 @@ add() {
   jq -e 'type == "object"' >/dev/null 2>&1 <<<"$meta" || meta='{}'
   cls=$(coord_jq -rn --arg c "$cls" --arg note "$note" "$COORD_TICKET_JQ"'coord_class($c; $note)')
   # A ticket whose PR is open waits at the tick until that PR merges or is rebuilt: said now.
+  # Not of a "Fix: PR #<n>" note for that PR: it is a fix round of it, on its own branch (rebuild.sh).
   local pr=""
   pr=$(gh_open_prs "${GH_PRS_MAX_AGE:-300}" 2>/dev/null | jq -r --arg pre "$BRANCH_PREFIX" --arg t "$n" \
     "$BRANCH_TICKET_JQ"'[.[] | select(.headRefName | branch_is_ticket($pre; $t)) | .number] | first // empty' 2>/dev/null)
-  [ -z "$pr" ] || echo "coordinator-queue: warning: #$n has an open PR #$pr — it waits until that PR merges, or is rebuilt fresh once it cannot" >&2
+  [ -z "$pr" ] || [ "$(printf '%s\n' "$note" | sed -n '1s/^Fix: PR #\([0-9][0-9]*\).*/\1/p')" = "$pr" ] \
+    || echo "coordinator-queue: warning: #$n has an open PR #$pr — it waits until that PR merges, or is rebuilt fresh once it cannot" >&2
   coord_queue_locked add_entry "$n" "$cls" "$note" "$front" "$top" "$meta" || die "the queue could not be written — #$n not queued"
   echo "queued #$n as $cls"
 }

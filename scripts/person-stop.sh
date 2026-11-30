@@ -8,10 +8,13 @@
 #       2  could not be read: the caller holds, as for a stop
 #   person-stop.sh findings <ticket> [<pr>] [--since <iso>]
 #       the Critical stop alone, each finding IN FULL: one JSON object a line,
-#       {login, where, at, line, body} — who named it, where ("#<ticket>", "PR #<pr>",
-#       "a review on PR #<pr>"), when (ISO), the line that grades it and the whole
-#       comment. For a caller that hands the finding on as a brief (the ship step's
-#       fix round); check's sentence keeps 240 characters of one line.
+#       {login, where, at, line, body, fixed} — who named it, where ("#<ticket>",
+#       "PR #<pr>", "a review on PR #<pr>"), when (ISO), the line that grades it, the
+#       whole comment, and whether the PR has a commit after it (the commit a "PM
+#       answer" needs: a merge of another branch is not one). A fixed finding still
+#       stands until a person clears it. For a caller that hands the finding on as a
+#       brief (the ship step's fix round, the coordinator's rebuild.sh); check's
+#       sentence keeps 240 characters of one line.
 #       0  none stands · 1 some, on stdout · 2 could not be read
 #   person-stop.sh drafted <pr>
 #       0  a person put it back to draft (one sentence on stdout) · 1 not · 2 unread
@@ -66,7 +69,7 @@ REPO="${GH_REPO:-$REPO_SLUG}"
 # The ticket lives in the queue's repo when that is another (issueRepo); the pull request never does.
 TICKET_REPO="${ISSUE_REF:-$REPO}"
 
-usage() { sed -n '5,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,21p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 # The machine marker gh_call puts in the comments the harness posts.
 PERSON_STOP_MARK='<!-- harness:machine -->'
@@ -166,7 +169,8 @@ check() { # PS_MODE=findings: the Critical stop alone, each finding whole, as JS
                     | select((.body | clears_outright)
                              or ((.body | pm_answer) and ((.body | finding) == null)
                                  and ($pr == "" or ($pushes | any(. > $c.at))))) ] | length) == 0)
-        | {login: $c.user.login, where: $c.where, at: $c.at, line: $line, body: $c.body} ] as $found
+        | {login: $c.user.login, where: $c.where, at: $c.at, line: $line, body: $c.body,
+           fixed: ($pr != "" and ($pushes | any(. > $c.at)))} ] as $found
     | if $mode == "findings" then $found[] | tojson else
       [
         ( if $pr != "" and any(.pj.labels[]?; .name == $dnm)

@@ -1087,6 +1087,11 @@ driver_fix_brief_pr() {
   [ -n "${1:-}" ] && [ -s "$1" ] || return 0
   sed -n '1s/^\(Coordinator note ([^)]*): \)\{0,1\}Fix: PR #\([0-9][0-9]*\).*/\2/p' "$1" 2>/dev/null
 }
+# driver_fix_brief_finding <brief-file> — 0 when that brief is the coordinator's fix round for
+# a person's blocking finding (rebuild_fix's `finding` kind: its first line ends so).
+driver_fix_brief_finding() {
+  [ -n "$(driver_fix_brief_pr "${1:-}")" ] && grep -q 'named a blocking finding$' <<<"$(sed -n 1p "$1" 2>/dev/null)"
+}
 
 # driver_record_diverged <ticket> <open-pr row> — why the record is not this PR's,
 # or nothing when it is: the same branch, still a draft, and the PR's head inside the

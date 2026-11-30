@@ -8,7 +8,9 @@
 #   rebuild_pr_state <ticket> <pr-json>      "<state>\t<why>": stuck | base-red | pending | green | unread
 #   rebuild_held <ticket> <pr-json> <labels-csv>   0 when a person owns it; echoes why
 #   rebuild_park <ticket> <why> <pr-json> <builds>  past coordinator.rebuildMax: close, keep the head, park for the PM
-#   rebuild_fix <ticket> <pr-json> <why> <kind>     a red or clashing PR goes back to its builder, on its own branch
+#   rebuild_fix <ticket> <pr-json> <why> <kind>     a red or clashing PR, or one a person named a blocking
+#                                                   finding on, goes back to its builder, on its own branch
+#   rebuild_findings <ticket> <pr-json> <ticket updatedAt>  a person's standing blocking findings no commit answers yet
 #   rebuild_park_open <ticket> <why> <pr-json> <rounds>  past coordinator.fixRounds: park for the PM, the PR left open
 #   rebuild_resume_draft <ticket> <pr-json>         a draft whose build is unfinished here is queued to be resumed
 #
@@ -42,6 +44,19 @@
 # (clash-updates.<mode>.tsv), then counts as a red. Never for a cancelled check (re-run
 # above), a base-red, a PR a person owns or a ticket something works. Nothing else sends
 # work to an open PR: no fixer, no stall guard.
+#
+# A PERSON'S BLOCKING FINDING ON A PR NO RUN HOLDS (2026-11-29: a second review named a
+# Critical and four Majors on a PR already handed off; nothing fixed them, and a "Fix:"
+# note queued by hand for the green PR never started). A third kind of round, `finding`,
+# beside red and clash: the same ledger, the same cap, the same park. The pass asks
+# person-stop.sh for the PR's standing findings; one with no commit after it (its `fixed`,
+# a merge of another branch not counted) is queued with each comment whole as the brief.
+# The fix does not clear it: a finding with a fix commit waits for the person's "Cleared:"
+# and gets no further round. A PR is asked again only when its updatedAt or its ticket's
+# has moved since the last read (finding-reads.<mode>.tsv): a quiet tick reads nothing.
+# A note a PM queues by hand ("Fix: PR #<n> — what to fix") is a round whose brief is the
+# note: it starts when it says what to fix, or when a finding stands unfixed on that PR.
+# Never for a PR in a clone's repo: its ticket is in another repo than person-stop.sh reads.
 #
 # BEFORE A ROUND IS SPENT (measured 2026-11-11/12: four PRs red only on tests their base had
 # since fixed, a draft one plan task into its build, and seven tickets re-parked every tick):
@@ -88,7 +103,8 @@ _REBUILD_SH=1
 : "${FINDING_CLASS:=$KIT_ROOT/scripts/finding-class.sh}"
 declare -F say >/dev/null || say() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
 declare -F open_work_person_drafted >/dev/null || . "$KIT_ROOT/scripts/open-work.sh" || return 1
-declare -F person_hold_labels >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/person-hold.sh" || return 1
+# From the kit, never from beside this file: a suite's planted copy of it sits alone in a temp dir.
+declare -F person_hold_labels >/dev/null || . "$KIT_ROOT/scripts/person-hold.sh" || return 1
 
 REBUILD_AFTER_MIN="${COORDINATOR_REBUILD_AFTER_MIN:-$(swarm_opt coordinator.rebuildAfterMin 60)}"
 case "$REBUILD_AFTER_MIN" in ''|*[!0-9]*) REBUILD_AFTER_MIN=60 ;; esac
@@ -110,6 +126,10 @@ CLASH_UPDATES="$COORD_DIR/clash-updates.$(coord_mode).tsv"  # pr \t epoch: its o
 STALE_UPDATES="$COORD_DIR/stale-updates.$(coord_mode).tsv"  # pr \t head \t base tip \t epoch \t ok|refused \t the head after it (- until seen)
 FIX_PARKS="$COORD_DIR/fix-parks.$(coord_mode).tsv"          # pr \t the head it was parked for the PM at \t epoch
 DRAFT_RESUMES="$COORD_DIR/draft-resumes.$(coord_mode).tsv"  # pr \t head \t steps done \t times queued to resume
+FINDING_READS="$COORD_DIR/finding-reads.$(coord_mode).tsv"  # pr \t its updatedAt|its ticket's \t none|fixed|unfixed \t the unfixed findings, a JSON array
+FINDING_DUE="$COORD_DIR/finding-due.$(coord_mode).tsv"      # the PRs this tick's pass saw a person's unfixed finding on
+: > "$FINDING_DUE" 2>/dev/null
+PERSON_STOP="${COORDINATOR_PERSON_STOP:-$KIT_ROOT/scripts/person-stop.sh}"
 # An accepted update moves the head within seconds; this long with the old head still read, it is waited for.
 REBUILD_UPDATE_WAIT_SEC="${REBUILD_UPDATE_WAIT_SEC:-600}"
 case "$REBUILD_UPDATE_WAIT_SEC" in ''|*[!0-9]*) REBUILD_UPDATE_WAIT_SEC=600 ;; esac
@@ -428,22 +448,32 @@ rebuild_fix_checks() {
 # review history. The driver reads its first line: "Fix: PR #<n>" continues that PR's branch.
 rebuild_fix_brief() {
   local pr="$1" br="$2" base="$3" why="$4" kind="$5" round="$6" checks="$7"
+  # A person's finding: each comment whole, and the rule that the fix does not clear it.
+  _finding_part() {
+    printf '%s named on it since it was handed off have no fix yet. Each comment, whole:\n\n%s\n\n' "$1" "$checks"
+    printf 'Fix every finding each comment lists, whatever its grade, each with a test that fails without its fix, and change nothing else.\n'
+    printf 'The fix does not clear it: the person who named it clears it afterwards with a comment starting '"'"'Cleared:'"'"'. Until then nothing is readied or armed.\n'
+  }
   printf 'Fix: PR #%s — %s\n' "$pr" "$why"
   if [ "$round" -gt "$FIX_ROUNDS" ]; then
     # The last round (20021): the base merged in first, then what is left. Never a rebuild.
     printf '\nFix round %s of %s, the last: its %s fix round(s) are spent and it still cannot merge. The pull request is open on %s and this run continues on that branch: cut no new branch and do not open a new pull request.\n' "$round" "$round" "$FIX_ROUNDS" "$br"
     printf '\nMerge origin/%s into %s first and resolve any conflicts.\n' "$base" "$br"
-    if [ "$kind" != clash ]; then
+    if [ "$kind" = finding ]; then _finding_part 'Then fix the blocking finding(s) a person'
+    elif [ "$kind" != clash ]; then
       printf 'Then fix what is left of the required checks that failed, each with its job log:\n'
       printf '%s\n' "$checks" | awk -F'\t' 'NF { printf "- %s%s\n", $1, ($2 != "" ? ": " $2 : "") }'
     fi
-    printf 'Change nothing else. After this round the ticket parks for the PM with the pull request left open.\n'
+    [ "$kind" = finding ] || printf 'Change nothing else. '
+    printf 'After this round the ticket parks for the PM with the pull request left open.\n'
     printf 'The fix ships as a push to %s, which the open pull request picks up.\n' "$br"
     return 0
   fi
   printf '\nFix round %s of %s. The pull request is open on %s and this run continues on that branch: cut no new branch and do not open a new pull request.\n' "$round" "$FIX_ROUNDS" "$br"
   if [ "$kind" = clash ]; then
     printf '\nIt conflicts with %s. Merge origin/%s into %s, resolve the conflicts, and change nothing else.\n' "$base" "$base" "$br"
+  elif [ "$kind" = finding ]; then
+    printf '\n'; _finding_part 'The blocking finding(s) a person'
   else
     printf '\nThe required checks that failed, each with its job log:\n'
     printf '%s\n' "$checks" | awk -F'\t' 'NF { printf "- %s%s\n", $1, ($2 != "" ? ": " $2 : "") }'
@@ -454,9 +484,49 @@ rebuild_fix_brief() {
 
 # rebuild_fix_note_pr <queue note> — the PR a fix round's note names, or nothing.
 rebuild_fix_note_pr() { printf '%s\n' "${1:-}" | sed -n '1s/^Fix: PR #\([0-9][0-9]*\).*/\1/p'; }
+# rebuild_fix_note_kind <queue note> — what a "Fix: PR #<n>" note is a round for, told from the
+# note itself, all the tick has: finding (this pass's brief: its first line ends "named a
+# blocking finding"), red (a red or clash round: the brief's "Fix round <n> of" line, or a
+# first line that names failed checks or a conflict), else hand: a note a person wrote.
+rebuild_fix_note_kind() {
+  local one; one=$(printf '%s\n' "${1:-}" | sed -n 1p)
+  [ -n "$(rebuild_fix_note_pr "$one")" ] || return 1
+  case "$one" in
+    *"named a blocking finding") echo finding; return 0 ;;
+    *"— required check(s) failed"*|*"— it conflicts with"*) echo red; return 0 ;;
+  esac
+  if grep -qE '^Fix round [0-9]+ of ' <<<"${1:-}"; then echo red; else echo hand; fi
+}
+# rebuild_queue_note <ticket> — the note its queue entry carries, or nothing.
+rebuild_queue_note() { jq -r --argjson n "$1" '.tickets[]? | select(.n == $n) | .note // ""' "$COORD_QUEUE" 2>/dev/null; }
 # rebuild_fix_queued <ticket> <pr> — 0 while that PR's fix round is on the coordinator's queue.
 rebuild_fix_queued() {
-  [ "$(rebuild_fix_note_pr "$(jq -r --argjson n "$1" '.tickets[]? | select(.n == $n) | .note // ""' "$COORD_QUEUE" 2>/dev/null)")" = "$2" ]
+  [ "$(rebuild_fix_note_pr "$(rebuild_queue_note "$1")")" = "$2" ]
+}
+# rebuild_findings <ticket> <pr-json> <the ticket's updatedAt> — the blocking findings a
+# person named on the PR or its ticket that still stand and that no commit answers yet,
+# into REBUILD_FINDINGS (a JSON array of person-stop.sh's rows). 0 some · 1 none (none
+# stands, or each has a fix commit and waits for its "Cleared:") · 2 could not be read.
+# Asked of GitHub only when the PR's updatedAt or the ticket's has moved since the last
+# read (a comment, a review, a push and a label each move one); an unread answer is never
+# kept. Never called inside $( ): it answers in a variable.
+rebuild_findings() {
+  local t="$1" pj="$2" tat="${3:-}" pr at stamp hit rows rc=0 st
+  REBUILD_FINDINGS="[]"
+  pr=$(jq -r '.number // empty' <<<"$pj" 2>/dev/null); at=$(jq -r '.updatedAt // ""' <<<"$pj" 2>/dev/null)
+  [ -n "$pr" ] || return 2
+  stamp="$at|$tat"
+  hit=$(awk -F'\t' -v p="$pr" -v s="$stamp" '$1 == p && $2 == s { print $3 "\t" $4; exit }' "$FINDING_READS" 2>/dev/null)
+  if [ -n "$hit" ] && [ -n "$at" ] && [ -n "$tat" ]; then
+    st=${hit%%$'\t'*}; REBUILD_FINDINGS=${hit#*$'\t'}
+  else
+    rows=$(bash "$PERSON_STOP" findings "$t" "$pr" 2>/dev/null) || rc=$?
+    case "$rc" in 0|1) ;; *) return 2 ;; esac
+    REBUILD_FINDINGS=$(printf '%s\n' "$rows" | jq -cs '[.[] | select(type == "object" and .fixed != true)]' 2>/dev/null) || return 2
+    st=none; [ "$rc" -eq 0 ] || st=fixed; [ "$REBUILD_FINDINGS" = "[]" ] || st=unfixed
+    rebuild_ledger_put "$FINDING_READS" "$pr" "$stamp" "$st" "$REBUILD_FINDINGS"
+  fi
+  [ "$st" = unfixed ]
 }
 # rebuild_fix_run_alive <ticket> — 0 while something works the ticket: a claim on any host, or a live run here.
 rebuild_fix_run_alive() { grep -qx "$1" <<<"${CLAIMED:-}" || swarm_ticket_live "$1"; }
@@ -473,12 +543,23 @@ rebuild_fix_started() {
     printf '%s\t%s\t-\tstarted\n' "$pr" "${n:-1}" >> "$FIX_LEDGER"
   fi
 }
-# rebuild_fix_due <ticket> — 0 while the ticket's open PR is still red or clashing, so a
-# queued fix round has something to fix. A re-run that passed meanwhile sends no builder.
+# rebuild_fix_due <ticket> [queue note] — 0 while the ticket's open PR is still red or clashing,
+# so a queued fix round has something to fix. A re-run that passed meanwhile sends no builder.
+# A round for a person's finding (the note says which, rebuild_fix_note_kind) is due while this
+# tick's pass saw the finding stand unfixed, the PR green or not: fixed or cleared since, or the
+# PR held by a person, it sends no builder. A note a person wrote is due then too, or when it
+# says what to fix; bare, it is due as any round is.
 rebuild_fix_due() {
-  local t="$1" pj n cl hold nbj crit v
+  local t="$1" note="${2:-}" pj n cl hold nbj crit v kind
   pj=$(open_pr_json "$t"); [ -n "$pj" ] || return 1
   n=$(jq -r '.number // empty' <<<"$pj" 2>/dev/null)
+  kind=$(rebuild_fix_note_kind "$note")
+  case "$kind" in finding|hand)
+    ! rebuild_held "$t" "$pj" "" >/dev/null || return 1
+    ! grep -qx "$n" "$FINDING_DUE" 2>/dev/null || return 0
+    [ "$kind" = hand ] || return 1
+    [ -z "$(printf '%s\n' "$note" | sed '1s/^Fix: PR #[0-9]*[^[:alnum:]]*//' | tr -d '[:space:]')" ] || return 0 ;;
+  esac
   cl=$(release_labels_of "$n" "$t")
   hold="${COORDINATOR_HOLD_CHECK:-$(swarm_opt coordinator.holdCheck approval)}"; nbj=$(release_nonblocking_json "$cl"); crit=$(release_critic_required "$cl")
   v=$(pr_red_verdict "$pj" "$hold" "$nbj" "$crit")
@@ -654,7 +735,7 @@ rebuild_clash_update() {
 rebuild_fix() {
   local t="$1" pj="$2" why="$3" kind="${4:-}" pr head br base rounds last state onq="" checks="" brief
   [ "$FIX_ROUNDS" -gt 0 ] || return 1
-  case "$kind" in red|clash) ;; *) return 1 ;; esac
+  case "$kind" in red|clash|finding) ;; *) return 1 ;; esac
   # One ledger counts the rounds. Under a shared sheet only its owner sends a PR back:
   # a reader's own ledger would spend the cap a second time on the same PR.
   ! declare -F coord_sheet_role >/dev/null 2>&1 || [ "$(coord_sheet_role)" != reader ] || return 1
@@ -669,6 +750,11 @@ rebuild_fix() {
   IFS=$'\t' read -r rounds last state <<<"$(awk -F'\t' -v p="$pr" '$1 == p { r = $2; h = $3; s = $4 } END { printf "%s\t%s\t%s\n", r + 0, h, s }' "$FIX_LEDGER" 2>/dev/null)"
   case "$rounds" in ''|*[!0-9]*) rounds=0 ;; esac
   ! rebuild_fix_queued "$t" "$pr" || onq=1
+  # A note a person queued for this PR is the round: never written over by the pass's own.
+  if [ "$kind" = finding ] && [ -n "$onq" ] && [ "$(rebuild_fix_note_kind "$(rebuild_queue_note "$t")")" = hand ]; then
+    say "rebuild: PR #$pr — $why, and a fix note a person queued for it waits for a place; left as written"
+    return 0
+  fi
   # A row with no state was written when its round was queued: still queued, it never started.
   case "$state" in queued|started) ;; *) state=started; [ -z "$onq" ] || state=queued ;; esac
   # A round is spent once its run has started; a queued one has cost nothing yet.
@@ -702,6 +788,9 @@ rebuild_fix() {
   if [ "$kind" = red ]; then
     checks=$(rebuild_fix_checks "$t" "$pj") && [ -n "$checks" ] \
       || { say "rebuild: PR #$pr's failed checks could not be read — no fix round this tick"; return 0; }
+  elif [ "$kind" = finding ]; then
+    checks=$(jq -r '.[] | "--- \(.login // "a person") on \(.where // "?") at \(.at // "?"):\n\(.body // "")\n"' <<<"${REBUILD_FINDINGS:-[]}" 2>/dev/null)
+    [ -n "$checks" ] || { say "rebuild: PR #$pr's findings could not be read whole — no fix round this tick"; return 0; }
   fi
   coord_act_log fix "$t" "PR #$pr round $((rounds + 1)) of $FIX_ROUNDS: $why"
   if coord_shadow; then say "rebuild: would send PR #$pr back to its builder — fix round $((rounds + 1)) of $FIX_ROUNDS ($why)"; return 0; fi
@@ -728,6 +817,7 @@ rebuild_fix() {
 # moved or stopped, and a stuck one past coordinator.rebuildAfterMin rebuilt. Says what it did.
 rebuild_pass() {
   local pj pr t st why kind since age lab metas rows tickets now n
+  : > "$FINDING_DUE" 2>/dev/null   # what this pass sees, and nothing an earlier one did
   [ -n "${PRS:-}" ] && [ "${PRS_STALE:-0}" = 0 ] || { say "rebuild: the open PRs are a snapshot this tick — no clock moves"; return 0; }
   rows=$(printf '%s' "$PRS" | jq -c --arg pre "$BRANCH_PREFIX" "$BRANCH_TICKET_JQ"'
     sort_by(.number) | .[] | (.headRefName | branch_ticket($pre)) as $t | select($t != "") | {t: $t, pr: .}' 2>/dev/null)
@@ -737,7 +827,7 @@ rebuild_pass() {
       > "$REBUILD_CLOCK.$$" 2>/dev/null && mv -f "$REBUILD_CLOCK.$$" "$REBUILD_CLOCK"
   fi
   local led
-  for led in "$STALE_UPDATES" "$FIX_PARKS" "$DRAFT_RESUMES"; do
+  for led in "$STALE_UPDATES" "$FIX_PARKS" "$DRAFT_RESUMES" "$FINDING_READS"; do
     [ -f "$led" ] || continue
     jq -r '.pr.number' <<<"$rows" 2>/dev/null | awk -F'\t' 'NR == FNR { open[$1] = 1; next } $1 in open' - "$led" \
       > "$led.$$" 2>/dev/null && mv -f "$led.$$" "$led"
@@ -768,6 +858,15 @@ rebuild_pass() {
     if grep -qx "$t" <<<"${CLAIMED:-}" || swarm_ticket_live "$t"; then rebuild_clock_stop "$pr"; continue; fi
     # Unfinished work is not a red: its build is resumed, and no check of it is read.
     if rebuild_resume_draft "$t" "$pj"; then rebuild_clock_stop "$pr"; continue; fi
+    # A person's blocking finding no commit answers: a fix round of its own, the PR red or green.
+    if [ "$FIX_ROUNDS" -gt 0 ] && [ -z "$REBUILD_CI_HOLD" ] && [ -z "${REBUILD_CLONE:-}" ]; then
+      rebuild_findings "$t" "$pj" "$(jq -r --arg n "$t" '.[$n].updatedAt // ""' <<<"$metas" 2>/dev/null)"
+      case $? in
+        0) printf '%s\n' "$pr" >> "$FINDING_DUE"
+           ! rebuild_fix "$t" "$pj" "$(jq -r '[.[].login // "a person"] | unique | join(", ")' <<<"$REBUILD_FINDINGS") named a blocking finding" finding || continue ;;
+        2) say "rebuild: PR #$pr — whether a person named a blocking finding on it could not be read; asked again next tick" ;;
+      esac
+    fi
     IFS=$'\t' read -r st why kind <<<"$(rebuild_pr_state "$t" "$pj")"
     case "$st" in
       green)    rebuild_clock_stop "$pr"; continue ;;
@@ -843,7 +942,7 @@ rebuild_in_clone() {
   (
     ISSUE_REF="$queue"; ISSUE_SLUG="$queue"; REPO_SLUG="$slug"; INTEGRATION_BRANCH="$trunk"; OPEN_WORK_REPO="$slug"
     REBUILD_CLONE="$name"
-    for f in REBUILD_CLOCK REBUILD_CI_DOWN FIX_LEDGER CLASH_UPDATES STALE_UPDATES FIX_PARKS DRAFT_RESUMES REBUILD_BASE_RED REBUILD_BASE_RERUNS REBUILD_RERUNS OPEN_WORK_DRAFTED_CACHE; do
+    for f in REBUILD_CLOCK REBUILD_CI_DOWN FIX_LEDGER CLASH_UPDATES STALE_UPDATES FIX_PARKS DRAFT_RESUMES FINDING_READS FINDING_DUE REBUILD_BASE_RED REBUILD_BASE_RERUNS REBUILD_RERUNS OPEN_WORK_DRAFTED_CACHE; do
       eval "$f=\"\${$f%.tsv}.$name.tsv\""
     done
     PR_RED_REQ_FILE="$PR_RED_REQ_FILE.$name"; REBUILD_BASE_CACHE="$REBUILD_BASE_CACHE.$name"
