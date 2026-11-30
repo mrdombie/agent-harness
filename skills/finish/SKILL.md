@@ -537,7 +537,7 @@ EVKEY=$(bash "$KIT_ROOT/scripts/evidence-plan.sh" key "$(git branch --show-curre
   "$(gh pr view --json number -q .number 2>/dev/null)")
 EVPLAN="docs/evidence/${EVKEY:-$TICKET_KEY}/plan.json"; mkdir -p "$(dirname "$EVPLAN")"
 [ -z "$PICS" ] || python3 -I "$KIT_ROOT/scripts/picture-evidence.py" plan \
-  --into "$EVPLAN" $PICS > /tmp/plan.$$ && mv /tmp/plan.$$ "$EVPLAN"
+  --into "$EVPLAN" $PICS > "${TMPDIR:-/tmp}/plan.$$" && mv "${TMPDIR:-/tmp}/plan.$$" "$EVPLAN"
 ```
 
 A red design status: read the critic's comment on the PR, fix every finding it

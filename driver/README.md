@@ -486,6 +486,7 @@ layer's are: eight scripts that shelled out inline could not be tested at all.
 | `DRIVER_USER_MEMORY` | `skip` (default): the operator's user-level CLAUDE.md (`$CLAUDE_CONFIG_DIR` or `~/.claude`) is excluded by path (`claudeMdExcludes`) from every step and the size call, also under `preload`; user settings still load, so the user-scope plugin, its SessionStart rules and its guard hooks are unchanged — 19,526 → 8,502 starting tokens measured. `load` restores it (`driver.userMemory`) |
 | `DRIVER_ALWAYS_STEPS` | steps that re-run on every pass (`start`, the re-entry check) |
 | `HARNESS_DRIVER_RUN` | exported per step; the kit's Stop hooks stand down on it |
+| `HARNESS_SCRATCH_DIR` | exported per step with `TMPDIR`, both the step's own scratch directory (`hscratch-<ticket>-<run pid>.XXXXXX` under the driver's temp dir), removed when the step returns. `hooks/scratch-dir-only.sh` refuses a write or a script run in `/tmp`, `/private/tmp` or `/var/tmp` from a session that carries it |
 | `SWARM_GH` · `SWARM_NOW` | inherited: the GitHub CLI and the clock |
 
 This layer sits **on** `swarm/swarm-env.sh` rather than beside it. The swarm
