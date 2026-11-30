@@ -22,7 +22,12 @@ msg = ("Blocked: {} reflows files you did not change (the integration branch is 
        "diff-formatted). Run " + FORMAT_CHANGED + ", or pass the exact files you edited.")
 # A heredoc body is text handed to a command, never a command: drop it before the lines
 # are split, so a pull-request body that names a check is not judged as one.
-cmd = re.sub(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", '', cmd, flags=re.S)
+cmd = cmd.replace('\r\n', '\n')
+# The opening line's own tail stays (it can hold a real command); only the body goes.
+# The terminator may be tab-indented only under <<-, as in the shell.
+_HD = r"[ \t]*\\?(['\"]?)([A-Za-z_][A-Za-z0-9_-]*)\1([^\n]*)\n(?:.*?\n)?%s\2[ \t]*(?=\n|$)"
+cmd = re.sub(r"<<-" + _HD % r"\t*", lambda m: m.group(3), cmd, flags=re.S)
+cmd = re.sub(r"<<(?![-<])" + _HD % "", lambda m: m.group(3), cmd, flags=re.S)
 cmd = re.sub(r'(?m)^\s*#.*$', '', cmd)
 cmd = re.sub(r'\$\((?:[^()]|\([^()]*\))*\)', 'CHANGED_FILES.ts', cmd)  # $(git status …) = changed files
 # shlex reads a newline as a space, so two lines were one command and the second was never

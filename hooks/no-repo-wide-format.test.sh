@@ -58,6 +58,10 @@ check block "cd apps/api${NL}npm run typecheck"               'the whole-app ref
 check allow "gh pr comment 5 --body-file - <<EOF${NL}Ran (locally)${NL}npm run test:changed${NL}EOF" 'the same words in a heredoc body'
 check allow "git commit -m 'one${NL}npm run test:changed'"    'the same words on a quoted second line'
 check allow "# npm run test:changed${NL}git status"           'the same words in a comment'
+check allow "cat > /tmp/b.md <<'END-BODY'${NL}ok;${NL}tsc${NL}END-BODY" 'a heredoc whose end word has a hyphen'
+check allow "cat > /tmp/b.md <<\\EOF${NL}ok${NL}tsc${NL}EOF"   'a heredoc opened with a backslash'
+check block "cat <<EOF > /tmp/b.md && npm run test:changed${NL}body${NL}EOF" 'a bare run on the line that opens a heredoc'
+check allow "cat <<EOF${NL}ok${NL}npm run test:changed${NL}  EOF${NL}tsc${NL}EOF" 'an indented end word is still body'
 check allow 'npx tsc --version'                               'asking the compiler its version'
 check allow 'npm run typecheck:changed -- --plan'             'printing the plan compiles nothing'
 unset CLAIM_RUN_LOG

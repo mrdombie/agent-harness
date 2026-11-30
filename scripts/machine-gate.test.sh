@@ -385,5 +385,13 @@ out=$(SWARM_IDLE=3 SWARM_LOAD=1 MACHINE_GATE_HELD=1 bash "$SUT" run --max 1 -- s
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -q ran-busy && ok "already held: it runs even when the machine is busy" || fail "held and busy: rc $rc $out"
 out=$(SWARM_IDLE=3 SWARM_LOAD=1 bash "$SUT" run --max 1 -- sh -c 'echo ran-busy' 2>&1); rc=$?
 [ "$rc" = 75 ] && ok "not held: the same busy machine still holds it (75)" || fail "not held and busy: rc $rc $out"
+echo "--- a slot taken by sourcing the gate is marked too, and the mark goes when the slot does ---"
+out=$(SWARM_LOAD=1 HARNESS_GATE_SLOTS=1 bash -c '. "$1"; machine_gate_acquire 1 outer || exit 9
+  printf "held=%s " "${MACHINE_GATE_HELD:-unset}"
+  bash "$1" run --max 1 -- sh -c "printf inner-ran" || exit 8
+  machine_gate_release; printf " after=%s" "${MACHINE_GATE_HELD:-unset}"' _ "$SUT" 2>&1); rc=$?
+[ "$rc" = 0 ] && [ "$out" = "held=1 inner-ran after=unset" ] && ok "sourced acquire marks its children; one slot is enough; release clears the mark" || fail "sourced acquire: rc $rc out $out"
+out=$(SWARM_LOAD=1 MACHINE_GATE_HELD=1 bash -c '. "$1"; machine_gate_acquire 1 inner || exit 9; machine_gate_release; printf "%s" "${MACHINE_GATE_HELD:-unset}"' _ "$SUT" 2>&1); rc=$?
+[ "$rc" = 0 ] && [ "$out" = 1 ] && [ -z "$(ls "$HARNESS_GATE_SLOT_DIR" 2>/dev/null)" ] && ok "an acquire inside a held run takes no slot and leaves the parent's mark" || fail "acquire inside held: rc $rc out $out slots $(ls "$HARNESS_GATE_SLOT_DIR" 2>/dev/null)"
 echo "machine-gate: $PASS passed, $FAIL failed"
 suite_end "$FAIL"

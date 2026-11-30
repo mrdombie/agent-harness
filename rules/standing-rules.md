@@ -158,11 +158,12 @@ The gate holds it while the machine is full; exit 75 means nothing ran, so run
 it again. One test file you are working on (`vitest run <file>`) runs bare. From
 an unattended run a bare type check or changed suite is refused
 (`hooks/no-repo-wide-format.sh`), and the refusal prints the gate's path. The
-hook reads the command's words, so it is the reminder, not the guarantee: a
-project's heavy script takes its own slot. When `CLAIM_RUN_LOG` is set and
-`MACHINE_GATE_HELD` is not, the script starts itself again through the gate;
-the gate sets `MACHINE_GATE_HELD=1` for what it runs, and a gated run started
-inside one goes straight through.
+hook reads the command's words, so it is the reminder, not the guarantee. The
+guarantee is a heavy script that takes its own slot, where a project has
+written one: when `CLAIM_RUN_LOG` is set and `MACHINE_GATE_HELD` is not, the
+script starts itself again through the gate. The gate sets
+`MACHINE_GATE_HELD=1` for everything started under a slot, and a gated run
+started inside one goes straight through.
 Run the whole-app form only when a person asks for it by name, or when CI has
 gone red and you are reproducing it.
 

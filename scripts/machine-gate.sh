@@ -189,6 +189,9 @@ _mg_slot_dead() { # <slot-dir>
 
 # Take one of the machine's gate slots. Sets MG_SLOT. 0 when held, 75 when --max ran out, 76 when moot.
 machine_gate_acquire() { # [max-seconds] [label]
+  # Already inside a held slot (this process took one, or a gated run started us): the
+  # work is counted once. A second slot would wait on the first one's own holder.
+  [ -n "${MACHINE_GATE_HELD:-}" ] && return 0
   machine_gate_init
   local max="${1:-${MACHINE_GATE_MAX_WAIT:-0}}" label="${2:-gate}" start i s said=""
   start=$(date +%s)
@@ -203,6 +206,8 @@ machine_gate_acquire() { # [max-seconds] [label]
         [ "$(cat "$s/pid" 2>/dev/null)" = "$(_mg_owner)" ] || { i=$((i+1)); continue; }
         printf '%s\t%s\t%s\n' "$(date +%s)" "$PWD" "$label" > "$s/what"
         MG_SLOT="$s"
+        # Marked for everything started from here, so a script that gates itself goes straight through.
+        export MACHINE_GATE_HELD=1; MG_MARKED=1
         [ -n "$said" ] && echo "gate slot free, going ahead" >&2
         return 0
       fi
@@ -220,6 +225,8 @@ machine_gate_acquire() { # [max-seconds] [label]
 
 machine_gate_release() {
   [ -n "${MG_SLOT:-}" ] || return 0
+  # The mark goes with the slot, and only the one this process put there.
+  [ -n "${MG_MARKED:-}" ] && { unset MACHINE_GATE_HELD; MG_MARKED=""; }
   # Only our own: a slot reaped and re-taken by someone else is theirs now.
   [ "$(cat "$MG_SLOT/pid" 2>/dev/null)" = "$(_mg_owner)" ] && rm -rf "$MG_SLOT"
   MG_SLOT=""
