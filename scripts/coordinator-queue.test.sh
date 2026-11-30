@@ -376,6 +376,12 @@ want_in "with a warning naming the PR"     'warning: #690 has an open PR #41 —
 out=$(bash "$Q" add 691 2>&1)
 want "a ticket with no open PR stays new"  "new" "$(jq -r '.tickets[] | select(.n==691) | .class' "$QF")"
 want_not_in "and no warning"               'warning' "$out"
+echo "--- add with a Fix: note for that open PR is its fix round: no warning that it waits ---"
+out=$(bash "$Q" add 690 --class new --note "Fix: PR #41 — the crop skips the edit guard; add a test" 2>&1)
+want_not_in "a fix round of the open PR does not wait for it to merge" 'waits until that PR merges' "$out"
+want_in "and it is queued with the note"   '^Fix: PR #41 — the crop skips the edit guard' "$(jq -r '.tickets[] | select(.n==690) | .note' "$QF")"
+out=$(bash "$Q" add 690 --class new --note "Fix: PR #42 — another pull request" 2>&1)
+want_in "a note naming another PR still warns" 'warning: #690 has an open PR #41 — it waits until that PR merges' "$out"
 bash "$Q" remove 690 >/dev/null; bash "$Q" remove 691 >/dev/null
 printf '[]\n' > "$FIX/gh/prs-all.json"; rm -f "$STATE/swarm/prs.json"
 

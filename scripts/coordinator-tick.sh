@@ -621,7 +621,8 @@ spawn_block() { # <ticket> <class> [note] — echoes why not, returns 0 when blo
   # A fix round of its own open PR (a "Fix: PR #<n>" note, rebuild.sh) is not stopped by the
   # ticket being in review: an open PR is what puts it there, so the round queued to mend
   # that PR waited for ever (#20947 sat queued six days, 2026-11-20 to 26). spawn_pr_block
-  # still checks the note names the open PR and that it is red or clashing.
+  # still checks the note names the open PR and that it is red or clashing, or that a
+  # person's finding stands unfixed on it (rebuild_fix_due).
   local fixrun=""; [ -z "$(rebuild_fix_note_pr "$note")" ] || fixrun=1
   while read -r l; do
     [ -n "$l" ] || continue
@@ -642,7 +643,7 @@ spawn_block() { # <ticket> <class> [note] — echoes why not, returns 0 when blo
   # merges, or the rebuild pass closes it once it cannot and queues the ticket fresh. Only
   # this host's own unshipped build of it (a park's draft, answered) resumes on it, and a
   # fix round of that PR (a "Fix: PR #<n>" note, rebuild.sh) continues its branch while
-  # the PR is still red or clashing.
+  # the PR is still red or clashing, or a person's blocking finding on it has no fix.
   # A ticket built in a clone has its PR in that clone's repo: the same questions, asked there.
   local cn=""
   if cn=$(rebuild_clone_of "$t"); then rebuild_in_clone "$cn" spawn_pr_block "$t" "$note" clone; return $?; fi
@@ -660,7 +661,10 @@ spawn_pr_block() { # <ticket> <note> [clone] — the open-PR part of spawn_block
     if [ "$fpr" != "$pr" ]; then
       echo "has an open PR #$pr — it merges, or is rebuilt fresh once it cannot (coordinator.rebuildAfterMin)"; return 0
     fi
-    rebuild_fix_due "$t" || { echo "its fix round waits — PR #$pr is not red or clashing now"; return 0; }
+    rebuild_fix_due "$t" "$note" || {
+      if [ "$(rebuild_fix_note_kind "$note")" = finding ]; then echo "its fix round waits — no finding a person named on PR #$pr stands unfixed now (fixed and waiting to be cleared, cleared, or a person holds the PR)"
+      else echo "its fix round waits — PR #$pr is not red or clashing now"; fi
+      return 0; }
   elif [ -n "$fpr" ] && [ -z "$pr" ]; then
     # The PR the round was for is gone: its brief would send a build to a branch nobody has.
     coord_shadow || bash "$QUEUE" remove "$t" >/dev/null 2>&1 || true

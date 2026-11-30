@@ -189,4 +189,40 @@ want "unreadable is not clear, and not a fix round" "$DRIVER_E_UNREAD" "$rc"
 want "no round is counted"                        "0" "$(driver_state_count 843 ship_rework)"
 want_not_in "never readied or armed"              '^pr (ready|merge)' "$(cat "$GH_LOG")"
 
+echo "--- the findings were this run's brief (the coordinator's fix round for them): fixed in this run, no second fix round ---"
+# What the coordinator's finding round leaves at ship: the brief on the record, the fix pushed.
+BRIEF_FINDING='Coordinator note (new): Fix: PR #88 — pm named a blocking finding
+
+Fix round 1 of 2. The pull request is open on tkt-844/work and this run continues on that branch.'
+FIXED='[{"event":"committed","message":"fix: crop goes through the edit guard","parents":[{"sha":"a"}],"committer":{"date":"2026-11-29T06:40:00Z"}}]'
+brief_on_record() { printf '%s\n' "$2" > "$FIX/run-brief-$1.md"; driver_state_set "$1" run_brief "$FIX/run-brief-$1.md"; }
+setup 844 88; brief_on_record 844 "$BRIEF_FINDING"
+world 844 88 '[]' "[$(c 2026-11-29T05:16:43Z "$SECOND")]" "$FIXED"
+: > "$GH_LOG"
+out=$(driver_step_ship 844 2>&1); rc=$?
+want "the fix does not clear a person's stop: ship refuses" "$DRIVER_E_REFUSED" "$rc"
+want "no fix round of ship's is spent on what the run already fixed" "0" "$(driver_state_count 844 ship_rework)"
+want "the review record is left as it was"        "SHIP" "$(review_json 844 | jq -r .verdict)"
+want "it parks for the PM"                        "pm" "$(driver_state_get 844 park_cause)"
+want_in "the note says the findings were fixed in this run" '^Fixed in this run' "$(driver_state_get 844 park_note)"
+want_in "and names what the person does to clear it" "a comment starting 'Cleared:'" "$(driver_state_get 844 park_note)"
+want_not_in "never readied, never armed"          '^pr (ready|merge)' "$(cat "$GH_LOG")"
+echo "  the same brief, and no commit after the finding: nothing fixed it, so it goes to fix"
+setup 845 89; brief_on_record 845 "${BRIEF_FINDING//#88/#89}"
+world 845 89 '[]' "[$(c 2026-11-29T05:16:43Z "$SECOND")]" '[]'
+out=$(driver_step_ship 845 2>&1); rc=$?
+want "  back to fix"                              "$DRIVER_E_REWORK" "$rc"
+echo "  a brief for red checks, a commit after the finding: that commit fixed the checks, so it goes to fix"
+setup 846 90; brief_on_record 846 'Coordinator note (new): Fix: PR #90 — required check(s) failed: unit
+
+Fix round 1 of 2.'
+world 846 90 '[]' "[$(c 2026-11-29T05:16:43Z "$SECOND")]" "$FIXED"
+out=$(driver_step_ship 846 2>&1); rc=$?
+want "  back to fix"                              "$DRIVER_E_REWORK" "$rc"
+echo "  a finding brief naming another pull request: not this one's"
+setup 847 91; brief_on_record 847 "$BRIEF_FINDING"
+world 847 91 '[]' "[$(c 2026-11-29T05:16:43Z "$SECOND")]" "$FIXED"
+out=$(driver_step_ship 847 2>&1); rc=$?
+want "  back to fix"                              "$DRIVER_E_REWORK" "$rc"
+
 suite_end "$FAILED"

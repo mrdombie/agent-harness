@@ -156,7 +156,7 @@ case "$1 $2" in
       if [ -f "$f" ]; then
         out=$(jq -c --arg k "i$n" --argjson n "$n" --slurpfile i "$f" \
           --argjson askm "$askm" \
-          '. + {($k): ($i[0] | {number: $n, state, title: (.title // ""), labels: {nodes: (.labels // [])}} + (if has("body") then {body} else {} end) + (if has("stateReason") then {stateReason} else {} end) + (if $askm and has("milestone") then {milestone} else {} end))}' <<<"$out")
+          '. + {($k): ($i[0] | {number: $n, state, title: (.title // ""), labels: {nodes: (.labels // [])}} + (if has("body") then {body} else {} end) + (if has("updatedAt") then {updatedAt} else {} end) + (if has("stateReason") then {stateReason} else {} end) + (if $askm and has("milestone") then {milestone} else {} end))}' <<<"$out")
       else out=$(jq -c --arg k "i$n" '. + {($k): null}' <<<"$out"); fi
     done
     jq -c '{data: {repository: .}}' <<<"$out" ;;
