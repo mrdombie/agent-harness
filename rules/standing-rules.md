@@ -147,11 +147,22 @@ merges, and a red CI brings an agent back — so a local full-suite run is the
 same work done twice, at the cost of the machine every other agent is sharing.
 
 Take the commands from `gates.changed` in the repo's `.claude/harness.json`.
-Run them through the machine gate, never bare: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/machine-gate.sh" run -- <command>`.
-It holds a type check or a changed-suite run while the machine is full; exit 75
-means nothing ran, so run it again. One test file you are working on
-(`vitest run <file>`) runs bare. A bare type check or changed suite from an
-unattended run is refused (`hooks/no-repo-wide-format.sh`).
+A type check or a changed-suite run goes through the machine gate, never bare:
+
+```bash
+MG=$(ls -d ~/.claude/plugins/cache/*/agent-harness/*/scripts/machine-gate.sh 2>/dev/null | sort -V | tail -1)
+bash "$MG" run -- <command>
+```
+
+The gate holds it while the machine is full; exit 75 means nothing ran, so run
+it again. One test file you are working on (`vitest run <file>`) runs bare. From
+an unattended run a bare type check or changed suite is refused
+(`hooks/no-repo-wide-format.sh`), and the refusal prints the gate's path. The
+hook reads the command's words, so it is the reminder, not the guarantee: a
+project's heavy script takes its own slot. When `CLAIM_RUN_LOG` is set and
+`MACHINE_GATE_HELD` is not, the script starts itself again through the gate;
+the gate sets `MACHINE_GATE_HELD=1` for what it runs, and a gated run started
+inside one goes straight through.
 Run the whole-app form only when a person asks for it by name, or when CI has
 gone red and you are reproducing it.
 

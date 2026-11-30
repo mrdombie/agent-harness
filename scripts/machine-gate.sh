@@ -251,6 +251,9 @@ _mg_main() {
       machine_gate_wait_load "$max" ;;
     run)
       [ $# -gt 0 ] || { echo "machine-gate: run needs a command after --" >&2; return 2; }
+      # Already inside a gated run (a script that gates itself, started from one):
+      # the slot is held, so a second one would only wait on its own parent.
+      if [ -n "${MACHINE_GATE_HELD:-}" ]; then "$@"; return $?; fi
       local start left
       start=$(date +%s)
       machine_gate_wait_load "$max" || return $?
@@ -259,7 +262,7 @@ _mg_main() {
       machine_gate_acquire "$left" "$*" || return $?
       trap 'machine_gate_release' EXIT
       trap 'machine_gate_release; exit 130' INT TERM
-      "$@"; rc=$?
+      MACHINE_GATE_HELD=1 "$@"; rc=$?
       machine_gate_release
       return "$rc" ;;
     status)

@@ -20,7 +20,29 @@ FORMAT_CHANGED = os.environ.get('HARNESS_FORMAT_CHANGED') or \
 GATE = os.environ.get('HARNESS_MACHINE_GATE') or 'scripts/machine-gate.sh in the agent-harness plugin'
 msg = ("Blocked: {} reflows files you did not change (the integration branch is only "
        "diff-formatted). Run " + FORMAT_CHANGED + ", or pass the exact files you edited.")
+# A heredoc body is text handed to a command, never a command: drop it before the lines
+# are split, so a pull-request body that names a check is not judged as one.
+cmd = re.sub(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", '', cmd, flags=re.S)
+cmd = re.sub(r'(?m)^\s*#.*$', '', cmd)
 cmd = re.sub(r'\$\((?:[^()]|\([^()]*\))*\)', 'CHANGED_FILES.ts', cmd)  # $(git status …) = changed files
+# shlex reads a newline as a space, so two lines were one command and the second was never
+# judged. A newline that ends a command is a separator; one inside quotes stays text.
+def _lines_split(text):
+    out, quote, i = [], None, 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == '\\' and quote == '"' and i + 1 < len(text):
+                out.append(text[i:i + 2]); i += 2; continue
+            if ch == quote: quote = None
+        elif ch in ('"', "'"): quote = ch
+        elif ch == '\\' and i + 1 < len(text):
+            out.append(' ' if text[i + 1] == '\n' else text[i:i + 2]); i += 2; continue
+        elif ch == '\n':
+            out.append(' ; '); i += 1; continue
+        out.append(ch); i += 1
+    return ''.join(out)
+cmd = _lines_split(cmd)
 try:
     lx = shlex.shlex(cmd, posix=True, punctuation_chars=True)
     lx.whitespace_split = True
@@ -82,7 +104,7 @@ for seg in segs:
             bare = f"npm run {run[2]}"
         elif len(run) >= 2 and run[0] == 'npm' and run[1] in ('test', 't'):
             bare = 'npm test'
-        if bare:
+        if bare and not any(a in ('--version', '-v', '--help', '-h', '--plan') for a in run[1:]):
             print(f"Blocked: {bare} started on its own is not counted against this machine's limit on "
                   f"heavy runs, and several agents share it. Run the same command through the gate: "
                   f"`bash \"{GATE}\" run -- <the command>`. Exit 75 means the machine was full and "
