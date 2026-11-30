@@ -61,7 +61,8 @@ lib() {
   cp "$LIB" "$p"
   case "$PLANT" in
     kind)    perl -0pi -e 's/case "\$kind" in red\|clash\|finding\) ;;/case "\$kind" in red|clash) ;;/' "$p" ;;
-    asked)   perl -0pi -e 's/if \[ "\$FIX_ROUNDS" -gt 0 \] && \[ -z "\$REBUILD_CI_HOLD" \] && \[ -z "\$\{REBUILD_CLONE:-\}" \]; then/if false; then/' "$p" ;;
+    asked)   perl -0pi -e 's/if (\[ "\$FIX_ROUNDS" -gt 0 \] && \[ -z "\$REBUILD_CI_HOLD" \] && \[ -z "\$\{REBUILD_CLONE:-\}" \] \\\n)/if false && $1/' "$p" ;;
+    parked)  perl -0pi -e 's/\n       && ! rebuild_parked_at "\$pr" "\$\(jq -r .\.headRefOid \/\/ "". <<<"\$pj" 2>\/dev\/null\)"; then/\n       ; then/' "$p" ;;
     fixed)   perl -0pi -e 's/select\(type == "object" and \.fixed != true\)/select(type == "object")/' "$p" ;;
     whole)   perl -0pi -e 's/\\\(\.body \/\/ ""\)\\n"/\\(.line \/\/ "")\\n"/' "$p" ;;
     held)    perl -0pi -e 's/if why=\$\(rebuild_held "\$t" "\$pj" "\$lab"\); then/if false; then/' "$p" ;;
@@ -250,6 +251,8 @@ want_in "  the PR left open"                     'rebuild: parked #101 for the P
 want "  never closed"                            "0" "$(grep -c '^pr close' "$GH_LOG")"
 : > "$GH_LOG"; pass
 want "  the same head next tick: nothing queued, nothing written" "0/0" "$(adds)/$(grep -c '^issue edit 101' "$GH_LOG")"
+pr head1 '[]' 2026-11-29T09:00:00Z; : > "$PSLOG"; : > "$GH_LOG"; pass
+want "  a comment later, still parked at this head: its findings are not asked for, nothing is written" "0/0" "$(asked)/$(grep -c '^issue ' "$GH_LOG")"
 fi
 
 if suite_case "the read ledger: a PR is asked for its findings only when its updatedAt or its ticket's has moved"; then
@@ -336,7 +339,7 @@ plant_cases() { # <plant> — the cases that pin it, as a SUITE_ONLY pattern
     kind|asked|whole) echo '^a green PR, a person.s blocking finding' ;;
     fixed)            echo '^the finding has a fix commit' ;;
     held|due-held)    echo '^a person.s other stop beside the finding' ;;
-    cap)              echo '^one cap across kinds' ;;
+    cap|parked)       echo '^one cap across kinds' ;;
     ledger|stamp|unread) echo '^the read ledger' ;;
     due|stale)        echo '^a green PR, a person.s blocking finding|^the finding has a fix commit' ;;
     due-reset)        echo '^what an earlier tick saw' ;;
@@ -345,7 +348,7 @@ plant_cases() { # <plant> — the cases that pin it, as a SUITE_ONLY pattern
 }
 if [ -z "${PLANT:-}" ] && [ -z "${NO_PLANTS:-}" ] && [ -z "${SUITE_ONLY:-}" ]; then
   echo "--- every rule's plant fails its case ---"
-  for p in kind asked fixed whole held cap ledger stamp unread due due-reset due-held stale hand hand-kept; do
+  for p in kind asked fixed whole held cap parked ledger stamp unread due due-reset due-held stale hand hand-kept; do
     only=$(plant_cases "$p")
     PLANT=$p SUITE_ONLY="$only" bash "$0" >"$FIX/plant.out" 2>&1; rc=$?
     want "plant $p: its case fails"              "1" "$([ "$rc" -ne 0 ] && [ "$rc" -ne 3 ] && echo 1 || echo "rc=$rc")"

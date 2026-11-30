@@ -859,7 +859,9 @@ rebuild_pass() {
     # Unfinished work is not a red: its build is resumed, and no check of it is read.
     if rebuild_resume_draft "$t" "$pj"; then rebuild_clock_stop "$pr"; continue; fi
     # A person's blocking finding no commit answers: a fix round of its own, the PR red or green.
-    if [ "$FIX_ROUNDS" -gt 0 ] && [ -z "$REBUILD_CI_HOLD" ] && [ -z "${REBUILD_CLONE:-}" ]; then
+    # Not asked of a PR parked for the PM at this head: nothing is written there until it moves.
+    if [ "$FIX_ROUNDS" -gt 0 ] && [ -z "$REBUILD_CI_HOLD" ] && [ -z "${REBUILD_CLONE:-}" ] \
+       && ! rebuild_parked_at "$pr" "$(jq -r '.headRefOid // ""' <<<"$pj" 2>/dev/null)"; then
       rebuild_findings "$t" "$pj" "$(jq -r --arg n "$t" '.[$n].updatedAt // ""' <<<"$metas" 2>/dev/null)"
       case $? in
         0) printf '%s\n' "$pr" >> "$FINDING_DUE"
