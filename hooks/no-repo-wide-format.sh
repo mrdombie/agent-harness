@@ -17,6 +17,7 @@ if [ -f "$_cfg" ]; then
   [ -n "$_gc" ] && export HARNESS_GATES_CHANGED="$_gc"
   [ -n "$_fc" ] && export HARNESS_FORMAT_CHANGED="$_fc"
 fi
+export HARNESS_MACHINE_GATE="$(cd "$(dirname "$0")/.." && pwd)/scripts/machine-gate.sh"
 . "$(dirname "$0")/lib/python.sh"
 harness_python || harness_python_refuse no-repo-wide-format
 exec "${HARNESS_PY[@]}" "$(dirname "$0")/no-repo-wide-format.py" "$cmd"

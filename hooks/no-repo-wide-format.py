@@ -17,6 +17,7 @@ CHANGED = os.environ.get('HARNESS_GATES_CHANGED') or \
     'the changed-only checks your project declares under gates.changed in .claude/harness.json'
 FORMAT_CHANGED = os.environ.get('HARNESS_FORMAT_CHANGED') or \
     'your project\'s changed-only formatter'
+GATE = os.environ.get('HARNESS_MACHINE_GATE') or 'scripts/machine-gate.sh in the agent-harness plugin'
 msg = ("Blocked: {} reflows files you did not change (the integration branch is only "
        "diff-formatted). Run " + FORMAT_CHANGED + ", or pass the exact files you edited.")
 cmd = re.sub(r'\$\((?:[^()]|\([^()]*\))*\)', 'CHANGED_FILES.ts', cmd)  # $(git status …) = changed files
@@ -65,6 +66,27 @@ for seg in segs:
             print(f"Blocked: {heavy} runs the whole app and swamps a machine several agents "
                   f"are sharing. Agents run the changed-only checks: `{CHANGED}`. "
                   "The push hook and CI run everything else.", file=sys.stderr)
+            sys.exit(2)
+        # A test or type-check run goes through the machine gate, which holds it while the
+        # machine is full. Started bare from an agent it is counted by nothing: measured
+        # 2026-11-30, load 51 on 10 cores with 8 test and 5 type-check runs going and one
+        # gate slot held. A run behind machine-gate.sh starts with the gate, so it never
+        # reaches this test.
+        run = seg[2:] if seg[:2] == ['npm', 'exec'] else seg
+        bare = None
+        # A vitest run that names its files stays bare: it is the red-green loop of one
+        # test, and holding each turn of it for a slot would cost more than it saves.
+        if run and (run[0] == 'tsc' or run[0].endswith('/tsc')):
+            bare = 'tsc'
+        elif len(run) >= 3 and run[0] == 'npm' and run[1] == 'run' and re.match(r'^(typecheck|test)(:|$)', run[2]):
+            bare = f"npm run {run[2]}"
+        elif len(run) >= 2 and run[0] == 'npm' and run[1] in ('test', 't'):
+            bare = 'npm test'
+        if bare:
+            print(f"Blocked: {bare} started on its own is not counted against this machine's limit on "
+                  f"heavy runs, and several agents share it. Run the same command through the gate: "
+                  f"`bash \"{GATE}\" run -- <the command>`. Exit 75 means the machine was full and "
+                  "nothing ran: run it again, never bare.", file=sys.stderr)
             sys.exit(2)
     if len(seg) >= 3 and seg[0] == 'npm' and seg[1] == 'run' and seg[2] == 'format':
         print(msg.format("the whole-repo format script"), file=sys.stderr)

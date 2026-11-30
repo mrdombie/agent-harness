@@ -33,17 +33,36 @@ export CLAIM_RUN_LOG=/tmp/fake.log
 check block 'npm run typecheck'                 'whole-app typecheck from a spawned agent'
 check block 'npm test'                          'the whole suite from a spawned agent'
 check block 'npm run lint'                      'whole-repo lint from a spawned agent'
-check allow 'npm run typecheck:changed'         'the changed-only typecheck'
-check allow 'npm run test:changed'              'the changed-only suite'
-check allow 'npx vitest run src/a.test.ts'      'one named test file'
+check allow 'npm run lint:changed'              'the changed-only lint is light and runs bare'
+
+echo "--- test and type-check runs go through the machine gate (unattended runs only) ---"
+G='bash /kit/scripts/machine-gate.sh run --max 100 --'
+check block 'npm run typecheck:changed'         'a bare changed-only typecheck'
+check block 'npm run test:changed'              'a bare changed-only suite'
+check allow 'npx vitest run src/a.test.ts'      'one named test file stays bare: the red-green loop'
+check allow 'npm exec vitest run src/a.test.ts' 'the same through npm exec'
+check block 'npm exec tsc --noEmit'             'a compiler run through npm exec'
+check block 'node_modules/.bin/tsc -p tsconfig.json --noEmit' 'a bare compiler run'
+check block 'cd apps/api && npx tsc --noEmit'   'a bare compiler run after a cd'
+check allow "$G npm run typecheck:changed"      'the typecheck through the gate'
+check allow "$G npm run test:changed"           'the suite through the gate'
+check allow "$G npx vitest run src/a.test.ts"   'a named test file through the gate'
+check allow "$G bash -c 'npm run typecheck:changed && npm run test:changed'" 'both in one gated run'
+check allow "git commit -m 'npm run test:changed and tsc'" 'the same words inside a string'
 unset CLAIM_RUN_LOG
 check allow 'npm run typecheck'                 'an interactive session is untouched'
+check allow 'npx vitest run src/a.test.ts'      'a person runs a test bare'
+check allow 'npm run typecheck:changed'         'a person runs the typecheck bare'
 
 echo "--- the message names the CONFIGURED commands ---"
 out=$( cd "$TMP"; printf '{"tool_input":{"command":"npm run typecheck"}}' \
        | CLAIM_RUN_LOG=/tmp/f HARNESS_GATES_CHANGED='just check' bash "$H" 2>&1 >/dev/null )
 if printf '%s' "$out" | grep -q 'just check'; then echo "ok   the configured changed-only command is quoted back"
 else echo "FAIL the message ignored HARNESS_GATES_CHANGED"; fail=1; fi
+out=$( cd "$TMP"; printf '{"tool_input":{"command":"npm run test:changed"}}' \
+       | CLAIM_RUN_LOG=/tmp/f bash "$H" 2>&1 >/dev/null )
+if printf '%s' "$out" | grep -q "$(cd "$D/.." && pwd)/scripts/machine-gate.sh"; then echo "ok   the refusal gives the gate's own path"
+else echo "FAIL the refusal did not name the gate: $out"; fail=1; fi
 
 [ "$fail" -eq 0 ] && echo "no-repo-wide-format: all cases pass"
 suite_end "$fail"

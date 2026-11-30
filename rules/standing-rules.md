@@ -147,6 +147,11 @@ merges, and a red CI brings an agent back — so a local full-suite run is the
 same work done twice, at the cost of the machine every other agent is sharing.
 
 Take the commands from `gates.changed` in the repo's `.claude/harness.json`.
+Run them through the machine gate, never bare: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/machine-gate.sh" run -- <command>`.
+It holds a type check or a changed-suite run while the machine is full; exit 75
+means nothing ran, so run it again. One test file you are working on
+(`vitest run <file>`) runs bare. A bare type check or changed suite from an
+unattended run is refused (`hooks/no-repo-wide-format.sh`).
 Run the whole-app form only when a person asks for it by name, or when CI has
 gone red and you are reproducing it.
 
