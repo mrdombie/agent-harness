@@ -15,7 +15,17 @@
 #   skipped: usage   the plan's usage hold (the coordinator's own read) is on
 #   skipped: held    the swarm is held
 #   skipped: locked  another pass is still running its turn
+#   ended            N process(es) an earlier resume left running were ended first
+#   stopped          the keeper was signalled mid-turn and ended the turn with it
 # It only ever resumes that session: never a work loop, never a second session.
+#
+# Nothing a resume starts outlives it. The turn runs in a process group of its own,
+# and every command the session starts goes through swarm/keeper-shell.sh, which
+# records the shell's pid in keeper-run.<id>.pids. When the turn ends (done, failed,
+# at the limit, or the keeper signalled) the keeper ends the turn's group and every
+# recorded shell's group: TERM, a short wait, KILL. Before a resume it does the same
+# for whatever the last resume of that id left. A watch loop left running calls
+# GitHub for ever: twelve of them used up the account's allowance twice in an hour.
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/swarm-env.sh" || exit 1
 
@@ -30,6 +40,10 @@ KEEP_SESSIONS="${KEEPER_SESSIONS_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessio
 KEEP_FRESH_MIN="${KEEPER_FRESH_MIN:-40}"
 KEEP_TIMEOUT="${KEEPER_TIMEOUT_SEC:-1800}"
 KEEP_MODE="${KEEPER_PERMISSION_MODE:-auto}"
+KEEP_SHELL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/keeper-shell.sh"
+KEEP_WATCH="${KEEPER_WATCH_SEC:-2}"
+KEEP_END_WAIT="${KEEPER_END_WAIT_SEC:-5}"
+KEEP_RUN_ID=""; KEEP_RUN_PG=""
 KEEP_PROMPT_DEFAULT="You are the coordinator tab, resumed by the keeper because the session went quiet. Re-arm your watches, read pending notifications and peer messages, check harness builders and the coordinator, act on anything waiting, then end with your status block."
 mkdir -p "$KEEP_DIR" 2>/dev/null || true
 
@@ -63,6 +77,57 @@ holder() { # <id> — pid of a live claude process holding it
   procs | awk -v id="$1" '{ n = split($2, a, "/") } a[n] == "claude" && index($0, id) { print $1; f=1; exit } END{exit !f}'
 }
 
+# WHAT A RESUME LEFT. A recorded shell leads its own process group, so the group is the
+# record's pid. A pid comes round again, so a group counts as the recorded one only while
+# a member is as old as the last look that found it alive (keeper-run.<id>.seen, written
+# on every look): a stranger that took the pid was born after it.
+left_scan() { # <id> [run-pgid] — one look; prints the pids to end
+  local rec="$KEEP_DIR/keeper-run.$1.pids" seen="$KEEP_DIR/keeper-run.$1.seen" r s out
+  [ -s "$rec" ] || [ -n "${2:-}" ] || return 0
+  # The record is read before the process table: a shell recorded after it is not judged by it.
+  r=$(cat "$rec" 2>/dev/null); s=$(cat "$seen" 2>/dev/null)
+  out=$( { printf '%s\n' "$r" | sed 's/^/R /'; printf '%s\n' "$s" | sed 's/^/S /'; ps -axo pid=,pgid=,etime= 2>/dev/null | sed 's/^/P /'; } \
+    | awk -v now="$(date +%s)" -v run="${2:-}" -v me="$$" '
+      function secs(e,   a, n, d) { d = 0; if (split(e, a, "-") == 2) { d = a[1]; e = a[2] }
+        n = split(e, a, ":"); return d * 86400 + (n == 3 ? a[1] * 3600 + a[2] * 60 + a[3] : a[1] * 60 + a[2]) }
+      $1 == "R" && $2 ~ /^[0-9]+$/ { rec[$2] = $3 + 0 }
+      $1 == "S" && $2 ~ /^[0-9]+$/ { seen[$2] = $3 + 0; gone[$2] = ($4 == "gone") }
+      $1 == "P" { n++; pid[n] = $2; pg[n] = $3; born = now - secs($4)
+        if (($3 in rec) && (!($3 in first) || born < first[$3])) first[$3] = born }
+      END {
+        for (g in rec) {
+          since = rec[g]
+          if ((g in seen) && seen[g] >= rec[g]) { if (gone[g]) { print "S", g, seen[g], "gone"; continue } since = seen[g] }
+          ours[g] = ((g in first) && first[g] <= since + 2)
+          print "S", g, now, (ours[g] ? "live" : "gone")
+        }
+        for (i = 1; i <= n; i++) if (pid[i] != me && (ours[pg[i]] || (run != "" && (pg[i] == run || pid[i] == run)))) print "K", pid[i]
+      }')
+  if [ -s "$rec" ]; then printf '%s\n' "$out" | sed -n 's/^S //p' > "$seen.tmp.$$" && mv -f "$seen.tmp.$$" "$seen"; fi
+  printf '%s\n' "$out" | sed -n 's/^K //p'
+}
+end_left() { # <id> [run-pgid] — TERM, a short wait, KILL what is left; prints how many it ended
+  local k all="" i=0
+  k=$(left_scan "$@")
+  while [ -n "$k" ]; do
+    all="$all $k"
+    if [ "$i" -ge $(( KEEP_END_WAIT * 5 )) ]; then kill -KILL $k 2>/dev/null; break; fi
+    kill -TERM $k 2>/dev/null
+    sleep 0.2; i=$((i + 1)); k=$(left_scan "$@")
+  done
+  rm -f "$KEEP_DIR/keeper-run.$1.pids" "$KEEP_DIR/keeper-run.$1.seen"
+  printf '%s\n' $all | sort -u | grep -c .
+}
+# The keeper leaving for any reason takes the turn it started with it.
+leave() {
+  local n
+  if [ -n "$KEEP_RUN_PG" ]; then
+    n=$(end_left "$KEEP_RUN_ID" "$KEEP_RUN_PG"); KEEP_RUN_PG=""
+    decide stopped "$KEEP_RUN_ID" "the keeper was stopped mid-turn; ended $n process(es) of the resume of $KEEP_RUN_ID"
+  fi
+  rm -rf "$KEEP_LOCK"
+}
+
 adopt() { # <id> [cwd]
   local id="${1:?adopt needs a session id}" cwd="${2:-}" f prompt
   case "$id" in *[!0-9a-fA-F-]*|"") echo "keeper: '$id' is not a session id" >&2; return 2 ;; esac
@@ -88,7 +153,7 @@ lock() { # mkdir is atomic; a lock whose pid is gone is a crash, not a run
 
 pass() {
   [ -s "$KEEP_FILE" ] || return 0
-  local id cwd prompt t age pid until held start rc
+  local id cwd prompt t age pid until held start rc n
   id=$(jq -r '.session // empty' "$KEEP_FILE" 2>/dev/null)
   cwd=$(jq -r '.cwd // empty' "$KEEP_FILE" 2>/dev/null)
   prompt=$(jq -r '.prompt // empty' "$KEEP_FILE" 2>/dev/null); prompt="${prompt:-$KEEP_PROMPT_DEFAULT}"
@@ -102,15 +167,29 @@ pass() {
   if held=$(swarm_held); then decide "skipped: held" "$id" "$held"; return 0; fi
   if until=$(swarm_usage_hold); then decide "skipped: usage" "$id" "until $until"; return 0; fi
   lock || { decide "skipped: locked" "$id" "pid $(cat "$KEEP_LOCK/pid" 2>/dev/null) is running a turn"; return 0; }
-  trap 'rm -rf "$KEEP_LOCK"' EXIT
+  KEEP_RUN_ID="$id"
+  trap leave EXIT   # bash runs it on a fatal signal too
+  n=$(end_left "$id")
+  [ "$n" -gt 0 ] && decide ended "$id" "ended $n process(es) left by the last resume of $id"
   start=$(date +%s)
   printf '\n=== %s resume %s in %s\n' "$(swarm_stamp)" "$id" "$cwd" >> "$KEEP_OUT"
   # An alarm set before exec survives it: no watchdog left to kill a reused pid.
   # The keeper's config pin is its own: the session reads its settings from the trunk.
-  ( cd "$cwd" && unset HARNESS_CFG_PATH HARNESS_CFG HARNESS_CFG_REF HARNESS_CFG_FROM && exec perl -e 'alarm shift; exec @ARGV or exit 127' "$KEEP_TIMEOUT" \
-      "$KEEP_CLAUDE" -p --resume "$id" --permission-mode "$KEEP_MODE" "$prompt" ) >> "$KEEP_OUT" 2>&1 < /dev/null
-  rc=$?
-  decide revived "$id" "exit $rc after $(( $(date +%s) - start ))s$([ "$rc" -ge 128 ] && echo ", stopped at the ${KEEP_TIMEOUT}s limit"), output in $KEEP_OUT"
+  # In the background and waited for, so a signal to the keeper is handled at once; in a group
+  # of its own (perl's setpgrp: stock macOS has no setsid, and swarm_bounded does the same).
+  ( cd "$cwd" && unset HARNESS_CFG_PATH HARNESS_CFG HARNESS_CFG_REF HARNESS_CFG_FROM \
+      && export HARNESS_KEEPER_PIDS="$KEEP_DIR/keeper-run.$id.pids" CLAUDE_CODE_SHELL_PREFIX="$KEEP_SHELL" \
+      && exec perl -e 'setpgrp(0, 0); alarm shift; exec @ARGV or exit 127' "$KEEP_TIMEOUT" \
+      "$KEEP_CLAUDE" -p --resume "$id" --permission-mode "$KEEP_MODE" "$prompt" ) >> "$KEEP_OUT" 2>&1 < /dev/null &
+  KEEP_RUN_PG=$!
+  t=0   # a look at the recorded shells every $KEEP_WATCH seconds, the turn's end noticed within 0.2
+  while kill -0 "$KEEP_RUN_PG" 2>/dev/null; do
+    [ $(( t % (KEEP_WATCH * 5) )) -eq 0 ] && left_scan "$id" > /dev/null
+    sleep 0.2; t=$((t + 1))
+  done
+  wait "$KEEP_RUN_PG" 2>/dev/null; rc=$?
+  n=$(end_left "$id" "$KEEP_RUN_PG"); KEEP_RUN_PG=""
+  decide revived "$id" "exit $rc after $(( $(date +%s) - start ))s$([ "$rc" -ge 128 ] && echo ", stopped at the ${KEEP_TIMEOUT}s limit")$([ "$n" -gt 0 ] && echo ", ended $n process(es) it left running"), output in $KEEP_OUT"
 }
 
 case "${1:-}" in
@@ -119,6 +198,6 @@ case "${1:-}" in
   status) if [ -s "$KEEP_FILE" ]; then jq -c . "$KEEP_FILE"; else echo "keeper: keeping nothing"; fi
           tail -n 5 "$KEEP_LOG" 2>/dev/null ;;
   "")     pass ;;
-  -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
+  -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
   *)      echo "keeper: no command '$1' (adopt | forget | status)" >&2; exit 2 ;;
 esac
