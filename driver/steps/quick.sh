@@ -16,6 +16,13 @@
 # move the ticket up a size: the commits are kept at refs/driver/quick/<ticket>, the
 # branch goes back to where it was cut, and the plan step is told where they are —
 # so the full route's build proves its test red before the change, as it must.
+#
+# NOT QUICK, SEEN UP FRONT, IS THE SAME MOVE. A session that reads the ticket and sees it
+# does not fit answers `not-quick` with its reason (`notQuick`) and edits nothing. The
+# driver moves the ticket up with that reason — no ref, there is no commit to keep — and
+# nobody is asked. It is taken only from a clean tree with no commit of this run, and
+# once per ticket: a ticket already moved up from quick (quick_fallback) parks instead.
+# A session that edited and then says so takes the paths below, its work kept.
 [ -n "${DRIVER_DIR:-}" ] || . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/driver-env.sh" || exit 1
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/state.sh" || exit 1
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/ai-step.sh" || exit 1
@@ -99,7 +106,7 @@ _driver_quick_upsize() {
 }
 
 driver_step_quick() { # <ticket>
-  local t="${1:?driver_step_quick: need a ticket}" wt branch trunk="" r rc ans dirty ahead why reds scrc
+  local t="${1:?driver_step_quick: need a ticket}" wt branch trunk="" r rc ans dirty ahead why reds scrc said=""
   export DRIVER_TICKET="$t"
   wt=$(driver_state_get "$t" worktree); branch=$(driver_state_get "$t" branch)
   if [ -z "$wt" ] || [ ! -d "$wt" ]; then
@@ -120,8 +127,19 @@ driver_step_quick() { # <ticket>
   rc=0; driver_ai_step "$t" quick || rc=$?
   [ "$rc" -eq 0 ] || return "$rc"
   ans="$(driver_state_dir "$t")/steps/quick.json"
+  if [ "$(jq -r '.status // ""' "$ans" 2>/dev/null)" = not-quick ]; then
+    said=$(jq -r '.notQuick // "" | strings' "$ans" 2>/dev/null | tr '\t\n' '  ' | cut -c1-600)
+    : "${said:=no reason given}"
+    if [ -n "$(driver_state_get "$t" quick_fallback)" ]; then
+      driver_say "✋ quick: the session judged #$t not a quick change ($said), and it was already moved up from quick once — not taken a second time."
+      driver_state_set "$t" park_note "the quick session answered not-quick ($said) on a ticket already moved up from quick once: $(driver_state_get "$t" quick_fallback | cut -c1-200)"
+      return "$DRIVER_E_REFUSED"
+    fi
+  fi
 
-  dirty=$(git -C "$wt" status --porcelain --untracked-files=no 2>/dev/null)
+  # A not-quick answer claims no edit at all, so a file it added counts as one too.
+  if [ -n "$said" ]; then dirty=$(git -C "$wt" status --porcelain -- . ':!node_modules' 2>/dev/null)
+  else dirty=$(git -C "$wt" status --porcelain --untracked-files=no 2>/dev/null); fi
   if [ -n "$dirty" ]; then
     driver_say "✋ quick: the session left changes uncommitted — $(printf '%s' "$dirty" | awk '{print $NF}' | tr '\n' ' ')"
     driver_state_set "$t" park_note "the quick session left uncommitted changes in $wt: $(printf '%s' "$dirty" | awk '{print $NF}' | tr '\n' ' ')"
@@ -129,12 +147,18 @@ driver_step_quick() { # <ticket>
   fi
   ahead=$(git -C "$wt" rev-list --count "$trunk..HEAD" 2>/dev/null)
   if [ "${ahead:-0}" -eq 0 ] 2>/dev/null; then
+    if [ -n "$said" ]; then
+      _driver_quick_upsize "$t" "$wt" "$trunk" "the session judged it not a quick change before editing anything: $said"; return $?
+    fi
     driver_say "✋ quick: the session answered '$(jq -r '.status' "$ans")' and committed nothing."
     driver_state_set "$t" park_note "the quick session committed nothing on $branch"
     return "$DRIVER_E_REFUSED"
   fi
   if why=$(driver_quick_exceeds "$t" "$wt" "$trunk"); then
-    _driver_quick_upsize "$t" "$wt" "$trunk" "$why"; return $?
+    _driver_quick_upsize "$t" "$wt" "$trunk" "$why${said:+; the session judged it not a quick change: $said}"; return $?
+  fi
+  if [ -n "$said" ]; then
+    _driver_quick_upsize "$t" "$wt" "$trunk" "the session committed a start and judged it not a quick change: $said"; return $?
   fi
   if [ "$kind" = fix ] && why=$(driver_quick_fix_untested "$wt" "$trunk"); then
     local note; note="$(driver_state_dir "$t")/steps/quick.test-note.md"

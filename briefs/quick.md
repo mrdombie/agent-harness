@@ -46,7 +46,8 @@ command and what it printed in `checked`.
 **If the change is bigger than its size, say so and stop editing.** It needs more
 files than the size verdict allows, a screen, a schema or a migration, or (when it is
 not a fix) a test of its own: commit
-what you have and answer `edited` anyway. The driver reads the real diff and moves
+what you have and answer `edited` anyway, or, with nothing edited, answer
+`not-quick` with the reason. The driver reads the real diff and moves
 the ticket to the full route, with your work kept. Do not stretch a quick change to
 cover a full one.
 
@@ -63,7 +64,7 @@ Every field the contract has; `additionalProperties` is false, so no other.
 
 - `step` (required): "quick"
 - `skills` (required): list of string
-- `status` (required): one of "edited", "park"
+- `status` (required): one of "edited", "park", "not-quick"
 - `summary`: string
 - `changed`: list of string
 - `checked`: string
@@ -71,6 +72,7 @@ Every field the contract has; `additionalProperties` is false, so no other.
 - `changelog.file`: string
 - `changelog.skipped`: string
 - `question`: string
+- `notQuick`: string
 - `questionKind`: one of "base-red", "uncommitted-fix", "already-fixed", "uat-data", "other"
 - `questionFor`: one of "owner", "pm"
 - `screenChecklist`: list of object
@@ -83,6 +85,7 @@ Every field the contract has; `additionalProperties` is false, so no other.
 
 Conditional:
 - when `status` is "edited": requires `summary`, `changed`, `checked`, `changelog`
+- otherwise, when `status` is "not-quick": requires `notQuick`
 - otherwise: requires `question`
 <!-- fields:end -->
 

@@ -1,0 +1,6 @@
+{
+  "step": "quick",
+  "skills": ["superpowers:verification-before-completion"],
+  "status": "not-quick",
+  "notQuick": "It needs a new owed-row table and its migration, a sweep, an operator view and tests: over 5 files and a schema change. Nothing was edited or committed."
+}
