@@ -82,7 +82,7 @@ mkdir -p "$FIX/rcbin"; mv "$BIN/gh-rc" "$FIX/rcbin/gh"; chmod +x "$FIX/rcbin/gh"
 plant_claim() { # <ticket>
   local rec sha empty
   # A dead pid on this host: the run is gone, so the reconciler judges what it left.
-  rec=$(jq -nc --arg i "$1" --arg h "$(hostname -s 2>/dev/null || hostname | cut -d. -f1)" \
+  rec=$(jq -nc --arg i "$1" --arg h "$(. "$(dirname "${BASH_SOURCE[0]}")/claim-proc.sh"; claim_host)" \
     '{issue:$i, agent:"tester@fixture", pid:999999, branch:("tkt-" + $i + "/work"), worktree:"", host:$h, claimed_at:"2026-09-27T21:00:00Z"}')
   empty=$(git -C "$REPO" hash-object -t tree /dev/null)
   sha=$(printf '%s\n' "$rec" | git -C "$REPO" -c user.name=t -c user.email=t@t commit-tree "$empty")

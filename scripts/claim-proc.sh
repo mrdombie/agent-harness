@@ -17,7 +17,13 @@ claim_is_windows() {
   return 1
 }
 
+# The machine's OWN name. On macOS with no HostName set, `hostname` is whatever the
+# network it joined calls it: one Mac changed networks, read as a stranger to the shared
+# sheet it owns, and started no build until it was noticed. LocalHostName never moves.
 claim_host() {
+  local h=""
+  ! command -v scutil >/dev/null 2>&1 || h=$(scutil --get LocalHostName 2>/dev/null) || h=""
+  [ -z "$h" ] || { printf '%s\n' "$h"; return 0; }
   hostname -s 2>/dev/null || hostname 2>/dev/null | cut -d. -f1
 }
 

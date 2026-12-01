@@ -23,6 +23,14 @@ skip() { SKIP=$((SKIP+1)); echo "  SKIP — $1"; }
 
 echo "claim-proc: portable cases"
 
+# The network renames a Mac; its own name is the one a claim and the sheet's owner carry.
+_hn=$(mktemp -d); printf '#!/bin/sh\necho RenamedByWifi\n' > "$_hn/hostname"
+printf '#!/bin/sh\n[ "$*" = "--get LocalHostName" ] && echo Own-Mac\n' > "$_hn/scutil"; chmod +x "$_hn"/*
+[ "$(PATH="$_hn:$PATH" claim_host)" = Own-Mac ] && ok "the Mac's own name, whatever the network calls it" || fail "the network's name was taken: $(PATH="$_hn:$PATH" claim_host)"
+printf '#!/bin/sh\nexit 1\n' > "$_hn/scutil"
+[ "$(PATH="$_hn:$PATH" claim_host)" = RenamedByWifi ] && ok "no own name set: the hostname, as before" || fail "with no own name it said: $(PATH="$_hn:$PATH" claim_host)"
+rm -rf "$_hn"
+
 # A process 1 hour old whose etime reads 5.5% short, as WSL's slow uptime clock does.
 ( sleep 30 ) & _drift_pid=$!
 _drift_now=$(date +%s); _drift_ref=$(( _drift_now - 3600 ))
