@@ -3,8 +3,8 @@
 # says so, and the driver moves the ticket to the full route itself.
 #
 # Before this the only way to say it was a question, and a question parks the ticket
-# for the PM (maktura #21777, 30 Nov: "Can this go to the full route? … I made no edits
-# or commits"; #22018, 1 Dec, the same). The driver already took that decision by itself
+# for the PM (a consuming project, 30 Nov: "Can this go to the full route? … I made no edits
+# or commits"; and again on 1 Dec). The driver already took that decision by itself
 # for a committed diff that is too big (_driver_quick_upsize); `not-quick` is the same
 # move with no commit to keep. These cases walk the REAL quick step (real git, the
 # briefs that ship; only the model and GitHub are stubbed).
