@@ -591,6 +591,22 @@ want "a Fix: brief: it finishes"             "0" "$rc"
 want "  every step runs again"               "start size plan build fix compare self-check review record ship" "$(tr '\n' ' ' < "$RAN" | sed 's/ $//')"
 want "  the shipped record is kept aside"    "1" "$(ls -d "$STATE/driver"/427.set-aside-* 2>/dev/null | grep -c .)"
 want_in "  and it says so"                   "fix: #427's shipped record moved to" "$out"
+echo "  a clash already cleared owes no round: nothing runs, nothing parks, the PR stays ready"
+printf 'Coordinator note (new): Fix: PR #66 — it conflicts with its base branch\n' > "$FIX/brief-clash.md"
+clash_prs() { jq -n --arg m "$1" --argjson d "$2" '[{number:66, headRefName:"tkt-427/work", headRefOid:"c1", isDraft:$d, mergeStateStatus:"BLOCKED", mergeable:$m}]' > "$FIX/gh/prs.json"; }
+aside() { ls -d "$STATE/driver"/427.set-aside-* 2>/dev/null | grep -c .; }
+_was=$(aside); clash_prs MERGEABLE false; : > "$RAN"; : > "$FIX/park.log"
+out=$(bt 427 --brief "$FIX/brief-clash.md"); rc=$?
+want "  it exits as having its PR"           "31" "$rc"
+want "  no step ran"                         "" "$(tr '\n' ' ' < "$RAN")"
+want "  nothing parked"                      "" "$(cat "$FIX/park.log")"
+want "  the shipped record is where it was"  "$_was" "$(aside)"
+want_in "  and it says why"                  'PR #66 no longer conflicts' "$out"
+for _m in CONFLICTING UNKNOWN; do
+  clash_prs "$_m" false; : > "$RAN"; bt 427 --brief "$FIX/brief-clash.md" >/dev/null
+  want_in "  $_m: the round runs"            '^start' "$(tr '\n' ' ' < "$RAN")"
+done
+
 echo "  a fix run stopped part-way resumes its own record, never set aside"
 reset_fakes "compare:20 0"; printf '[]\n' > "$FIX/gh/prs.json"
 bt 428 --brief "$FIX/brief-fix.md" >/dev/null
@@ -600,41 +616,18 @@ want "  it resumes where it stopped"         "start compare self-check review re
 want "  nothing was set aside"               "0" "$(ls -d "$STATE/driver"/428.set-aside-* 2>/dev/null | grep -c .)"
 printf '[]\n' > "$FIX/gh/prs.json"
 
-echo "--- a Fix: round with nothing left to fix ends done, before anything is touched (#22096) ---"
-# 2026-12-01: #21996's round started on PR #22093 after its clash was settled by hand. It could
-# plan nothing, parked, and the park drafted and disarmed a finished pull request.
-printf '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"unit"}]}}]\n' > "$FIX/gh/api-repos_acme_widgets_rules_branches_develop.json"
-# fix_pr <ticket> <mergeable> <unit's conclusion> — its open, ready pull request #66 as GitHub has it now.
-fix_pr() {
-  jq -n --arg b "tkt-$1/work" --arg m "$2" --arg c "$3" '[{number:66, headRefName:$b, headRefOid:"c1", baseRefName:"develop", isDraft:false,
-    mergeable:$m, mergeStateStatus:(if $m == "CONFLICTING" then "DIRTY" else "CLEAN" end),
-    statusCheckRollup:[{__typename:"CheckRun", name:"unit", status:"COMPLETED", conclusion:$c, completedAt:"2026-12-01T13:00:00Z"}]}]' > "$FIX/gh/prs.json"
-}
-shipped() { reset_fakes; printf '[]\n' > "$FIX/gh/prs.json"; bt "$1" >/dev/null; : > "$RAN"; : > "$GH_LOG"; }
-printf 'Coordinator note (new): Fix: PR #66 — it conflicts with its base branch\n\nFix round 1 of 2.\n' > "$FIX/brief-clash.md"
-shipped 440; fix_pr 440 MERGEABLE SUCCESS
-out=$(bt 440 --brief "$FIX/brief-clash.md"); rc=$?
-want "mergeable and green: the round ends done"  "0" "$rc"
-want "  no step runs"                            "" "$(tr '\n' ' ' < "$RAN" | sed 's/ $//')"
-want_in "  it says why"                          'fix: PR #66 no longer clashes and no required check on it is red — nothing to fix' "$out"
-want "  the shipped record is not moved aside"   "0" "$(ls -d "$STATE/driver"/440.set-aside-* 2>/dev/null | grep -c .)"
-want "  nothing parks"                           "" "$(cat "$FIX/park.log")"
-want_not_in "  and the pull request is not written to" '^pr (merge|ready|comment|edit|create) ' "$(cat "$GH_LOG")"
-shipped 441; fix_pr 441 CONFLICTING SUCCESS
-bt 441 --brief "$FIX/brief-clash.md" >/dev/null
-want "still clashing: the round runs"            "start size plan build fix compare self-check review record ship" "$(tr '\n' ' ' < "$RAN" | sed 's/ $//')"
-want "  how the pull request stood is kept for a park" "ready 66" "$(jq -r '.fix_pr_was // ""' "$STATE/driver/441/state.json")"
-shipped 442; fix_pr 442 MERGEABLE FAILURE
-bt 442 --brief "$FIX/brief-fix.md" >/dev/null
-want "a required check still red: the round runs" "start size plan build fix compare self-check review record ship" "$(tr '\n' ' ' < "$RAN" | sed 's/ $//')"
-shipped 443; fix_pr 443 UNKNOWN SUCCESS
-bt 443 --brief "$FIX/brief-clash.md" >/dev/null
-want "GitHub has not said it is mergeable: the round runs" "start size plan build fix compare self-check review record ship" "$(tr '\n' ' ' < "$RAN" | sed 's/ $//')"
-shipped 444; fix_pr 444 MERGEABLE SUCCESS
-printf 'Coordinator note (new): Fix: PR #66 — pm named a blocking finding\n\nThe comment, whole.\n' > "$FIX/brief-finding.md"
-bt 444 --brief "$FIX/brief-finding.md" >/dev/null
-want "a person's finding is never judged green: the round runs" "start size plan build fix compare self-check review record ship" "$(tr '\n' ' ' < "$RAN" | sed 's/ $//')"
-rm -f "$FIX/gh/api-repos_acme_widgets_rules_branches_develop.json"; printf '[]\n' > "$FIX/gh/prs.json"
+echo "--- a fix round keeps how its pull request stood when it began, for a park (#22096) ---"
+# A park of the round leaves a pull request that was ready as it found it (park.test.sh).
+reset_fakes; printf '[]\n' > "$FIX/gh/prs.json"; bt 441 >/dev/null
+jq -n '[{number:66, headRefName:"tkt-441/work", headRefOid:"c1", isDraft:false, mergeable:"CONFLICTING", mergeStateStatus:"DIRTY"}]' > "$FIX/gh/prs.json"
+: > "$RAN"; bt 441 --brief "$FIX/brief-clash.md" >/dev/null
+want_in "still clashing: the round runs"         '^start' "$(tr '\n' ' ' < "$RAN")"
+want "  and the record says it was ready"        "ready 66" "$(jq -r '.fix_pr_was // ""' "$STATE/driver/441/state.json")"
+reset_fakes; printf '[]\n' > "$FIX/gh/prs.json"; bt 442 >/dev/null
+jq -n '[{number:66, headRefName:"tkt-442/work", headRefOid:"c1", isDraft:true, mergeable:"CONFLICTING", mergeStateStatus:"DIRTY"}]' > "$FIX/gh/prs.json"
+bt 442 --brief "$FIX/brief-clash.md" >/dev/null
+want "  a draft is kept as a draft"              "draft 66" "$(jq -r '.fix_pr_was // ""' "$STATE/driver/442/state.json")"
+printf '[]\n' > "$FIX/gh/prs.json"
 
 echo "--- a brief over 4 KB is cut, says so, and keeps the whole of it beside ---"
 reset_fakes; printf '[]\n' > "$FIX/gh/prs.json"

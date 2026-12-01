@@ -1093,6 +1093,15 @@ driver_fix_brief_finding() {
   [ -n "$(driver_fix_brief_pr "${1:-}")" ] && grep -q 'named a blocking finding$' <<<"$(sed -n 1p "$1" 2>/dev/null)"
 }
 
+# driver_fix_clash_gone <ticket> <brief-file> <pr> — 0 when that fix brief is a clash's and
+# GitHub now says the PR merges cleanly. Not read, not yet worked out, or a draft: 1, the round runs.
+driver_fix_clash_gone() {
+  local prs
+  grep -q 'it conflicts with its base branch' <<<"$(sed -n 1p "$2" 2>/dev/null)" || return 1
+  prs=$(driver_open_prs_for_patient "$1") || return 1
+  printf '%s\n' "$prs" | awk -F'\t' -v n="$3" '$1 == n && $5 != "true" && $6 == "MERGEABLE" { f = 1 } END { exit !f }'
+}
+
 # driver_record_diverged <ticket> <open-pr row> — why the record is not this PR's,
 # or nothing when it is: the same branch, still a draft, and the PR's head inside the
 # record's work (its tree's head, else the head it last pushed, when it has either).
