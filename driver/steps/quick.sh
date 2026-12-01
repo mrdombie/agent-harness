@@ -30,19 +30,37 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/size.sh" || exit 1
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/self-check.sh" || exit 1
 
+# _driver_quick_fix_from <ticket> <tree> <trunk> — for a fix of an open PR, the PR commit this
+# run started on; nothing for a fresh ticket. The PR's own work was sized, built and
+# reviewed when it shipped: a 68-file PR's clash repair was measured by all 68, "put back
+# at its cut", which after the merge was the trunk's tip, and its finished work read as
+# not begun and was split into seven tickets to build again.
+_driver_quick_fix_from() {
+  local from
+  [ -n "$(driver_fix_brief_pr "$(driver_state_get "$1" run_brief)")" ] || return 0
+  from=$(git -C "$2" merge-base "origin/$(driver_state_get "$1" branch)" HEAD 2>/dev/null) || return 0
+  git -C "$2" merge-base --is-ancestor "$from" "$3" 2>/dev/null || printf '%s' "$from"
+}
+
 # driver_quick_exceeds <ticket> <tree> <trunk> — prints why the branch's real diff is
 # bigger than a quick change and returns 0; 1 when it fits.
 driver_quick_exceeds() {
-  local t="$1" wt="$2" trunk="$3" files n max never tier why
-  files=$(git -C "$wt" diff --name-only "$trunk"...HEAD 2>/dev/null | sed '/^$/d')
+  local t="$1" wt="$2" trunk="$3" files n max never tier why from
+  from=$(_driver_quick_fix_from "$t" "$wt" "$trunk")
+  if [ -n "$from" ]; then
+    # This run's own commits: not the PR's, and not what merging the trunk brought.
+    files=$(git -C "$wt" log --first-parent --no-merges --format= --name-only "$from..HEAD" 2>/dev/null | sed '/^$/d' | sort -u)
+  else files=$(git -C "$wt" diff --name-only "$trunk"...HEAD 2>/dev/null | sed '/^$/d'); fi
   n=$(printf '%s' "$files" | grep -c .)
   max=$(driver_quick_max_for "$(driver_state_get "$t" kind)")
   if [ "$n" -gt "$max" ]; then
     printf 'the change touches %s files, more than a quick change (%s): %s' "$n" "$max" "$(printf '%s' "$files" | head -5 | paste -sd, - | sed 's/,/, /g')"; return 0
   fi
+  [ -z "$from" ] || [ -n "$files" ] || return 1
   # A screen file the branch adds is not on the trunk, so it reads as a new screen.
   never=$(printf '%s\n' "$files" | driver_quick_never | head -1)
   if [ -n "$never" ]; then printf 'the change touches %s — %s' "${never%%	*}" "${never#*	}"; return 0; fi
+  [ -z "$from" ] || return 1
   IFS=$'\t' read -r tier why <<<"$(driver_change_tier "$t" "$wt" "$trunk")"
   # An existing screen on the baseline route stays quick: CI diffs it against its last approved shots.
   if [ "$tier" = screen ] && driver_tiers_on && [ "$(driver_screen_route "$t" | cut -f1)" != baseline ]; then
@@ -74,7 +92,8 @@ driver_quick_fix_untested() {
 # the branch back at its cut, the size raised, and a brief for the full route.
 _driver_quick_upsize() {
   local t="$1" wt="$2" trunk="$3" why="$4" base head ref="" brief rb n sz
-  base=$(git -C "$wt" merge-base "$trunk" HEAD 2>/dev/null)
+  base=$(_driver_quick_fix_from "$t" "$wt" "$trunk")
+  [ -n "$base" ] || base=$(git -C "$wt" merge-base "$trunk" HEAD 2>/dev/null)
   head=$(git -C "$wt" rev-parse HEAD 2>/dev/null)
   if [ -n "$base" ] && [ -n "$head" ] && [ "$base" != "$head" ]; then
     ref="refs/driver/quick/$t"
