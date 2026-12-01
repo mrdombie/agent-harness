@@ -68,7 +68,7 @@ driver_park() { # <ticket> <reason> [question] [cause: person|pm|driver]
   local oq="${DRIVER_OWNER_QUESTION:-$KIT_ROOT/scripts/owner-question.sh}"
   local wt branch done_list pushed=0 staged="" ctype cout crc=0 commit_note="" bundle_note="" push_note="" merge_note="" park_ref="" keep_note="" host
   # A FIX ROUND'S PARK NEVER CHANGES A PULL REQUEST THAT WAS READY WHEN THE ROUND BEGAN
-  # (maktura#22096). The draft-and-disarm below is for a run's own unfinished PR. A fix
+  # (#22096). The draft-and-disarm below is for a run's own unfinished PR. A fix
   # round works on one already built, reviewed and armed: on 2026-12-01 a round with
   # nothing to fix parked, and the park put #22093 back to draft with auto-merge off,
   # twice. So that PR is not drafted and not disarmed; and since it can still land by

@@ -222,7 +222,7 @@ driver_fix_set_aside() { # <ticket>
   mv "$d" "$d.set-aside-$stamp" 2>/dev/null || { driver_say "✋ fix: #$t's shipped record could not be moved aside"; return 1; }
   driver_say "↻ fix: #$t's shipped record moved to $d.set-aside-$stamp — this run continues its open pull request's branch"
 }
-# A FIX ROUND WITH NOTHING LEFT TO FIX ENDS BEFORE IT TOUCHES ANYTHING (maktura#22096). A
+# A FIX ROUND WITH NOTHING LEFT TO FIX ENDS BEFORE IT TOUCHES ANYTHING (#22096). A
 # round is queued for a clash or a red required check, and by the time it starts a person
 # may have settled it: on 2026-12-01 #21996's round found PR #22093 mergeable, ready and
 # armed, could plan nothing (a plan with no task is refused), parked, and the park put the

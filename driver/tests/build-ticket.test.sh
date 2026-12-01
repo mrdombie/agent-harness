@@ -600,7 +600,7 @@ want "  it resumes where it stopped"         "start compare self-check review re
 want "  nothing was set aside"               "0" "$(ls -d "$STATE/driver"/428.set-aside-* 2>/dev/null | grep -c .)"
 printf '[]\n' > "$FIX/gh/prs.json"
 
-echo "--- a Fix: round with nothing left to fix ends done, before anything is touched (maktura#22096) ---"
+echo "--- a Fix: round with nothing left to fix ends done, before anything is touched (#22096) ---"
 # 2026-12-01: #21996's round started on PR #22093 after its clash was settled by hand. It could
 # plan nothing, parked, and the park drafted and disarmed a finished pull request.
 printf '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"unit"}]}}]\n' > "$FIX/gh/api-repos_acme_widgets_rules_branches_develop.json"

@@ -476,7 +476,7 @@ _driver_plan_split_by_shape() {
   # AN OPEN PULL REQUEST IS WORK IN FLIGHT, WHATEVER THE LOCAL TREE LOOKS LIKE. The check
   # above reads this worktree, and a tree put back on the trunk under a finished pull
   # request read as "nothing built": its ticket was split into seven parts that rebuilt it
-  # (maktura#22096). Unreadable is not "none": it builds here too.
+  # (#22096). Unreadable is not "none": it builds here too.
   local prs prc=0
   prs=$(driver_open_prs_for "$t") || prc=$?
   if [ "$prc" -ne 0 ] || [ -n "$prs" ]; then

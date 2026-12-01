@@ -145,7 +145,7 @@ start 211 "$(contract 2)"
 want "  an expand-contract branch in flight is not split either" "0 0" "$RC $(grep -c '^issue create' "$GH_LOG")"
 git -C "$REPO" update-ref -d refs/remotes/origin/develop
 
-echo "--- a ticket with an open pull request is never split, whatever the local tree looks like (maktura#22096) ---"
+echo "--- a ticket with an open pull request is never split, whatever the local tree looks like (#22096) ---"
 # 2026-12-01: #22018's finished 68-file pull request was open while its tree sat on the trunk;
 # the plan read 61 files over the limit and split the ticket into seven parts that rebuilt it.
 jq '.driver.split.planMaxFiles = 1' "$BASE_CFG" > "$FIX/cfg-one.json"; export HARNESS_CFG="$FIX/cfg-one.json" HARNESS_CFG_PATH="$FIX/cfg-one.json"

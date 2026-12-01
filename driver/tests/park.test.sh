@@ -364,7 +364,7 @@ driver_park 403 "a refusal" "" driver >/dev/null 2>&1
 want_in "the brief warns it could land by itself" '⚠ PR #77 is still ready with auto-merge armed — it could land by itself' "$(grep -A30 '^issue comment 403' "$GH_LOG")"
 rm -f "$FIX/no-undraft" "$FIX/no-disarm"
 
-echo "--- a fix round's park leaves a pull request that was ready when the round began (maktura#22096) ---"
+echo "--- a fix round's park leaves a pull request that was ready when the round began (#22096) ---"
 # 2026-12-01: a fix round found nothing to fix on #22093, parked, and the park put a finished,
 # reviewed, armed pull request back to draft with auto-merge off. Twice in one day.
 READY77='{"number":77,"state":"open","draft":false,"auto_merge":{"merge_method":"squash"}}'
