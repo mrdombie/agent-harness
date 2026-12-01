@@ -224,6 +224,12 @@ driver_fix_set_aside() { # <ticket>
 }
 # The PR a "Fix:" run continues, for start: its ticket is in review on that PR, and that is ours.
 DRIVER_FIX_PR=$(driver_fix_brief_pr "$RUN_BRIEF"); export DRIVER_FIX_PR
+# A clash fixed by someone else since it was queued owes no round: the run had nothing to
+# build, asked, and its park drafted the finished PR and disarmed its merge (maktura #22093, twice).
+if [ -n "$DRIVER_FIX_PR" ] && driver_fix_clash_gone "$TICKET" "$RUN_BRIEF" "$DRIVER_FIX_PR"; then
+  driver_say "↪ fix: PR #$DRIVER_FIX_PR no longer conflicts with $INTEGRATION_BRANCH — nothing is owed, and the pull request is left as it stands"
+  exit "$DRIVER_E_HAS_PR"
+fi
 if [ -n "$DRIVER_FIX_PR" ]; then
   # The brief may live inside the state about to be moved: keep a copy outside it first.
   _rb_copy="$DRIVER_DIR/.fix-brief-$TICKET-$$.md"; cp "$RUN_BRIEF" "$_rb_copy" && RUN_BRIEF="$_rb_copy"
