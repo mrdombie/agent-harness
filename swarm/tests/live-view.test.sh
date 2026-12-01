@@ -1134,7 +1134,7 @@ cat > "$CLOG" <<'LOG'
 10:40:00 event: red-2h #20288 PR 20749 — red for 120 min with nothing fixing it
 10:50:00 spawn: 4 live, ceiling 4 — no slot
 11:15:34 ended: claim-20811-x exit 0 — ✓ #20811 shipped: start · plan route=full claim→PR 100m06s
-11:16:00 live: 5 run(s) [20784 untracked: 20884, 20885]
+11:16:00 live: 5 run(s) [20784 untracked: 20884, 20885 not counted: 2 test build(s) 110, 301; 1 test hook sweep(s)]
 11:17:41 tick: done
 LOG
 feed=$(SWARM_COORD_LOG="$CLOG" SERVER_MJS="$SERVER_URLPATH" node --input-type=module -e 'import { pathToFileURL } from "node:url"
@@ -1142,6 +1142,7 @@ feed=$(SWARM_COORD_LOG="$CLOG" SERVER_MJS="$SERVER_URLPATH" node --input-type=mo
   console.log(JSON.stringify(feedOf())); process.exit(0)' 2>&1)
 want "the last check is the last tick done"            "11:17:41" "$(printf '%s' "$feed" | jq -r '.lastCheck')"
 # Dom, 2026-11-19: "There are only 2 building?" — 3 more were run by hand and the page hid them.
+# A suite's own builds, named on the line as not counted, are not builds a person started.
 want "builds started outside the queue are named"      "20884 20885" "$(printf '%s' "$feed" | jq -r '.untracked | join(" ")')"
 want "newest first, one row per thing"                 "done held red requeue start start" "$(printf '%s' "$feed" | jq -r '[.rows[].kind] | join(" ")')"
 want "a finished run says it opened a pull request, not that it merged" "#20811 pull request opened, 100m06s after it started" "$(printf '%s' "$feed" | jq -r '.rows[0].text')"

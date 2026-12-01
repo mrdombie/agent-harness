@@ -330,11 +330,18 @@ for rec in "$RUNS_DIR"/claim-*.json; do
     event "frozen:$rid:$seen_at" frozen true "$ticket" "" "run $rid: no log growth for ${quiet} min" || true
   fi
 done
-# A build no record owns (hand-run, briefed, a proof tree's) still holds a place under the cap.
-UNTRACKED_SAID=""
+# A build no record owns (hand-run, briefed) still holds a place under the cap. One that is
+# not the installed kit's (a suite's build-ticket <fixture number> from a development clone
+# or a temp tree) holds none: it is named, never counted (host-heavy.sh).
+UNTRACKED_SAID=""; TEST_BUILDS=0; TEST_BUILDS_SAID=""; TEST_SWEEPS=0
 # shellcheck disable=SC2086  # a list of pids, split on purpose
-while IFS=$'\t' read -r _upid ukind ulabel; do
+while IFS=$'\t' read -r _upid ukind ulabel uwhy; do
   [ -n "$ukind" ] || continue
+  if [ -n "$uwhy" ]; then
+    if [ "$ukind" = build ]; then TEST_BUILDS=$((TEST_BUILDS+1)); TEST_BUILDS_SAID="$TEST_BUILDS_SAID, $ulabel"
+    else TEST_SWEEPS=$((TEST_SWEEPS+1)); fi
+    continue
+  fi
   LIVE=$((LIVE+1))
   if [ "$ukind" = build ]; then UNTRACKED_SAID="$UNTRACKED_SAID, $ulabel"
   elif [ "$ulabel" = - ]; then UNTRACKED_SAID="$UNTRACKED_SAID, $ukind"
@@ -342,6 +349,10 @@ while IFS=$'\t' read -r _upid ukind ulabel; do
 done < <(host_heavy_untracked $TRACKED_PIDS)
 LIVE_SAID="${LIVE_TICKETS% }"
 [ -z "$UNTRACKED_SAID" ] || LIVE_SAID="${LIVE_SAID:+$LIVE_SAID }untracked: ${UNTRACKED_SAID#, }"
+NOT_COUNTED=""
+[ "$TEST_BUILDS" -eq 0 ] || NOT_COUNTED="$TEST_BUILDS test build(s) ${TEST_BUILDS_SAID#, }"
+[ "$TEST_SWEEPS" -eq 0 ] || NOT_COUNTED="${NOT_COUNTED:+$NOT_COUNTED; }$TEST_SWEEPS test hook sweep(s)"
+[ -z "$NOT_COUNTED" ] || LIVE_SAID="${LIVE_SAID:+$LIVE_SAID }not counted: $NOT_COUNTED"
 say "live: $LIVE run(s) ${LIVE_SAID:+[$LIVE_SAID]}"
 
 # ---- 4. pull requests --------------------------------------------------------
