@@ -222,9 +222,36 @@ driver_fix_set_aside() { # <ticket>
   mv "$d" "$d.set-aside-$stamp" 2>/dev/null || { driver_say "✋ fix: #$t's shipped record could not be moved aside"; return 1; }
   driver_say "↻ fix: #$t's shipped record moved to $d.set-aside-$stamp — this run continues its open pull request's branch"
 }
+# A FIX ROUND WITH NOTHING LEFT TO FIX ENDS BEFORE IT TOUCHES ANYTHING (maktura#22096). A
+# round is queued for a clash or a red required check, and by the time it starts a person
+# may have settled it: on 2026-12-01 #21996's round found PR #22093 mergeable, ready and
+# armed, could plan nothing (a plan with no task is refused), parked, and the park put the
+# finished pull request back to draft with auto-merge off, twice. So the question the
+# coordinator asked to queue the round (scripts/pr-red.sh) is asked again here: green and
+# mergeable, the run ends done: no record moved aside, no tree, no push, the PR as it is.
+# Anything else, unreadable included, is a round that runs. A person's finding or a note
+# written by hand is never judged here.
+# driver_fix_nothing_owed <brief> <pr-json> — 0 only for that green, mergeable pull request.
+driver_fix_nothing_owed() {
+  local pj="$2" v nb
+  [ -n "$pj" ] || return 1
+  case "$(sed -n 1p "$1" 2>/dev/null)" in *"— required check(s) failed"*|*"— it conflicts with"*) : ;; *) return 1 ;; esac
+  # Not conflicting is not mergeable: GitHub answers UNKNOWN while it works it out.
+  [ "$(jq -r '.mergeable // ""' <<<"$pj" 2>/dev/null)" = MERGEABLE ] || return 1
+  declare -F pr_red_verdict >/dev/null 2>&1 || . "$KIT_ROOT/scripts/pr-red.sh" || return 1
+  nb=$(jq -c '(.release.nonBlockingChecks // []) | if type == "array" then map(strings | ascii_downcase) else [] end' "$HARNESS_CFG" 2>/dev/null) || nb='[]'
+  v=$(pr_red_verdict "$pj" "$(driver_opt coordinator.holdCheck approval)" "${nb:-[]}") || true
+  [ "${v%%$'\t'*}" = green ]
+}
 # The PR a "Fix:" run continues, for start: its ticket is in review on that PR, and that is ours.
 DRIVER_FIX_PR=$(driver_fix_brief_pr "$RUN_BRIEF"); export DRIVER_FIX_PR
+_fix_pj=""
 if [ -n "$DRIVER_FIX_PR" ]; then
+  _fix_pj=$(driver_open_prs 2>/dev/null | jq -c --arg n "$DRIVER_FIX_PR" 'first(.[] | select((.number | tostring) == $n)) // empty' 2>/dev/null) || _fix_pj=""
+  if driver_fix_nothing_owed "$RUN_BRIEF" "$_fix_pj"; then
+    driver_say "✓ fix: PR #$DRIVER_FIX_PR no longer clashes and no required check on it is red — nothing to fix. The round ends here, done: nothing is pushed, and the pull request is left exactly as it is."
+    exit "$DRIVER_OK"
+  fi
   # The brief may live inside the state about to be moved: keep a copy outside it first.
   _rb_copy="$DRIVER_DIR/.fix-brief-$TICKET-$$.md"; cp "$RUN_BRIEF" "$_rb_copy" && RUN_BRIEF="$_rb_copy"
   driver_fix_set_aside "$TICKET" || exit "$DRIVER_E_REFUSED"
@@ -353,6 +380,11 @@ if [ -n "$RUN_BRIEF" ]; then
   driver_keep_brief "$RUN_BRIEF" "$(driver_state_dir "$TICKET")/run-brief.md"
   driver_state_set "$TICKET" run_brief "$(driver_state_dir "$TICKET")/run-brief.md"
   driver_say "📝 #$TICKET brief: $(head -1 "$RUN_BRIEF" | cut -c1-160)"
+fi
+# How the pull request stood when its fix round began, kept once: a park of the round
+# leaves one that was ready as it found it (steps/park.sh).
+if [ -n "$DRIVER_FIX_PR" ] && [ -n "$_fix_pj" ] && [ -z "$(driver_state_get "$TICKET" fix_pr_was)" ]; then
+  driver_state_set "$TICKET" fix_pr_was "$(jq -r 'if (.isDraft // false) then "draft" else "ready" end' <<<"$_fix_pj" 2>/dev/null) $DRIVER_FIX_PR"
 fi
 if [ "$RESTART" -eq 1 ]; then
   driver_state_reopen "$TICKET" $DRIVER_STEPS

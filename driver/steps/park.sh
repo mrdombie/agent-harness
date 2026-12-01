@@ -13,7 +13,8 @@
 #   2. A DRAFT PULL REQUEST. This is what makes the work visible: a ticket with an
 #      open PR is classified in-review and never released back to ready, so no
 #      fresh agent rebuilds what is already built.
-#      One already open loses auto-merge and goes back to draft (driver-draft.sh).
+#      One already open loses auto-merge and goes back to draft (driver-draft.sh),
+#      except the ready pull request a fix round was started on: that one is left as it was.
 #   3. THE RESUME BRIEF, as an issue comment: built · stopped at · needs · resume.
 #      "Needs" is phrased so a yes/no or a pick answers it, because a question
 #      that needs an essay is a question nobody answers.
@@ -66,6 +67,15 @@ driver_park() { # <ticket> <reason> [question] [cause: person|pm|driver]
   fi
   local oq="${DRIVER_OWNER_QUESTION:-$KIT_ROOT/scripts/owner-question.sh}"
   local wt branch done_list pushed=0 staged="" ctype cout crc=0 commit_note="" bundle_note="" push_note="" merge_note="" park_ref="" keep_note="" host
+  # A FIX ROUND'S PARK NEVER CHANGES A PULL REQUEST THAT WAS READY WHEN THE ROUND BEGAN
+  # (maktura#22096). The draft-and-disarm below is for a run's own unfinished PR. A fix
+  # round works on one already built, reviewed and armed: on 2026-12-01 a round with
+  # nothing to fix parked, and the park put #22093 back to draft with auto-merge off,
+  # twice. So that PR is not drafted and not disarmed; and since it can still land by
+  # itself, the park pushes nothing of the round onto it either: commits it lacks stay
+  # in the tree, in the bundle and on the kept ref. fix_pr_was is build-ticket's record.
+  local fixready="" fix_same="" left_note="" fhere fthere
+  case "$(driver_state_get "$t" fix_pr_was 2>/dev/null)" in "ready "*[0-9]) fixready=$(driver_state_get "$t" fix_pr_was); fixready=${fixready#ready } ;; esac
   export DRIVER_TICKET="$t"
   wt=$(driver_state_get "$t" worktree)
   branch=$(driver_state_get "$t" branch)
@@ -113,6 +123,20 @@ driver_park() { # <ticket> <reason> [question] [cause: person|pm|driver]
       bundle_note=$(_driver_park_bundle "$t" "$wt" "$branch")
       [ -z "$bundle_note" ] || driver_say "   park: $bundle_note"
       _driver_park_keep "$t" "$wt" "$branch"
+    elif [ -n "$fixready" ]; then
+      fhere=$(git -C "$wt" rev-parse -q --verify "refs/heads/$branch" 2>/dev/null)
+      fthere=$(GIT_TERMINAL_PROMPT=0 git -C "$wt" ls-remote origin "refs/heads/$branch" 2>/dev/null | awk 'NR == 1 { print $1 }')
+      if [ -n "$fhere" ] && [ "$fhere" = "$fthere" ]; then
+        fix_same=1
+        push_note="Nothing was pushed: this fix round holds no commit that pull request #$fixready lacks."
+        driver_say "   park: a fix round of PR #$fixready, ready when the round began — the round holds nothing it lacks, so nothing is pushed"
+      else
+        push_note="This fix round's commits were NOT pushed to \`$branch\`: pull request #$fixready was ready when the round began, and a park never changes a ready pull request. They are committed in $wt."
+        driver_say "   park: a fix round of PR #$fixready, ready when the round began — its commits are not pushed onto it"
+        bundle_note=$(_driver_park_bundle "$t" "$wt" "$branch")
+        [ -z "$bundle_note" ] || driver_say "   park: $bundle_note"
+        _driver_park_keep "$t" "$wt" "$branch"
+      fi
     elif driver_push "$t" "$wt" "$branch" park; then
       pushed=1
     else
@@ -148,7 +172,10 @@ $([ "$(driver_state_get "$t" polish_self)" = 1 ] && printf Refs || printf Closes
   else
     ppr=$(driver_state_get "$t" pr)
   fi
-  if [ -n "$ppr" ]; then
+  if [ -n "$ppr" ] && [ "$ppr" = "$fixready" ]; then
+    left_note="PR #$ppr was ready when this fix round began, so the park left it as it was: not put back to draft, its auto-merge untouched"
+    driver_say "   park: $left_note"
+  elif [ -n "$ppr" ]; then
     draft_note=$(bash "${DRIVER_DRAFT:-$KIT_ROOT/scripts/driver-draft.sh}" park "$ppr" 2>&1) || draft_rc=1
     draft_note=$(printf '%s' "$draft_note" | tail -1)
   fi
@@ -181,13 +208,15 @@ $(if [ "$cause" = "person" ] && [ -f "$oq" ]; then
   fi)
 
 ${push_note:-${branch:+Branch \`$branch\`$([ "$pushed" -eq 1 ] && echo " is pushed; a draft pull request is open." || echo " could NOT be pushed. The pre-push said: ${DRIVER_PUSH_WHY:-nothing it kept}")}}
-$(if [ "$pushed" -ne 1 ] && [ -n "$park_ref" ]; then
+$(if [ -n "$fix_same" ]; then :
+  elif [ "$pushed" -ne 1 ] && [ -n "$park_ref" ]; then
     printf '📌 The work is on origin as `%s` — a backup ref, not a branch: no workflow, auto-merge or pull request sees it, and `%s` did not move. Nothing resumes from it; to take it by hand: `git fetch origin %s && git checkout -B %s FETCH_HEAD`.' "$park_ref" "$branch" "$park_ref" "$branch"
   elif [ "$pushed" -ne 1 ] && [ -n "$branch" ]; then
     printf '📌 The work is only on machine `%s`, in `%s`.' "$host" "$wt"
     [ -z "$keep_note" ] || printf ' The backup to origin never landed: %s' "$keep_note"
   fi)
 $(if [ -n "$draft_note" ] && [ "$draft_rc" -ne 0 ]; then printf '⚠ %s' "$draft_note"; elif [ -n "$draft_note" ]; then printf '🔒 %s, so it cannot land until the driver resumes and finishes it.' "$draft_note"; fi)
+${left_note:+↔ $left_note.}
 $(a=$(driver_state_get "$t" archived_ref); [ -z "$a" ] || printf '🗄 Origin'"'"'s earlier tip of `%s` (no open pull request used it) is kept as `%s`: `git fetch origin %s`.' "$branch" "$a" "$a")
 ${staged:+Staged into the parked commit: $staged}
 ${commit_note:+⚠ $commit_note}

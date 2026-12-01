@@ -145,6 +145,30 @@ start 211 "$(contract 2)"
 want "  an expand-contract branch in flight is not split either" "0 0" "$RC $(grep -c '^issue create' "$GH_LOG")"
 git -C "$REPO" update-ref -d refs/remotes/origin/develop
 
+echo "--- a ticket with an open pull request is never split, whatever the local tree looks like (maktura#22096) ---"
+# 2026-12-01: #22018's finished 68-file pull request was open while its tree sat on the trunk;
+# the plan read 61 files over the limit and split the ticket into seven parts that rebuilt it.
+jq '.driver.split.planMaxFiles = 1' "$BASE_CFG" > "$FIX/cfg-one.json"; export HARNESS_CFG="$FIX/cfg-one.json" HARNESS_CFG_PATH="$FIX/cfg-one.json"
+want "the tree has no commit of its own"         "" "$(git -C "$REPO" log --oneline -1 origin/develop..HEAD 2>/dev/null)"
+printf '[]\n' > "$FIX/gh/prs.json"
+start 231 "$(feats 3)"
+want "no pull request, over the limit: it splits as it always did" "$DRIVER_E_NOOP 3" "$RC $(grep -c '^issue create' "$GH_LOG")"
+printf '[{"number":2082,"headRefName":"tkt-232/the-pr","headRefOid":"abc","isDraft":false,"mergeStateStatus":"DIRTY"}]\n' > "$FIX/gh/prs.json"
+start 232 "$(feats 3)"
+want "an open pull request: it builds here"      "0 0 0" "$RC $(grep -c '^issue create' "$GH_LOG") $(grep -c '^issue close' "$GH_LOG")"
+want_in "  saying which"                         'plan: #232 has an open pull request \(#2082\) — it builds here, not split' "$OUT"
+want "  nothing says it was split"               "" "$(driver_state_get 232 noop_note)"
+want "  the build keeps passes"                  "1" "$(driver_state_get 232 build_whole)"
+printf '[{"number":2083,"headRefName":"someone/branch","headRefOid":"abd","isDraft":true,"body":"Closes #233"}]\n' > "$FIX/gh/prs.json"
+start 233 "$(contract 2)"
+want "  an expand-contract plan is not split either" "0 0" "$RC $(grep -c '^issue create' "$GH_LOG")"
+printf '[]\n' > "$FIX/gh/prs.json"; fix_gh_fail open-prs
+start 234 "$(feats 3)"
+want "pull requests unreadable: not read as none, it builds here" "0 0 0" "$RC $(grep -c '^issue create' "$GH_LOG") $(grep -c '^issue close' "$GH_LOG")"
+want_in "  saying so"                            'open pull requests could not be read, and unreadable is not none — it builds here, not split' "$OUT"
+fix_gh_ok
+export HARNESS_CFG="$BASE_CFG" HARNESS_CFG_PATH="$BASE_CFG"
+
 echo "--- a part of an earlier split builds as a part ---"
 fix_issue 206 OPEN "status:claimed"
 jq '.title = "Big — part 2 of 4: F1 save a filter" | .body = "Part 2 of 4, split from #151.\n<!-- harness:feature-item parent=151 id=F1 test=m.test.sh -->"' "$FIX/gh/issue-206.json" > "$FIX/i206" && mv "$FIX/i206" "$FIX/gh/issue-206.json"
