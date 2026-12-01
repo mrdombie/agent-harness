@@ -591,6 +591,22 @@ want "a Fix: brief: it finishes"             "0" "$rc"
 want "  every step runs again"               "start size plan build fix compare self-check review record ship" "$(tr '\n' ' ' < "$RAN" | sed 's/ $//')"
 want "  the shipped record is kept aside"    "1" "$(ls -d "$STATE/driver"/427.set-aside-* 2>/dev/null | grep -c .)"
 want_in "  and it says so"                   "fix: #427's shipped record moved to" "$out"
+echo "  a clash already cleared owes no round: nothing runs, nothing parks, the PR stays ready"
+printf 'Coordinator note (new): Fix: PR #66 — it conflicts with its base branch\n' > "$FIX/brief-clash.md"
+clash_prs() { jq -n --arg m "$1" --argjson d "$2" '[{number:66, headRefName:"tkt-427/work", headRefOid:"c1", isDraft:$d, mergeStateStatus:"BLOCKED", mergeable:$m}]' > "$FIX/gh/prs.json"; }
+aside() { ls -d "$STATE/driver"/427.set-aside-* 2>/dev/null | grep -c .; }
+_was=$(aside); clash_prs MERGEABLE false; : > "$RAN"; : > "$FIX/park.log"
+out=$(bt 427 --brief "$FIX/brief-clash.md"); rc=$?
+want "  it exits as having its PR"           "31" "$rc"
+want "  no step ran"                         "" "$(tr '\n' ' ' < "$RAN")"
+want "  nothing parked"                      "" "$(cat "$FIX/park.log")"
+want "  the shipped record is where it was"  "$_was" "$(aside)"
+want_in "  and it says why"                  'PR #66 no longer conflicts' "$out"
+for _m in CONFLICTING UNKNOWN; do
+  clash_prs "$_m" false; : > "$RAN"; bt 427 --brief "$FIX/brief-clash.md" >/dev/null
+  want_in "  $_m: the round runs"            '^start' "$(tr '\n' ' ' < "$RAN")"
+done
+
 echo "  a fix run stopped part-way resumes its own record, never set aside"
 reset_fakes "compare:20 0"; printf '[]\n' > "$FIX/gh/prs.json"
 bt 428 --brief "$FIX/brief-fix.md" >/dev/null
