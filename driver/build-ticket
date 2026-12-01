@@ -230,7 +230,9 @@ if [ -n "$DRIVER_FIX_PR" ] && driver_fix_clash_gone "$TICKET" "$RUN_BRIEF" "$DRI
   driver_say "↪ fix: PR #$DRIVER_FIX_PR no longer conflicts with $INTEGRATION_BRANCH — nothing is owed, and the pull request is left as it stands"
   exit "$DRIVER_E_HAS_PR"
 fi
+_fix_pj=""
 if [ -n "$DRIVER_FIX_PR" ]; then
+  _fix_pj=$(driver_open_prs 2>/dev/null | jq -c --arg n "$DRIVER_FIX_PR" 'first(.[] | select((.number | tostring) == $n)) // empty' 2>/dev/null) || _fix_pj=""
   # The brief may live inside the state about to be moved: keep a copy outside it first.
   _rb_copy="$DRIVER_DIR/.fix-brief-$TICKET-$$.md"; cp "$RUN_BRIEF" "$_rb_copy" && RUN_BRIEF="$_rb_copy"
   driver_fix_set_aside "$TICKET" || exit "$DRIVER_E_REFUSED"
@@ -359,6 +361,11 @@ if [ -n "$RUN_BRIEF" ]; then
   driver_keep_brief "$RUN_BRIEF" "$(driver_state_dir "$TICKET")/run-brief.md"
   driver_state_set "$TICKET" run_brief "$(driver_state_dir "$TICKET")/run-brief.md"
   driver_say "📝 #$TICKET brief: $(head -1 "$RUN_BRIEF" | cut -c1-160)"
+fi
+# How the pull request stood when its fix round began, kept once: a park of the round
+# leaves one that was ready as it found it (steps/park.sh).
+if [ -n "$DRIVER_FIX_PR" ] && [ -n "$_fix_pj" ] && [ -z "$(driver_state_get "$TICKET" fix_pr_was)" ]; then
+  driver_state_set "$TICKET" fix_pr_was "$(jq -r 'if (.isDraft // false) then "draft" else "ready" end' <<<"$_fix_pj" 2>/dev/null) $DRIVER_FIX_PR"
 fi
 if [ "$RESTART" -eq 1 ]; then
   driver_state_reopen "$TICKET" $DRIVER_STEPS

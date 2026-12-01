@@ -362,6 +362,47 @@ park_tree 403 tkt-403/work develop
 : > "$GH_LOG"
 driver_park 403 "a refusal" "" driver >/dev/null 2>&1
 want_in "the brief warns it could land by itself" '⚠ PR #77 is still ready with auto-merge armed — it could land by itself' "$(grep -A30 '^issue comment 403' "$GH_LOG")"
-rm -f "$FIX/no-undraft" "$FIX/no-disarm" "$PRJ"; printf '[]\n' > "$FIX/gh/prs.json"; export SWARM_GH="$SWARM_GH_WAS2"
+rm -f "$FIX/no-undraft" "$FIX/no-disarm"
+
+echo "--- a fix round's park leaves a pull request that was ready when the round began (#22096) ---"
+# 2026-12-01: a fix round found nothing to fix on #22093, parked, and the park put a finished,
+# reviewed, armed pull request back to draft with auto-merge off. Twice in one day.
+READY77='{"number":77,"state":"open","draft":false,"auto_merge":{"merge_method":"squash"}}'
+# fix_park <ticket> — a fix round's tree on the PR's branch, origin holding the PR's head.
+fix_park() {
+  park_tree "$1" "tkt-$1/work" develop
+  git -C "$FIX/origin" fetch -q "$REPO" "refs/heads/tkt-$1/work:refs/heads/tkt-$1/work"
+  printf '[{"number":77,"headRefName":"tkt-%s/work"}]\n' "$1" > "$FIX/gh/prs.json"
+  printf '%s\n' "$READY77" > "$PRJ"
+  : > "$GH_LOG"
+}
+fix_park 404; driver_state_set 404 fix_pr_was "ready 77"
+out=$(driver_park 404 "plan asked a question rather than guessing" "nothing to build: leave it as it stands?" pm 2>&1); rc=$?
+want "it parks"                                   "20" "$rc"
+want_not_in "no disarm, no draft, no mark"        '^pr (merge|ready|comment) 77 ' "$(cat "$GH_LOG")"
+want_not_in "and no draft opened over it"         '^pr create' "$(cat "$GH_LOG")"
+want "GitHub still holds it ready and armed"      "$(jq -c . <<<"$READY77")" "$(jq -c . "$PRJ")"
+want_in "the run says it was left"                'PR #77 was ready when this fix round began, so the park left it as it was' "$out"
+brief=$(grep -A30 '^issue comment 404' "$GH_LOG")
+want_in "the brief says so too"                   'left it as it was: not put back to draft, its auto-merge untouched' "$brief"
+want_in "and that nothing was pushed"             'Nothing was pushed: this fix round holds no commit that pull request #77 lacks' "$brief"
+want_not_in "never that it cannot land"           'so it cannot land until the driver resumes' "$brief"
+want_not_in "nor that the work is only here"      'The work is only on machine' "$brief"
+
+fix_park 405; driver_state_set 405 fix_pr_was "ready 77"
+H405=$(on_origin tkt-405/work)
+printf 'half\n' > "$FIX/wt405/half-fix.txt"; git -C "$FIX/wt405" add half-fix.txt; git -C "$FIX/wt405" commit -qm "fix: half of it"
+out=$(driver_park 405 "the build step ran out of turns" "" driver 2>&1); rc=$?
+want "a round parked with half a fix: it parks"   "20" "$rc"
+want "  the ready pull request's branch did not move" "$H405" "$(on_origin tkt-405/work)"
+want_not_in "  no disarm, no draft, no mark"      '^pr (merge|ready|comment) 77 ' "$(cat "$GH_LOG")"
+want "  GitHub still holds it ready and armed"    "$(jq -c . <<<"$READY77")" "$(jq -c . "$PRJ")"
+want_in "  the half fix is kept off the branch"   'refs/stale/405/' "$(git -C "$FIX/origin" for-each-ref --format='%(refname)' refs/stale/405/)"
+want_in "  and the brief says where it is"        'commits were NOT pushed to `tkt-405/work`: pull request #77 was ready when the round began' "$(grep -A30 '^issue comment 405' "$GH_LOG")"
+
+fix_park 406; driver_state_set 406 fix_pr_was "draft 77"
+driver_park 406 "a refusal" "" driver >/dev/null 2>&1
+want_in "a round started on a draft still parks it as the driver's own" '^pr ready 77 .*--undo' "$(cat "$GH_LOG")"
+rm -f "$PRJ"; printf '[]\n' > "$FIX/gh/prs.json"; export SWARM_GH="$SWARM_GH_WAS2"
 
 suite_end "$FAILED"

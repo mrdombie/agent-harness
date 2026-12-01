@@ -616,6 +616,19 @@ want "  it resumes where it stopped"         "start compare self-check review re
 want "  nothing was set aside"               "0" "$(ls -d "$STATE/driver"/428.set-aside-* 2>/dev/null | grep -c .)"
 printf '[]\n' > "$FIX/gh/prs.json"
 
+echo "--- a fix round keeps how its pull request stood when it began, for a park (#22096) ---"
+# A park of the round leaves a pull request that was ready as it found it (park.test.sh).
+reset_fakes; printf '[]\n' > "$FIX/gh/prs.json"; bt 441 >/dev/null
+jq -n '[{number:66, headRefName:"tkt-441/work", headRefOid:"c1", isDraft:false, mergeable:"CONFLICTING", mergeStateStatus:"DIRTY"}]' > "$FIX/gh/prs.json"
+: > "$RAN"; bt 441 --brief "$FIX/brief-clash.md" >/dev/null
+want_in "still clashing: the round runs"         '^start' "$(tr '\n' ' ' < "$RAN")"
+want "  and the record says it was ready"        "ready 66" "$(jq -r '.fix_pr_was // ""' "$STATE/driver/441/state.json")"
+reset_fakes; printf '[]\n' > "$FIX/gh/prs.json"; bt 442 >/dev/null
+jq -n '[{number:66, headRefName:"tkt-442/work", headRefOid:"c1", isDraft:true, mergeable:"CONFLICTING", mergeStateStatus:"DIRTY"}]' > "$FIX/gh/prs.json"
+bt 442 --brief "$FIX/brief-clash.md" >/dev/null
+want "  a draft is kept as a draft"              "draft 66" "$(jq -r '.fix_pr_was // ""' "$STATE/driver/442/state.json")"
+printf '[]\n' > "$FIX/gh/prs.json"
+
 echo "--- a brief over 4 KB is cut, says so, and keeps the whole of it beside ---"
 reset_fakes; printf '[]\n' > "$FIX/gh/prs.json"
 head -c 6000 /dev/zero | tr '\0' 'x' > "$FIX/brief-big.md"

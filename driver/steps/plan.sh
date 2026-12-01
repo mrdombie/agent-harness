@@ -446,8 +446,8 @@ _driver_plan_build_whole() {
 }
 
 # _driver_plan_split_by_shape <ticket> <plan.json> — 0 builds here; DRIVER_E_NOOP split, nothing
-# built; DRIVER_E_REFUSED a filing failed. A branch that already has commits and a part
-# of an earlier split always build here: parts already in flight finish as they are.
+# built; DRIVER_E_REFUSED a filing failed. A branch that already has commits, a ticket with an
+# open pull request and a part of an earlier split always build here: what is in flight finishes as it is.
 _driver_plan_split_by_shape() {
   local t="$1" ans="$2" nf nu src=0 title nfiles max contract=""
   nf=$(jq '(.features // []) | length' "$ans"); nu=$(jq '(.units // []) | length' "$ans")
@@ -470,6 +470,18 @@ _driver_plan_split_by_shape() {
      || jq -e 'any(.items[]?; .kept == true)' "$(driver_state_dir "$t")/features.json" >/dev/null 2>&1; then
     driver_say "   plan: already in flight — it builds here as planned, not split"
     # Built here, so the build keeps its list's passes, as a fresh plan's does.
+    [ "$nf" -eq 0 ] || _driver_plan_build_whole "$t" "$ans"
+    return 0
+  fi
+  # AN OPEN PULL REQUEST IS WORK IN FLIGHT, WHATEVER THE LOCAL TREE LOOKS LIKE. The check
+  # above reads this worktree, and a tree put back on the trunk under a finished pull
+  # request read as "nothing built": its ticket was split into seven parts that rebuilt it
+  # (#22096). Unreadable is not "none": it builds here too.
+  local prs prc=0
+  prs=$(driver_open_prs_for "$t") || prc=$?
+  if [ "$prc" -ne 0 ] || [ -n "$prs" ]; then
+    if [ "$prc" -ne 0 ]; then driver_say "   plan: #$t's open pull requests could not be read, and unreadable is not none — it builds here, not split"
+    else driver_say "   plan: #$t has an open pull request (#$(printf '%s\n' "$prs" | cut -f1 | paste -sd' ' - | sed 's/ /, #/g')) — it builds here, not split"; fi
     [ "$nf" -eq 0 ] || _driver_plan_build_whole "$t" "$ans"
     return 0
   fi
