@@ -37,6 +37,10 @@ items=$(ticket_parts_items "$FIX/b.md" | cut -f1 | paste -sd' ' -)
 want "numbered change items and acceptance boxes" "C1 C2 A1 A2" "$items"
 printf '**This part:** F1: x\n\n**Files:** src/a/One.tsx, src/b/*.tsx and more, src/[id]/Two.ts\n' > "$FIX/p.md"
 want "a split part's Files line" "src/a/One.tsx src/[id]/Two.ts" "$(ticket_parts_paths "$FIX/p.md" | paste -sd' ' -)"
+# A path outside the repo (a home or absolute path) is evidence on someone's machine, never a
+# file the branch owes: on 2026-12-01 a customer-harm fix parked on the PM's own evidence file.
+printf '## Done when\n1. it works\n\nEvidence: `~/.claude/plans/research/run6.out` and `/Users/x/notes/run.log`; the fix is in `src/in/Repo.ts`.\n' > "$FIX/o.md"
+want "a home or absolute path is not the repo's" "src/in/Repo.ts" "$(ticket_parts_paths "$FIX/o.md" | paste -sd' ' -)"
 
 echo "--- a branch missing a file the ticket names goes back to build with that path named ---"
 mkdir -p "$REPO/src"; : > "$REPO/src/Page.tsx"; git -C "$REPO" add -A; git -C "$REPO" commit -qm page
