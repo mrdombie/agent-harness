@@ -611,7 +611,7 @@ swarm_usage_hold_write() {
 }
 
 # swarm_host — this machine's short name (SWARM_HOST overrides).
-swarm_host() { printf '%s' "${SWARM_HOST:-$(hostname -s 2>/dev/null || hostname | cut -d. -f1)}"; }
+swarm_host() { printf '%s' "${SWARM_HOST:-$(claim_host)}"; }
 
 # swarm_auth_hold_write <text> — this host lost its Claude login: SWARM_AUTH_HOLD_FILE
 # ($STATE_DIR/auth-hold) as `<epoch since>\t<text>\t<host>\t<account>`. A re-write keeps

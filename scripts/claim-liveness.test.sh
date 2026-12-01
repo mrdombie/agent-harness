@@ -132,7 +132,7 @@ while kill -0 "$DEADPID" 2>/dev/null; do DEADPID=$((DEADPID + 1)); done
 # The claim, in the shape claim-lock.sh writes: a parentless commit whose message is
 # the record. Planted straight into the sandbox's own bare remote — nothing here can
 # reach a live claim, and the reconciler is what gets to decide its fate.
-HERE_HOST=$(hostname -s 2>/dev/null || hostname | cut -d. -f1)
+HERE_HOST=$(. "$(dirname "${BASH_SOURCE[0]}")/claim-proc.sh"; claim_host)
 plant_claim() { # <ticket> [pid, default a dead one] [host] [extra record fields, json]
   local rec sha empty x="${4:-}"
   [ -n "$x" ] || x='{}'

@@ -91,7 +91,7 @@ alive "$bare" && fail "a ticket folder named without the prefix was not swept" |
 
 echo "stop-dev-servers: sweep — a claimed ticket whose holder is gone"
 # The holder states a claim can be in. Only proof the holder is gone stops anything.
-HOST=$(hostname -s 2>/dev/null || hostname | cut -d. -f1)
+HOST=$(. "$(dirname "${BASH_SOURCE[0]}")/claim-proc.sh"; claim_host)
 STATE_T="$T/state"; mkdir -p "$STATE_T/runs"
 sleep 0 & DEAD=$!; wait "$DEAD" 2>/dev/null                       # a pid that has exited
 printf '{"run_id":"run-201","exit_code":0}\n' > "$STATE_T/runs/run-201.ended"

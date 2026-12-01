@@ -259,7 +259,8 @@ RECORD="$RUNS_DIR/$RUN_ID.json"
 # anyone else's.
 export CLAIM_RUN_ID="$RUN_ID"
 export CLAIM_RUN_LOG="$LOG"
-export CLAIM_AGENT="$(toolkit_login)@$(hostname -s 2>/dev/null || hostname | cut -d. -f1)"   # resolved once per run, inherited by every claim-lock call
+. "$SCRIPT_DIR/claim-proc.sh" || exit 1
+export CLAIM_AGENT="$(toolkit_login)@$(claim_host)"   # resolved once per run, inherited by every claim-lock call
 
 # The spawner's clone wins over whatever the run's cwd resolves to (#278).
 export HARNESS_MAIN_REPO="$MAIN_REPO"
@@ -427,7 +428,7 @@ cat > "$RECORD" <<EOF
   "ticket": "${TICKET:-}",
   "class": "$CLASS",
   "builder": "$BUILDER",
-  "operator": "$OPERATOR_LOGIN@$(hostname -s 2>/dev/null || hostname | cut -d. -f1)",
+  "operator": "$OPERATOR_LOGIN@$(claim_host)",
   "budget_usd": $BUDGET,
   "permission_mode": "$PERM_MODE",
   "spawn_root": $(jq -cn --arg p "$SPAWN_ROOT" '$p'),
