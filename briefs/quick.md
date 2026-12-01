@@ -46,7 +46,8 @@ command and what it printed in `checked`.
 **If the change is bigger than its size, say so and stop editing.** It needs more
 files than the size verdict allows, a screen, a schema or a migration, or (when it is
 not a fix) a test of its own: commit
-what you have and answer `edited` anyway. The driver reads the real diff and moves
+what you have and answer `edited` anyway, or, with nothing edited, answer
+`not-quick` with the reason. The driver reads the real diff and moves
 the ticket to the full route, with your work kept. Do not stretch a quick change to
 cover a full one.
 
