@@ -11,7 +11,7 @@
 #                                         exit 1 when any
 #
 # CONSERVATIVE BY DESIGN. A path counts only in backticks, under a change, build, files,
-# description or acceptance heading, with a slash and an extension — or on the driver's own
+# description or acceptance heading, relative to the repo, with a slash and an extension — or on the driver's own
 # `**Files:**` line of a split part. A path named as context elsewhere never counts, and one
 # its line marks read-only is skipped. An item is a top-level numbered line under a change
 # heading, or a checkbox or numbered line under an acceptance heading; bullets never count.
@@ -35,6 +35,8 @@ _ticket_parts_scan() { # <body-file>
     }
     function pathlike(p) {
       sub(/^\.\//, "", p); sub(/:[0-9]+(:[0-9]+)?$/, "", p)
+      # A home or absolute path is outside the repo: evidence on a machine, never owed by the branch.
+      if (p ~ /^[~\/]/) return ""
       if (p ~ /[ *?<>{}$|]/ || p ~ /:\/\// || p !~ /\// || p !~ /\.[A-Za-z0-9]+$/) return ""
       return p
     }
