@@ -272,6 +272,33 @@ git -C "$FIX/wt903" add -A; git -C "$FIX/wt903" commit -qm "config"
 rc=0; driver_quick_exceeds 903 "$FIX/wt903" develop >/dev/null || rc=$?
 want "one config file fits" 1 "$rc"
 
+echo "--- a fix of an open PR is measured by its own commits, and keeps the PR's work ---"
+git -C "$REPO" worktree add -q "$FIX/wt910" -b tkt-910/x develop
+for f in a b c d e f g; do printf '%s\n' "$f" > "$FIX/wt910/pr-$f.md"; done
+git -C "$FIX/wt910" add -A; git -C "$FIX/wt910" commit -qm "the PR: seven files"
+PR910=$(git -C "$FIX/wt910" rev-parse HEAD)
+git -C "$REPO" update-ref refs/remotes/origin/tkt-910/x "$PR910"
+TREE910=$(git -C "$REPO" rev-parse 'develop^{tree}')
+TRUNK910=$(git -C "$REPO" commit-tree "$TREE910" -p develop -m "the trunk moved on")
+git -C "$FIX/wt910" merge -q --no-edit "$TRUNK910" >/dev/null 2>&1
+driver_state_init 910 --worktree "$FIX/wt910" --branch tkt-910/x
+printf 'Coordinator note (new): Fix: PR #77 — it conflicts with its base branch\n' > "$FIX/fix910.md"
+driver_state_set 910 run_brief "$FIX/fix910.md"
+rc=0; driver_quick_exceeds 910 "$FIX/wt910" "$TRUNK910" >/dev/null || rc=$?
+want "merging the trunk into a seven-file PR fits" 1 "$rc"
+mkdir -p "$FIX/wt910/db/migrations"; printf 'alter table t add d int;\n' > "$FIX/wt910/db/migrations/002.sql"
+git -C "$FIX/wt910" add -A; git -C "$FIX/wt910" commit -qm "a migration of its own"
+rc=0; why=$(driver_quick_exceeds 910 "$FIX/wt910" "$TRUNK910") || rc=$?
+want "a migration the fix adds itself is still never quick" 0 "$rc"
+HEAD910=$(git -C "$FIX/wt910" rev-parse HEAD)
+_driver_quick_upsize 910 "$FIX/wt910" "$TRUNK910" "$why" >/dev/null 2>&1
+want "moved up, the branch is back at the PR's own work" "$PR910" "$(git -C "$FIX/wt910" rev-parse HEAD)"
+want "with the attempt kept at its ref" "$HEAD910" "$(git -C "$FIX/wt910" rev-parse refs/driver/quick/910)"
+want_in "so the plan reads it as in flight, never to be split" . "$(git -C "$FIX/wt910" log --oneline "$TRUNK910..HEAD")"
+driver_state_set 910 run_brief ""
+rc=0; driver_quick_exceeds 910 "$FIX/wt910" "$TRUNK910" >/dev/null || rc=$?
+want "the same branch with no PR to fix is measured whole" 0 "$rc"
+
 echo "--- the quick step's own skill is the one its log must show ---"
 issue 804 "status:ready" "Make lint strict" "$CONFIG_BODY"
 git -C "$REPO" worktree add -q "$FIX/wt804" -b tkt-804/x develop
