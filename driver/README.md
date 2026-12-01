@@ -107,6 +107,13 @@ build can still prove its test red first. The plan step is told where the attemp
 is. A review that blocks a quick change goes to the full route's `fix` step. A record
 that was already planned keeps the full route.
 
+**Not quick, seen up front, moves up too.** A session that reads the ticket and sees it
+does not fit answers `status: not-quick` with its reason in `notQuick`, having edited
+nothing. The driver makes the same move with that reason: no ref (there is no commit to
+keep), no question, nobody asked. It is taken only from a clean tree with no commit of
+the run; with a commit the attempt is kept as above, and an uncommitted edit is refused
+as any is. Once per ticket: one already moved up from quick is refused instead.
+
 **One change, worked through by behaviour** (owner, 2026-11-05; replaces splitting every
 list of two or more items, 2026-11-02). Why: Anthropic's long-running harness has one agent
 work through a feature list in one codebase, not separate tickets, and parts waited a median

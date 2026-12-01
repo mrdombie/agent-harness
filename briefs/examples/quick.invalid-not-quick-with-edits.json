@@ -1,0 +1,10 @@
+{
+  "step": "quick",
+  "skills": ["superpowers:verification-before-completion"],
+  "status": "not-quick",
+  "notQuick": "It needs a migration and six files.",
+  "summary": "Started on the config half.",
+  "changed": ["config/app.json"],
+  "checked": "jq . config/app.json parsed",
+  "changelog": { "skipped": "config only" }
+}

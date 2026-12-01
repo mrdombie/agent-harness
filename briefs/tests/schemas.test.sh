@@ -109,6 +109,34 @@ for ex in panel-finding-without-tag tag-off-the-list nit-tag-on-blocking-grade \
   if [ -f "$f" ]; then "$V" review "$f" >/dev/null 2>&1; rc=$?; want "review refuses $ex" 1 "$rc"
   else bad "review has no examples/review.invalid-$ex.json"; fi
 done
+# THE QUICK STEP'S THIRD OUTCOME, by name: `not-quick` is a reason and nothing else. Beside
+# a question it would park; beside an edit's fields it would claim work it says it did not do.
+f="$BRIEFS/examples/quick.valid-not-quick.json"
+if [ -f "$f" ]; then "$V" quick "$f" >/dev/null 2>&1; rc=$?; want "quick accepts valid-not-quick" 0 "$rc"
+else bad "quick has no examples/quick.valid-not-quick.json"; fi
+for ex in not-quick-with-no-reason not-quick-with-question not-quick-with-edits \
+          edited-and-not-quick park-and-not-quick; do
+  f="$BRIEFS/examples/quick.invalid-$ex.json"
+  if [ -f "$f" ]; then "$V" quick "$f" >/dev/null 2>&1; rc=$?; want "quick refuses $ex" 1 "$rc"
+  else bad "quick has no examples/quick.invalid-$ex.json"; fi
+done
+# Each refused pair is refused for the pairing alone: the same answer without it passes.
+QT=$(mktemp -d)
+jq 'del(.question, .questionFor)' "$BRIEFS/examples/quick.invalid-not-quick-with-question.json" > "$QT/a.json"
+"$V" quick "$QT/a.json" >/dev/null 2>&1; rc=$?; want "not-quick without the question passes" 0 "$rc"
+jq 'del(.summary, .changed, .checked, .changelog)' "$BRIEFS/examples/quick.invalid-not-quick-with-edits.json" > "$QT/b.json"
+"$V" quick "$QT/b.json" >/dev/null 2>&1; rc=$?; want "not-quick without the edit's fields passes" 0 "$rc"
+for k in question summary changed checked changelog questionKind questionFor screenChecklist; do
+  jq --arg k "$k" --slurpfile e "$BRIEFS/examples/quick.valid.json" \
+    '. + {($k): (if $k == "question" then "Can this go to the full route?" elif $k == "questionKind" then "other" elif $k == "questionFor" then "pm" elif $k == "screenChecklist" then [] else $e[0][$k] end)}' \
+    "$BRIEFS/examples/quick.valid-not-quick.json" > "$QT/c.json"
+  "$V" quick "$QT/c.json" >/dev/null 2>&1; rc=$?; want "not-quick refuses \`$k\` beside it" 1 "$rc"
+done
+jq 'del(.notQuick)' "$BRIEFS/examples/quick.invalid-edited-and-not-quick.json" > "$QT/d.json"
+"$V" quick "$QT/d.json" >/dev/null 2>&1; rc=$?; want "edited without notQuick passes" 0 "$rc"
+jq 'del(.notQuick)' "$BRIEFS/examples/quick.invalid-park-and-not-quick.json" > "$QT/e.json"
+"$V" quick "$QT/e.json" >/dev/null 2>&1; rc=$?; want "park without notQuick passes" 0 "$rc"
+rm -rf "$QT"
 # THE REVIEW CHECK'S CONTRACT, by name: a judgement is a yes or no with its reason, and the
 # check runs no skill.
 for ex in real-not-boolean no-reason runs-a-skill; do

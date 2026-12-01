@@ -1,0 +1,8 @@
+{
+  "step": "quick",
+  "skills": ["superpowers:verification-before-completion"],
+  "status": "not-quick",
+  "notQuick": "It needs a migration and six files.",
+  "question": "Can this go to the full route?",
+  "questionFor": "pm"
+}
