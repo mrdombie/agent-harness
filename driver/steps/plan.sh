@@ -445,6 +445,15 @@ _driver_plan_build_whole() {
   swarm_gh issue comment "$t" --repo "$REPO_SLUG" --body "$(feature_list_comment "$(driver_state_dir "$t")/features.json")" >/dev/null 2>&1 || true
 }
 
+# _driver_plan_branch_has_work <tree> — the branch changes a file outside the plan step's own
+# documents (driver_scratch_paths). A plan committed where a project tracks docs/superpowers is
+# not work in flight: read as one, #21789's 16-task plan and five beside it were never split.
+_driver_plan_branch_has_work() {
+  local wt="$1" p ex=()
+  while IFS= read -r p; do [ -n "$p" ] && ex+=(":(exclude)$p"); done < <(driver_scratch_paths)
+  [ -n "$(git -C "$wt" diff --name-only "origin/$INTEGRATION_BRANCH...HEAD" -- . "${ex[@]}" 2>/dev/null)" ]
+}
+
 # _driver_plan_split_by_shape <ticket> <plan.json> — 0 builds here; DRIVER_E_NOOP split, nothing
 # built; DRIVER_E_REFUSED a filing failed. A branch that already has commits, a ticket with an
 # open pull request and a part of an earlier split always build here: what is in flight finishes as it is.
@@ -466,7 +475,7 @@ _driver_plan_split_by_shape() {
     [ "$nf" -eq 0 ] || _driver_plan_build_whole "$t" "$ans"
     return 0
   fi
-  if [ -n "$(git -C "$(driver_state_get "$t" worktree)" log --oneline -1 "origin/$INTEGRATION_BRANCH..HEAD" 2>/dev/null)" ] \
+  if _driver_plan_branch_has_work "$(driver_state_get "$t" worktree)" \
      || jq -e 'any(.items[]?; .kept == true)' "$(driver_state_dir "$t")/features.json" >/dev/null 2>&1; then
     driver_say "   plan: already in flight — it builds here as planned, not split"
     # Built here, so the build keeps its list's passes, as a fresh plan's does.

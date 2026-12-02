@@ -197,4 +197,24 @@ build 212
 want "the build finishes"                        "0" "$RC"
 want "each proved item reads passes: true"       "true true" "$(passes 212)"
 
+echo "--- a branch whose only commits are the plan's own document is not in flight: it splits ---"
+# 2026-12-02: #21789 (16 tasks) and five migrations beside it committed their plan under
+# docs/superpowers before the split check; the check read that as work in flight, and none split.
+jq '.driver.split.planMaxFiles = 1' "$BASE_CFG" > "$FIX/cfg-one.json"; export HARNESS_CFG="$FIX/cfg-one.json" HARNESS_CFG_PATH="$FIX/cfg-one.json"
+printf '[]\n' > "$FIX/gh/prs.json"
+BASE_SHA=$(git -C "$REPO" rev-parse HEAD)
+git -C "$REPO" update-ref refs/remotes/origin/develop "$BASE_SHA"
+mkdir -p "$REPO/docs/superpowers/plans"; printf '# plan\n' > "$REPO/docs/superpowers/plans/2026-12-02-241-plan.md"
+git -C "$REPO" add -A; git -C "$REPO" commit -qm "docs(plan): #241"
+want "the branch has a commit"                   "1" "$(git -C "$REPO" rev-list --count origin/develop..HEAD)"
+start 241 "$(feats 3)"
+want "over the limit, plan commit only: it splits" "$DRIVER_E_NOOP 3" "$RC $(grep -c '^issue create' "$GH_LOG")"
+want_not_in "  never called in flight"           'already in flight' "$OUT"
+printf 'real\n' > "$REPO/real-work.txt"; git -C "$REPO" add -A; git -C "$REPO" commit -qm "feat: real work"
+start 242 "$(feats 3)"
+want "a real change beside the plan: it builds here" "0 0" "$RC $(grep -c '^issue create' "$GH_LOG")"
+want_in "  saying so"                            'already in flight' "$OUT"
+git -C "$REPO" update-ref -d refs/remotes/origin/develop
+export HARNESS_CFG="$BASE_CFG" HARNESS_CFG_PATH="$BASE_CFG"
+
 suite_end "$FAILED"
