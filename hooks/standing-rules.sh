@@ -104,6 +104,27 @@ if [ -f "$_cfg" ]; then
   [ "$_pre" = ABSENT ] && _pre=""
 fi
 _head="## Writes this project's operator pre-approved"
+# WHY PARTS (measured 2026-12-02, Claude Code 2.1.334): a SessionStart hook's
+#   additionalContext over 10,000 characters is not given to the session. It is
+#   saved to a file and the session sees a 2,000-character preview. The rules are
+#   ~23,000, so every session, builders included, saw about 9% of them. The cap
+#   is per hook: three hooks of 9,500 each all arrived whole. So hooks.json runs
+#   this script once per part (`standing-rules.sh 1` .. `N`), and each part is
+#   whole `## ` sections packed up to HOOK_CAP. Parts may arrive in any order;
+#   each section carries its own heading. standing-rules.test.sh fails when a
+#   part is over the cap or the text needs more parts than hooks.json runs.
+HOOK_CAP=${STANDING_RULES_PART_CAP:-9000}
+# _part N < text: the Nth part (1-based) of the text, packed at section starts.
+_part(){
+  awk -v want="$1" -v cap="$HOOK_CAP" '
+    function flush_sec() { if (sec == "") return
+      if (cur != "" && length(cur) + length(sec) > cap) { n++; if (n == want) printf "%s", cur; cur = "" }
+      cur = cur sec; sec = "" }
+    /^## / { flush_sec() }
+    { sec = sec $0 "\n" }
+    END { flush_sec(); if (cur != "") { n++; if (n == want) printf "%s", cur } }'
+}
+_all=$(mktemp) || exit 0
 {
   cat "$F"
   if [ "$_pre" = UNSHARED ]; then
@@ -123,5 +144,15 @@ _head="## Writes this project's operator pre-approved"
     printf '%s\n' "- **A command refused at a permission prompt.** A refusal is still final."
     printf '%s\n' "- **Changing this key.** Only the operator adds or widens it. An agent that edits it has approved itself."
   fi
-} | jq -Rsc '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:.}}'
+} > "$_all"
+# PART N: the Nth of the parts below; no argument: the whole text (scripts and tests).
+if [ -n "${1:-}" ]; then
+  case "$1" in *[!0-9]*|0) rm -f "$_all"; exit 0 ;; esac
+  _out=$(_part "$1" < "$_all"; printf x); _out=${_out%x}   # x keeps the trailing blank lines
+else
+  _out=$(cat "$_all"; printf x); _out=${_out%x}
+fi
+rm -f "$_all"
+[ -n "$_out" ] || exit 0
+printf '%s' "$_out" | jq -Rsc '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:.}}'
 exit 0
