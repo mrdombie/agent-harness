@@ -2,8 +2,9 @@
 # selfcheck-test-timeout.test.sh — a test that ran out of its own clock ("Test timed out in
 # 20000ms") in a file the change did not touch is the machine's load, not a red. On
 # 2026-11-16 a change sat four hours in two rework rounds on one such test. Each such file
-# is run once more, alone: green, the red is not counted; a timeout in a file the branch
-# changed, or a plain red outside it, still blocks.
+# is run once more, alone: green, the red is not counted. A file the branch changed is run
+# alone too when every failure in it is its clock (2026-12-03); one that fails alone, or failed
+# on anything else, still blocks, as does a plain red outside the change.
 # Run: bash "$0"
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/tests/lib/suite.sh" || exit 1
@@ -56,7 +57,7 @@ case_plain() { N=$((N + 1)); reset; echo 1 > "$FIX/busy"; : > "$FIX/plain"; bran
 echo "--- a test timeout outside the change, green alone: not counted, never parked ---"
 case_flake
 want "self-check is green"                    "rc=0 findings=absent" "$R"
-want_in "and says why"                        'a database or service timeout in t/agent.test.sh, outside this change; each passed run again alone' "$R_OUT"
+want_in "and says why"                        'a database or service timeout in t/agent.test.sh, outside this change or only its test.s clock; each passed run again alone' "$R_OUT"
 want "the files are on the record"            "t/agent.test.sh" "$(driver_state_get "$N" db_flake)"
 want "never parked"                           "" "$(driver_state_get "$N" park_note)"
 
@@ -64,6 +65,27 @@ echo "--- under set -u, as the driver runs it, the timeout is still the load's -
 STEP_U=1 case_flake
 want "self-check is green under set -u"       "rc=0 findings=absent" "$R"
 want_not_in "and no unbound variable"         'unbound variable' "$R_OUT"
+
+# The shape vitest prints: the FAIL line, then the error under it. $FIX/mixed adds an assertion.
+cat > "$REPO/t/slow.test.sh" <<SH
+n=\$(cat "$FIX/slow" 2>/dev/null || echo 0)
+[ "\$n" -gt 0 ] || exit 0
+echo \$((n - 1)) > "$FIX/slow"
+printf ' FAIL  t/slow.test.sh > a\n FAIL  t/slow.test.sh > b\nError: Test timed out in 20000ms.\n'
+[ ! -f "$FIX/mixed" ] || printf ' FAIL  t/slow.test.sh > c\nAssertionError: expected 2 to be 3\n'
+exit 1
+SH
+git -C "$REPO" add -A; git -C "$REPO" commit -qm "chore: the slow test"; git -C "$REPO" push -q origin develop
+case_slow() { # <runs it fails> [mixed] — the branch touched the file that times out
+  N=$((N + 1)); reset; rm -f "$FIX/mixed"; [ "${2:-}" != mixed ] || : > "$FIX/mixed"
+  echo "$1" > "$FIX/slow"; branch "$N" t/slow.test.sh; step "$N"; rm -f "$FIX/slow" "$FIX/mixed"; R="rc=$R_RC findings=$(findings "$N")"
+}
+echo "--- only its clock failed in a file the change touched: run alone, green is green ---"
+case_slow 1; want "green alone: not counted"                 "rc=0 findings=absent" "$R"
+want "the file is on the record"              "t/slow.test.sh" "$(driver_state_get "$N" db_flake)"
+case_slow 2; want "timed out alone once, then green: not counted" "rc=0 findings=absent" "$R"
+case_slow 9; want "never green alone: it goes to fix"        "rc=$DRIVER_E_REWORK findings=present" "$R"
+case_slow 1 mixed; want "an assertion failed beside the clock: it goes to fix" "rc=$DRIVER_E_REWORK findings=present" "$R"
 
 echo "--- a test timeout in a file the change touched still blocks ---"
 case_touched
