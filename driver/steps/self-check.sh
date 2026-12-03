@@ -283,6 +283,20 @@ DRIVER_DB_TIMEOUT_RE="${DRIVER_DB_TIMEOUT_RE:-Transaction API error|Transaction 
 # A test that ran out of its own clock on a loaded machine reads the same way (2026-11-16:
 # two rework rounds on a 20 s timeout in a scan test the change never touched).
 DRIVER_DB_TIMEOUT_RE="$DRIVER_DB_TIMEOUT_RE|${DRIVER_TEST_TIMEOUT_RE:-Test timed out in [0-9]+ ?ms|Hook timed out in [0-9]+ ?ms}"
+# _driver_gate_only_timeouts <output> <test file> — 0 when every failure the runner printed for
+# the file is the test's own clock: the first line under its FAIL line (or under a run of them,
+# as vitest groups one error) says so. Anything else there, or no such line, is 1.
+_driver_gate_only_timeouts() {
+  FT_FILE="$2" FT_RE="${DRIVER_TEST_TIMEOUT_RE:-Test timed out in [0-9]+ ?ms|Hook timed out in [0-9]+ ?ms}" perl -ne '
+    s/\e\[[0-9;]*[A-Za-z]//g; next unless /\S/;
+    if (/^\s*FAIL\s/) { $mine ||= m{(^|[\s/])\Q$ENV{FT_FILE}\E(\s|$)}; next }
+    if ($mine) { $n++; $bad++ unless /$ENV{FT_RE}/; $mine = 0 }
+    END { exit(($n && !$bad) ? 0 : 1) }' "$1" 2>/dev/null
+}
+# 2026-12-03: three builds on a full Mac went back to fix on 28 failed tests, all 28 of them
+# timeouts. One timed-out file the change had touched was enough to skip the run alone. Such a
+# file is now run alone too when nothing but its clock failed. A run alone that times out is
+# taken once more. A file that fails alone, or failed on anything else, is still the change's.
 _driver_gate_db_flake() {
   local wt="$1" out="$2" secs="$3" failing branch f cmd
   DRIVER_FLAKE_FILES=""
@@ -292,12 +306,16 @@ _driver_gate_db_flake() {
   branch=$(driver_branch_files "$wt" 2>/dev/null) || return 1
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    printf '%s\n' "$branch" | awk -v f="$f" '$0 == f || (length($0) > length(f) && substr($0, length($0) - length(f)) == "/" f) { h = 1 } END { exit !h }' && return 1
+    printf '%s\n' "$branch" | awk -v f="$f" '$0 == f || (length($0) > length(f) && substr($0, length($0) - length(f)) == "/" f) { h = 1 } END { exit !h }' || continue
+    _driver_gate_only_timeouts "$out" "$f" || return 1
   done <<<"$failing"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     cmd=$(_driver_base_test_cmd "$wt" "$f") || return 1
-    ( cd "$wt" && driver_run_project "$secs" "$cmd" ) > "$out.alone" 2>&1 || { rm -f "$out.alone"; return 1; }
+    ( cd "$wt" && driver_run_project "$secs" "$cmd" ) > "$out.alone" 2>&1 && continue
+    _driver_gate_only_timeouts "$out.alone" "$f" \
+      && ( cd "$wt" && driver_run_project "$secs" "$cmd" ) > "$out.alone" 2>&1 && continue
+    rm -f "$out.alone"; return 1
   done <<<"$failing"
   rm -f "$out.alone"
   DRIVER_FLAKE_FILES=$(printf '%s' "$failing" | tr '\n' ' ' | sed 's/ $//')
@@ -762,7 +780,7 @@ driver_step_self_check() { # <ticket>
         '{gate: $name, command: $cmd, exit: 0, output: $out}' >> "$gates_kept" 2>/dev/null || true
     elif [ "$rc" -ne 126 ] && [ "$rc" -ne 127 ] \
          && _driver_gate_db_flake "$wt" "$(driver_state_dir "$t")/steps/gate-$safe.out" "$gsecs"; then
-      driver_say "↷ self-check: $name — a database or service timeout in $DRIVER_FLAKE_FILES, outside this change; each passed run again alone, so the red was the database's load. Not counted against this branch, never parked."
+      driver_say "↷ self-check: $name — a database or service timeout in $DRIVER_FLAKE_FILES, outside this change or only its test's clock; each passed run again alone, so the red was the database's load. Not counted against this branch, never parked."
       driver_state_set "$t" db_flake "$DRIVER_FLAKE_FILES"
     elif [ "$rc" -ne 126 ] && [ "$rc" -ne 127 ] \
          && bred=$(driver_base_red_gate "$wt" "$cmd" "$(driver_state_dir "$t")/steps/gate-$safe.out"); then
