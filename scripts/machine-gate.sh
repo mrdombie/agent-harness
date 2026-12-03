@@ -187,6 +187,44 @@ _mg_slot_dead() { # <slot-dir>
   if [ -z "$pid" ]; then [ "$(_mg_age "$1")" -gt 10 ]; else ! _mg_alive "$pid" "$1/pid"; fi
 }
 
+# FIRST COME, FIRST SERVED. A waiter that saw a free slot first took it, whenever it had
+# arrived: on 2026-12-03 one build waited 83 minutes for a slot while later arrivals took
+# six. A waiter now leaves a ticket named by its arrival time, and only the oldest ticket
+# may take a free slot. A ticket is touched on every poll; one left untouched belongs to a
+# waiter that is gone, and is cleared by whoever is behind it. No pid is read: a bounded
+# caller's process ends between its tries, and its place must outlive it.
+# The tickets live beside the slots' folder, never in it: everything in there is a slot.
+# A caller bounded by --max is told to run the same command again, so a wait that ran out
+# of time keeps its ticket and the next call from the same folder with the same label takes
+# it up again, in its old place. A caller that never comes back holds the queue only until
+# its ticket goes stale.
+_mg_queue_join() { # <label>
+  MG_TICKET=""
+  mkdir -p "$MG_DIR.waiting" 2>/dev/null || return 0
+  local key f stale="${MACHINE_GATE_WAIT_STALE:-$(( MG_POLL * 4 + 60 ))}"
+  key=$(printf '%s\n%s' "$PWD" "${1:-gate}" | cksum | cut -d' ' -f1)
+  for f in "$MG_DIR.waiting"/*-"$key"; do
+    [ -e "$f" ] && [ "$(_mg_age "$f")" -le "$stale" ] || continue
+    MG_TICKET="$f"; touch "$f" 2>/dev/null; return 0
+  done
+  MG_TICKET="$MG_DIR.waiting/$(date +%s)-$key"
+  : > "$MG_TICKET" 2>/dev/null || MG_TICKET=""
+}
+_mg_queue_leave() { [ -z "${MG_TICKET:-}" ] || rm -f "$MG_TICKET"; MG_TICKET=""; }
+# 0 when this waiter is the oldest one still waiting.
+_mg_queue_first() {
+  [ -n "${MG_TICKET:-}" ] || return 0
+  touch "$MG_TICKET" 2>/dev/null
+  local f stale="${MACHINE_GATE_WAIT_STALE:-$(( MG_POLL * 4 + 60 ))}"
+  for f in "$MG_DIR.waiting"/*; do
+    [ -e "$f" ] || continue
+    [ "$f" = "$MG_TICKET" ] && return 0
+    if [ "$(_mg_age "$f")" -gt "$stale" ]; then rm -f "$f"; continue; fi
+    return 1
+  done
+  return 0
+}
+
 # Take one of the machine's gate slots. Sets MG_SLOT. 0 when held, 75 when --max ran out, 76 when moot.
 machine_gate_acquire() { # [max-seconds] [label]
   # Already inside a held slot (this process took one, or a gated run started us): the
@@ -195,8 +233,10 @@ machine_gate_acquire() { # [max-seconds] [label]
   machine_gate_init
   local max="${1:-${MACHINE_GATE_MAX_WAIT:-0}}" label="${2:-gate}" start i s said=""
   start=$(date +%s)
+  _mg_queue_join "$label"
   while :; do
     i=1
+    _mg_queue_first || i=$(( MG_SLOTS + 1 ))
     while [ "$i" -le "$MG_SLOTS" ]; do
       s="$MG_DIR/slot-$i"
       [ -d "$s" ] && _mg_reap "$s"
@@ -208,6 +248,7 @@ machine_gate_acquire() { # [max-seconds] [label]
         MG_SLOT="$s"
         # Marked for everything started from here, so a script that gates itself goes straight through.
         export MACHINE_GATE_HELD=1; MG_MARKED=1
+        _mg_queue_leave
         [ -n "$said" ] && echo "gate slot free, going ahead" >&2
         return 0
       fi
@@ -215,10 +256,10 @@ machine_gate_acquire() { # [max-seconds] [label]
     done
     echo "machine busy ($MG_SLOTS of $MG_SLOTS gate runs going: $(machine_gate_holders)), waiting" >&2
     said=1
-    _mg_still_wanted || return "$MG_MOOT"
+    _mg_still_wanted || { _mg_queue_leave; return "$MG_MOOT"; }
     _mg_time_left "$start" "$max" || {
       echo "no gate slot after ${max}s — nothing ran; run the same command again" >&2
-      return "$MG_BUSY"; }
+      MG_TICKET=""; return "$MG_BUSY"; }
     sleep "$MG_POLL"
   done
 }

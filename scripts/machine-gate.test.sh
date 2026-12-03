@@ -27,6 +27,8 @@ on_exit_keep_status cleanup
 
 # Never the machine's own slots, load, config or plugin env.
 # SWARM_IDLE=90 by default so the load tests below test the load alone.
+# A wait that ran out of time keeps its place; here each case stands alone, so that place goes stale at once.
+export MACHINE_GATE_WAIT_STALE=0
 export HARNESS_GATE_SLOT_DIR="$T/slots" MACHINE_GATE_POLL=0 SWARM_MAX_LOAD=32 HARNESS_GATE_SLOTS=2
 export HARNESS_CFG_PATH="$T/none.json" SWARM_IDLE=90 SWARM_IDLE_CACHE="$T/idle-cache"
 # Memory to spare by default, so the CPU and load tests test those alone.
@@ -393,5 +395,45 @@ out=$(SWARM_LOAD=1 HARNESS_GATE_SLOTS=1 bash -c '. "$1"; machine_gate_acquire 1 
 [ "$rc" = 0 ] && [ "$out" = "held=1 inner-ran after=unset" ] && ok "sourced acquire marks its children; one slot is enough; release clears the mark" || fail "sourced acquire: rc $rc out $out"
 out=$(SWARM_LOAD=1 MACHINE_GATE_HELD=1 bash -c '. "$1"; machine_gate_acquire 1 inner || exit 9; machine_gate_release; printf "%s" "${MACHINE_GATE_HELD:-unset}"' _ "$SUT" 2>&1); rc=$?
 [ "$rc" = 0 ] && [ "$out" = 1 ] && [ -z "$(ls "$HARNESS_GATE_SLOT_DIR" 2>/dev/null)" ] && ok "an acquire inside a held run takes no slot and leaves the parent's mark" || fail "acquire inside held: rc $rc out $out slots $(ls "$HARNESS_GATE_SLOT_DIR" 2>/dev/null)"
+echo "--- a free slot goes to whoever has waited longest ---"
+# 2026-12-03: a build waited 83 minutes while later arrivals took six slots.
+Q="$T/fifo"; mkdir -p "$Q"
+waiter() { # <name> <poll seconds>
+  HARNESS_GATE_SLOT_DIR="$Q/slots" HARNESS_GATE_SLOTS=1 SWARM_LOAD=1 MACHINE_GATE_POLL="$2" bash -c '
+    export MACHINE_GATE_WAIT_STALE=30; . "$1"; machine_gate_acquire 30 "$2" 2>/dev/null || exit 9
+    echo "$2" >> "$3/order"; sleep 1; machine_gate_release' _ "$SUT" "$1" "$Q" &
+  PIDS+=($!)
+}
+HARNESS_GATE_SLOT_DIR="$Q/slots" HARNESS_GATE_SLOTS=1 SWARM_LOAD=1 bash -c '
+  . "$1"; machine_gate_acquire 1 holder || exit 9; sleep 6; machine_gate_release' _ "$SUT" &
+PIDS+=($!); sleep 1
+# The first to arrive polls slowly and the second quickly, so the second sees the free slot first.
+waiter first 3; sleep 2; waiter second 1
+wait
+[ "$(tr '\n' ' ' < "$Q/order" 2>/dev/null)" = "first second " ] && ok "the earlier waiter takes the slot, though the later one polls faster" || fail "order was: $(tr '\n' ' ' < "$Q/order" 2>/dev/null)"
+[ -z "$(ls "$Q/slots.waiting" 2>/dev/null)" ] && ok "no ticket is left once both have run" || fail "tickets left: $(ls "$Q/slots.waiting")"
+mkdir -p "$Q/slots.waiting"; : > "$Q/slots.waiting/1000000000-1-1"; touch -t 202601010000 "$Q/slots.waiting/1000000000-1-1"
+out=$(HARNESS_GATE_SLOT_DIR="$Q/slots" HARNESS_GATE_SLOTS=1 SWARM_LOAD=1 MACHINE_GATE_WAIT_STALE=30 bash "$SUT" run --max 2 -- sh -c 'echo ran' 2>&1); rc=$?
+[ "$rc" = 0 ] && printf '%s' "$out" | grep -q ran && ok "a ticket whose waiter is gone does not hold the queue" || fail "dead ticket: rc $rc $out"
+out=$(HARNESS_GATE_SLOT_DIR="$Q/slots" HARNESS_GATE_SLOTS=1 SWARM_LOAD=1 bash -c '. "$1"; machine_gate_acquire 1 a || exit 9
+  bash "$1" run --max 1 -- true; echo "rc=$?"; ls "$HARNESS_GATE_SLOT_DIR.waiting" | wc -l; machine_gate_release' _ "$SUT" 2>/dev/null | tr -d ' ' | tr '\n' ' ')
+[ "$out" = "rc=0 0 " ] && ok "a run inside a held slot leaves no ticket" || fail "held run: $out"
+# A caller bounded by --max runs the same command again. It keeps its place across the tries.
+rm -rf "$Q"; mkdir -p "$Q"
+HARNESS_GATE_SLOT_DIR="$Q/slots" HARNESS_GATE_SLOTS=1 SWARM_LOAD=1 bash -c '
+  . "$1"; machine_gate_acquire 1 holder || exit 9; sleep 8; machine_gate_release' _ "$SUT" &
+PIDS+=($!); sleep 1
+( cd "$Q" && for try in 1 2 3 4 5 6 7 8; do
+    HARNESS_GATE_SLOT_DIR="$Q/slots" HARNESS_GATE_SLOTS=1 SWARM_LOAD=1 MACHINE_GATE_POLL=1 MACHINE_GATE_WAIT_STALE=30 \
+      bash "$SUT" run --max 2 -- sh -c "echo bounded >> '$Q/order'; sleep 1" >/dev/null 2>&1; [ $? = 75 ] || break
+  done ) &
+PIDS+=($!); sleep 3
+[ "$(ls "$Q/slots.waiting" 2>/dev/null | wc -l | tr -d ' ')" = 1 ] && ok "a wait that ran out of time leaves one ticket, taken up by the next try" || fail "tickets: $(ls "$Q/slots.waiting" 2>/dev/null | tr '\n' ' ')"
+HARNESS_GATE_SLOT_DIR="$Q/slots" HARNESS_GATE_SLOTS=1 SWARM_LOAD=1 MACHINE_GATE_POLL=1 MACHINE_GATE_WAIT_STALE=30 \
+  bash "$SUT" run -- sh -c "echo unbounded >> '$Q/order'" >/dev/null 2>&1 &
+PIDS+=($!)
+wait
+[ "$(tr '\n' ' ' < "$Q/order" 2>/dev/null)" = "bounded unbounded " ] && ok "a bounded caller that came first still goes first after its limit ran out" || fail "bounded order was: $(tr '\n' ' ' < "$Q/order" 2>/dev/null)"
+[ -z "$(ls "$Q/slots.waiting" 2>/dev/null)" ] && ok "and its ticket goes once it has run" || fail "tickets left: $(ls "$Q/slots.waiting")"
 echo "machine-gate: $PASS passed, $FAIL failed"
 suite_end "$FAIL"
