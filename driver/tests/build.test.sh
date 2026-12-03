@@ -538,6 +538,23 @@ cfg ".driver.proofTypecheck = $(jq -Rn --arg c "$TC" '$c')"
 rc=0; driver_prove_red_green "$REPO" tc.test.sh "$TC_TEST" "$TC_IMPL" "bash tc.test.sh" >/dev/null 2>&1 || rc=$?
 want "a real type error is still the change's"          "6" "$rc"
 
+echo "--- a proof's typecheck takes a machine gate slot on its first try ---"
+# 2026-12-03: five proofs' whole-app typechecks ran at once on a 32 GB Mac; only a second try was gated.
+SLOTS="$FIX/proof-slots"; SEEN="$FIX/proof-slot.seen"
+slot_tc="ls $(printf %q "$SLOTS") 2>/dev/null | grep -c '^slot-' > $(printf %q "$SEEN"); true"
+cfg ".driver.proofTypecheck = $(jq -Rn --arg c "$slot_tc" '$c')"
+rc=0; out=$(HARNESS_GATE_SLOT_DIR="$SLOTS" driver_prove_red_green "$REPO" feature.test.sh "$TEST_SHA" "$IMPL_SHA" "bash feature.test.sh" 2>&1) || rc=$?
+want "the proof still passes"                           "0" "$rc"
+want "a slot is held while the typecheck runs"          "1" "$(tr -d ' ' < "$SEEN" 2>/dev/null)"
+want "and given back after it"                          "0" "$(ls "$SLOTS" 2>/dev/null | grep -c '^slot-')"
+# One slot, already this process's own: no second is asked for (it would wait for ever), and it stays held.
+held=$(HARNESS_GATE_SLOT_DIR="$SLOTS" HARNESS_GATE_SLOTS=1 bash -c '
+  . "$1/fixture.sh"; . "$1/../driver-env.sh"; . "$1/../steps/build.sh"; . "$1/../../scripts/machine-gate.sh"
+  machine_gate_acquire 1 outer || exit 9
+  DRIVER_CMD_TIMEOUT=20 _driver_typecheck_run "$2" true "$2/slot-held.out"
+  ls "$HARNESS_GATE_SLOT_DIR" | grep -c "^slot-"; machine_gate_release' _ "$HERE" "$FIX" 2>/dev/null | tail -1)
+want "a slot held above is used, and left held"         "1" "$(tr -d ' ' <<<"$held")"
+
 echo "--- a type error the base already had is not the change's ---"
 # 2026-11-28: a Revenue build was refused 5 times as "does not type-check" on a billing
 # test fixture develop had broken for an hour, a file the change never touched.

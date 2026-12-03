@@ -219,19 +219,27 @@ _driver_tool_crashed() { # <exit code> <output file>
 }
 # _driver_typecheck_run <tree> <command> <output file> — sets tc_rc, and tc_crash to 1 when
 # the command died and (taken once more, where the machine's gate could be waited for) died again.
+# EVERY TRY TAKES A GATE SLOT, NOT ONLY THE SECOND. On 2026-12-03 five builders' proofs each ran
+# a whole-app typecheck at once, up to 9 GB apiece, on a 32 GB Mac: swap filled and none moved.
+# The wait is outside the command's time limit. A slot already held above is used and left held.
 _driver_typecheck_run() {
-  local dir="$1" cmd="$2" outf="$3"
+  local dir="$1" cmd="$2" outf="$3" took=""
   tc_crash=0
+  if [ -z "${MACHINE_GATE_HELD:-}" ] && _driver_proof_gate; then took=1; fi
   ( cd "$dir" && driver_run_project "$DRIVER_CMD_TIMEOUT" "$cmd" ) >"$outf" 2>&1
   tc_rc=$?
-  _driver_tool_crashed "$tc_rc" "$outf" || return 0
-  driver_say "⏳ proof: the typecheck died (exit $tc_rc), which says nothing about the change — waiting for the machine, then once more" >&2
-  if _driver_proof_gate; then
-    ( cd "$dir" && driver_run_project "$DRIVER_CMD_TIMEOUT" "$cmd" ) >"$outf" 2>&1
-    tc_rc=$?
-    machine_gate_release 2>/dev/null || true
+  if _driver_tool_crashed "$tc_rc" "$outf"; then
+    driver_say "⏳ proof: the typecheck died (exit $tc_rc), which says nothing about the change — waiting for the machine, then once more" >&2
+    # The memory it died for has to be there again, so the load is waited for with no slot held.
+    if [ -n "$took" ]; then machine_gate_release 2>/dev/null || true; took=""; fi
+    if _driver_proof_gate; then
+      [ -z "${MG_MARKED:-}" ] || took=1
+      ( cd "$dir" && driver_run_project "$DRIVER_CMD_TIMEOUT" "$cmd" ) >"$outf" 2>&1
+      tc_rc=$?
+    fi
+    ! _driver_tool_crashed "$tc_rc" "$outf" || tc_crash=1
   fi
-  ! _driver_tool_crashed "$tc_rc" "$outf" || tc_crash=1
+  if [ -n "$took" ]; then machine_gate_release 2>/dev/null || true; fi
   return 0
 }
 # A TYPE ERROR THE BASE ALREADY HAD IS NOT THE CHANGE'S. On 2026-11-28 develop carried a
