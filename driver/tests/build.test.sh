@@ -538,6 +538,24 @@ cfg ".driver.proofTypecheck = $(jq -Rn --arg c "$TC" '$c')"
 rc=0; driver_prove_red_green "$REPO" tc.test.sh "$TC_TEST" "$TC_IMPL" "bash tc.test.sh" >/dev/null 2>&1 || rc=$?
 want "a real type error is still the change's"          "6" "$rc"
 
+echo "--- a typecheck takes a gate slot before it starts, and gives back only its own ---"
+# 2026-12-03: six typechecks ran at once on a 34 GB Mac (about 40 GB between them, swap 27 of
+# 28 GB): the first take of each ran outside the machine gate, and only a retry took a slot.
+slots_held() { ls "$HARNESS_GATE_SLOT_DIR" 2>/dev/null | grep -v '\.lock$' | grep -c . ; }
+SEEN="$FIX/tc-slots.seen"
+see_tc() { printf 'ls %q 2>/dev/null | grep -v "\\.lock$" | grep -c . >> %q; [ -f %q ] || { : > %q; exit %s; }' "$HARNESS_GATE_SLOT_DIR" "$SEEN" "$FIX/tc-once" "$FIX/tc-once" "$1"; }
+for first in 0 134; do
+  rm -f "$SEEN" "$FIX/tc-once"; tc_rc=""; tc_crash=""
+  _driver_typecheck_run "$REPO" "$(see_tc "$first")" "$FIX/tc.out" 2>/dev/null
+  want "first take exits $first: every take ran with one slot held" "$([ "$first" = 0 ] && echo 1 || echo '1 1')" "$(tr -s ' \n' ' ' < "$SEEN" | sed 's/^ //; s/ $//')"
+  want "  it ended well"                                  "0 0" "$tc_rc $tc_crash"
+  want "  and the slot is given back"                     "0" "$(slots_held)"
+  _driver_proof_gate 2>/dev/null; rm -f "$SEEN" "$FIX/tc-once"
+  _driver_typecheck_run "$REPO" "$(see_tc "$first")" "$FIX/tc.out" 2>/dev/null
+  want "  inside a slot already held, that slot is the only one, and kept" "1 1" "$(sort -u "$SEEN" | tr -d ' \n') $(slots_held | tr -d ' ')"
+  machine_gate_release
+done
+
 echo "--- a type error the base already had is not the change's ---"
 # 2026-11-28: a Revenue build was refused 5 times as "does not type-check" on a billing
 # test fixture develop had broken for an hour, a file the change never touched.

@@ -220,16 +220,23 @@ _driver_tool_crashed() { # <exit code> <output file>
 # _driver_typecheck_run <tree> <command> <output file> — sets tc_rc, and tc_crash to 1 when
 # the command died and (taken once more, where the machine's gate could be waited for) died again.
 _driver_typecheck_run() {
-  local dir="$1" cmd="$2" outf="$3"
+  local dir="$1" cmd="$2" outf="$3" outer="${MACHINE_GATE_HELD:-}"
   tc_crash=0
+  # A whole-app typecheck is the biggest thing a proof runs, so it takes a slot like any gate.
+  # Only a slot: the slots are what keep too many from running at once, and a wait for memory
+  # before every take could last half an hour where swap stays high. The retry does wait for it.
+  # A slot already held is the caller's: it covers this run, and is never given back here.
+  # With no slot to be had (no gate script) the first take still runs.
+  [ -n "$outer" ] || _driver_proof_slot || true
   ( cd "$dir" && driver_run_project "$DRIVER_CMD_TIMEOUT" "$cmd" ) >"$outf" 2>&1
   tc_rc=$?
+  [ -n "$outer" ] || machine_gate_release 2>/dev/null || true
   _driver_tool_crashed "$tc_rc" "$outf" || return 0
   driver_say "⏳ proof: the typecheck died (exit $tc_rc), which says nothing about the change — waiting for the machine, then once more" >&2
   if _driver_proof_gate; then
     ( cd "$dir" && driver_run_project "$DRIVER_CMD_TIMEOUT" "$cmd" ) >"$outf" 2>&1
     tc_rc=$?
-    machine_gate_release 2>/dev/null || true
+    [ -n "$outer" ] || machine_gate_release 2>/dev/null || true
   fi
   ! _driver_tool_crashed "$tc_rc" "$outf" || tc_crash=1
   return 0
@@ -406,7 +413,12 @@ _driver_proof_filter_hint() {
 # _driver_proof_gate — wait for the machine as self-check's gates do. 1 when it cannot.
 _driver_proof_gate() {
   declare -F machine_gate_acquire >/dev/null 2>&1 || . "$KIT_ROOT/scripts/machine-gate.sh" 2>/dev/null || return 1
-  machine_gate_wait_load 0 >&2 && machine_gate_acquire 0 "proof #${DRIVER_TICKET:-?}" >&2
+  machine_gate_wait_load 0 >&2 && _driver_proof_slot
+}
+# _driver_proof_slot — a machine gate slot, with no wait for load or memory. 1 when it cannot.
+_driver_proof_slot() {
+  declare -F machine_gate_acquire >/dev/null 2>&1 || . "$KIT_ROOT/scripts/machine-gate.sh" 2>/dev/null || return 1
+  machine_gate_acquire 0 "proof #${DRIVER_TICKET:-?}" >&2
 }
 DRIVER_PROOF_MISSING_RE="Cannot find (module|package)|ERR_MODULE_NOT_FOUND|Failed to resolve import|Failed to load url"
 _driver_proof_machine() { # <proof fn> <repo> <args…>
