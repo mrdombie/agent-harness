@@ -223,9 +223,9 @@ _driver_tool_crashed() { # <exit code> <output file>
 # a whole-app typecheck at once, up to 9 GB apiece, on a 32 GB Mac: swap filled and none moved.
 # The wait is outside the command's time limit. A slot already held above is used and left held.
 _driver_typecheck_run() {
-  local dir="$1" cmd="$2" outf="$3" took=""
+  local dir="$1" cmd="$2" outf="$3" took="" outer="${MACHINE_GATE_HELD:-}"
   tc_crash=0
-  if [ -z "${MACHINE_GATE_HELD:-}" ] && _driver_proof_gate; then took=1; fi
+  if [ -z "$outer" ] && _driver_proof_gate; then took=1; fi
   ( cd "$dir" && driver_run_project "$DRIVER_CMD_TIMEOUT" "$cmd" ) >"$outf" 2>&1
   tc_rc=$?
   if _driver_tool_crashed "$tc_rc" "$outf"; then
@@ -233,7 +233,7 @@ _driver_typecheck_run() {
     # The memory it died for has to be there again, so the load is waited for with no slot held.
     if [ -n "$took" ]; then machine_gate_release 2>/dev/null || true; took=""; fi
     if _driver_proof_gate; then
-      [ -z "${MG_MARKED:-}" ] || took=1
+      [ -n "$outer" ] || took=1
       ( cd "$dir" && driver_run_project "$DRIVER_CMD_TIMEOUT" "$cmd" ) >"$outf" 2>&1
       tc_rc=$?
     fi

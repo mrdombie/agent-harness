@@ -548,12 +548,15 @@ want "the proof still passes"                           "0" "$rc"
 want "a slot is held while the typecheck runs"          "1" "$(tr -d ' ' < "$SEEN" 2>/dev/null)"
 want "and given back after it"                          "0" "$(ls "$SLOTS" 2>/dev/null | grep -c '^slot-')"
 # One slot, already this process's own: no second is asked for (it would wait for ever), and it stays held.
-held=$(HARNESS_GATE_SLOT_DIR="$SLOTS" HARNESS_GATE_SLOTS=1 bash -c '
-  . "$1/fixture.sh"; . "$1/../driver-env.sh"; . "$1/../steps/build.sh"; . "$1/../../scripts/machine-gate.sh"
-  machine_gate_acquire 1 outer || exit 9
-  DRIVER_CMD_TIMEOUT=20 _driver_typecheck_run "$2" true "$2/slot-held.out"
-  ls "$HARNESS_GATE_SLOT_DIR" | grep -c "^slot-"; machine_gate_release' _ "$HERE" "$FIX" 2>/dev/null | tail -1)
-want "a slot held above is used, and left held"         "1" "$(tr -d ' ' <<<"$held")"
+held_after() { # <typecheck command> — slots left when it ran inside a slot held above
+  HARNESS_GATE_SLOT_DIR="$SLOTS" HARNESS_GATE_SLOTS=1 bash -c '
+    . "$1/fixture.sh"; . "$1/../driver-env.sh"; . "$1/../steps/build.sh"; . "$1/../../scripts/machine-gate.sh"
+    machine_gate_acquire 1 outer || exit 9
+    DRIVER_CMD_TIMEOUT=20 _driver_typecheck_run "$2" "$3" "$2/slot-held.out"
+    ls "$HARNESS_GATE_SLOT_DIR" | grep -c "^slot-"; machine_gate_release' _ "$HERE" "$FIX" "$1" 2>/dev/null | tail -1 | tr -d ' '
+}
+want "a slot held above is used, and left held"         "1" "$(held_after true)"
+want "  and left held when the typecheck dies twice"     "1" "$(held_after 'exit 134')"
 
 echo "--- a type error the base already had is not the change's ---"
 # 2026-11-28: a Revenue build was refused 5 times as "does not type-check" on a billing
