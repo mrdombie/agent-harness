@@ -536,6 +536,33 @@ coord_kill_tree() {
   for c in $(ps -A -o pid=,ppid= 2>/dev/null | awk -v p="$1" '$2 == p { print $1 }'); do coord_kill_tree "$c"; done
   kill -KILL "$1" 2>/dev/null
 }
+# _coord_lock_takeover <dir> <holder read> — clear a lock judged abandoned and take it. 1 when
+# it changed hands since it was judged: the old holder let it go and another writer holds it
+# (2026-12-03: that writer's lock was cleared and a queue add was lost). The verdict is read
+# again under <dir>.reaping, and whoever clears a lock not its own holds that, so a lock still
+# carrying the dead holder's pid cannot change hands before it is cleared.
+_coord_lock_takeover() {
+  local lock="$1" holder="$2" reap="$1.reaping" m gone="" got=1
+  if ! mkdir "$reap" 2>/dev/null; then
+    # A taker that died mid-clear leaves its mark; a clear takes milliseconds.
+    m=$(coord_mtime "$reap")
+    case "$m" in ''|0) ;; *) [ $(( $(date +%s) - m )) -lt 60 ] || rmdir "$reap" 2>/dev/null ;; esac
+    return 1
+  fi
+  if [ "$(cat "$lock/pid" 2>/dev/null)" = "$holder" ]; then
+    if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then gone=1
+    elif [ -n "$holder" ] && [ -s "$lock/started" ]; then
+      [ "$(coord_started_of "$holder")" = "$(cat "$lock/started" 2>/dev/null)" ] || gone=1
+    else
+      # No pid, or no start time beside one: being taken or let go, unless it is old.
+      m=$(coord_mtime "$lock")
+      case "$m" in ''|0) ;; *) [ $(( $(date +%s) - m )) -lt 60 ] || gone=1 ;; esac
+    fi
+  fi
+  if [ -n "$gone" ]; then rm -rf "$lock"; mkdir "$lock" 2>/dev/null && got=0; fi
+  rmdir "$reap" 2>/dev/null
+  return "$got"
+}
 coord_lock() { # <dir> <noun> [max-sec]
   local lock="$1" who="${2:-run}" max="${3:-}" holder age i m
   COORD_LOCK_WHY=""; COORD_LOCK_STOPPED=""
@@ -560,8 +587,7 @@ coord_lock() { # <dir> <noun> [max-sec]
       i=0; while kill -0 "$holder" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$(( i + 1 )); done
       COORD_LOCK_STOPPED="the last $who (pid $holder) ran $(( age / 60 )) min, over its limit of $(( max / 60 )) min — stopped it"
     fi
-    rm -rf "$lock"
-    mkdir "$lock" 2>/dev/null || { COORD_LOCK_WHY="lost the lock race"; return 1; }
+    _coord_lock_takeover "$lock" "$holder" || { COORD_LOCK_WHY="another $who has just taken the lock"; return 1; }
   fi
   coord_started_of "$$" > "$lock/started"
   echo "$$" > "$lock/pid"
