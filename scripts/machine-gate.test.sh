@@ -393,5 +393,32 @@ out=$(SWARM_LOAD=1 HARNESS_GATE_SLOTS=1 bash -c '. "$1"; machine_gate_acquire 1 
 [ "$rc" = 0 ] && [ "$out" = "held=1 inner-ran after=unset" ] && ok "sourced acquire marks its children; one slot is enough; release clears the mark" || fail "sourced acquire: rc $rc out $out"
 out=$(SWARM_LOAD=1 MACHINE_GATE_HELD=1 bash -c '. "$1"; machine_gate_acquire 1 inner || exit 9; machine_gate_release; printf "%s" "${MACHINE_GATE_HELD:-unset}"' _ "$SUT" 2>&1); rc=$?
 [ "$rc" = 0 ] && [ "$out" = 1 ] && [ -z "$(ls "$HARNESS_GATE_SLOT_DIR" 2>/dev/null)" ] && ok "an acquire inside a held run takes no slot and leaves the parent's mark" || fail "acquire inside held: rc $rc out $out slots $(ls "$HARNESS_GATE_SLOT_DIR" 2>/dev/null)"
+echo "--- a free slot goes to whoever has waited longest ---"
+# 2026-12-03: a build waited 83 minutes while later arrivals took six slots.
+Q="$T/fifo"; mkdir -p "$Q"
+waiter() { # <name> <poll seconds>
+  HARNESS_GATE_SLOT_DIR="$Q/slots" HARNESS_GATE_SLOTS=1 SWARM_LOAD=1 MACHINE_GATE_POLL="$2" bash -c '
+    . "$1"; machine_gate_acquire 30 "$2" 2>/dev/null || exit 9
+    echo "$2" >> "$3/order"; sleep 1; machine_gate_release' _ "$SUT" "$1" "$Q" &
+  PIDS+=($!)
+}
+HARNESS_GATE_SLOT_DIR="$Q/slots" HARNESS_GATE_SLOTS=1 SWARM_LOAD=1 bash -c '
+  . "$1"; machine_gate_acquire 1 holder || exit 9; sleep 6; machine_gate_release' _ "$SUT" &
+PIDS+=($!); sleep 1
+# The first to arrive polls slowly and the second quickly, so the second sees the free slot first.
+waiter first 3; sleep 2; waiter second 1
+wait
+[ "$(tr '\n' ' ' < "$Q/order" 2>/dev/null)" = "first second " ] && ok "the earlier waiter takes the slot, though the later one polls faster" || fail "order was: $(tr '\n' ' ' < "$Q/order" 2>/dev/null)"
+[ -z "$(ls "$Q/slots.waiting" 2>/dev/null)" ] && ok "no ticket is left once both have run" || fail "tickets left: $(ls "$Q/slots.waiting")"
+mkdir -p "$Q/slots.waiting"; : > "$Q/slots.waiting/1000000000-1-1"; touch -t 202601010000 "$Q/slots.waiting/1000000000-1-1"
+out=$(HARNESS_GATE_SLOT_DIR="$Q/slots" HARNESS_GATE_SLOTS=1 SWARM_LOAD=1 bash "$SUT" run --max 2 -- sh -c 'echo ran' 2>&1); rc=$?
+[ "$rc" = 0 ] && printf '%s' "$out" | grep -q ran && ok "a ticket whose waiter is gone does not hold the queue" || fail "dead ticket: rc $rc $out"
+out=$(HARNESS_GATE_SLOT_DIR="$Q/slots" HARNESS_GATE_SLOTS=1 SWARM_LOAD=1 bash -c '. "$1"; machine_gate_acquire 1 a || exit 9
+  bash "$1" run --max 1 -- true; echo "rc=$?"; ls "$HARNESS_GATE_SLOT_DIR.waiting" | wc -l; machine_gate_release' _ "$SUT" 2>/dev/null | tr -d ' ' | tr '\n' ' ')
+[ "$out" = "rc=0 0 " ] && ok "a run inside a held slot leaves no ticket" || fail "held run: $out"
+HARNESS_GATE_SLOT_DIR="$Q/slots" HARNESS_GATE_SLOTS=1 SWARM_LOAD=1 bash -c '. "$1"; machine_gate_acquire 1 a || exit 9; sleep 3' _ "$SUT" & PIDS+=($!); sleep 1
+HARNESS_GATE_SLOT_DIR="$Q/slots" HARNESS_GATE_SLOTS=1 SWARM_LOAD=1 MACHINE_GATE_POLL=1 bash "$SUT" run --max 1 -- true >/dev/null 2>&1; rc=$?
+[ "$rc" = 75 ] && [ -z "$(ls "$Q/slots.waiting" 2>/dev/null)" ] && ok "a waiter that ran out of time takes its ticket with it" || fail "timed-out waiter: rc $rc tickets $(ls "$Q/slots.waiting" 2>/dev/null)"
+wait
 echo "machine-gate: $PASS passed, $FAIL failed"
 suite_end "$FAIL"
