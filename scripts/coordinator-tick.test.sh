@@ -648,6 +648,16 @@ want "the open draft PR's ticket is not spawned" "" "$(grep '^501	' "$SPAWNS")"
 want "and the other new ticket is"         "502	new" "$(grep '^502	' "$SPAWNS")"
 want_in "and the skip says why"            'skip #501 \(new\): has an open PR #9 — it merges, or is rebuilt fresh' "$out"
 want "it stays queued for when the PR is gone" "501" "$(jq -r '.tickets[].n' "$C/queue.json" | tr '\n' ' ' | sed 's/ $//')"
+# With the rebuild off that draft never merges and nothing closes it: said as stuck (agent-harness#878).
+fresh; queue 501
+jq -n '[{number:9, headRefName:"tkt-501-x", headRefOid:"s", isDraft:true, mergeStateStatus:"CLEAN", labels:[], statusCheckRollup:[]}]' > "$FIX/gh/prs-all.json"
+out=$(SWARM_SPAWN="$BIN/spawn-live" COORDINATOR_SHADOW=0 COORDINATOR_REBUILD_AFTER_MIN=0 tick)
+want "rebuild off: the draft's ticket is still not spawned" "" "$(grep '^501	' "$SPAWNS")"
+want_in "and the skip says it is stuck, not waiting" 'skip #501 \(new\): STUCK: its open PR #9 is a draft no build on this machine holds' "$out"
+fresh; queue 501
+jq -n '[{number:9, headRefName:"tkt-501-x", headRefOid:"s", isDraft:false, mergeStateStatus:"CLEAN", labels:[], statusCheckRollup:[]}]' > "$FIX/gh/prs-all.json"
+out=$(SWARM_SPAWN="$BIN/spawn-live" COORDINATOR_SHADOW=0 COORDINATOR_REBUILD_AFTER_MIN=0 tick)
+want_not_in "rebuild off, a ready PR: it can merge, so not stuck" 'STUCK' "$out"
 fresh; queue 501; fix_required "Typecheck"
 jq -n '[{number:9, headRefName:"tkt-501-x", headRefOid:"s", isDraft:false, mergeStateStatus:"BLOCKED", labels:[], statusCheckRollup:[{name:"Typecheck", status:"COMPLETED", conclusion:"FAILURE"}]}]' > "$FIX/gh/prs-all.json"
 out=$(SWARM_SPAWN="$BIN/spawn-live" COORDINATOR_SHADOW=0 tick)
