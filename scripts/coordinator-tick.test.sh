@@ -1339,6 +1339,16 @@ out=$(tick)
 want_in "the ended run is said"             'has a PR: run claim-601-pr found #601.s open pull request and built nothing' "$out"
 want_not_in "and raises no stand-down"      '"kind":"stood-down".*"ticket":"601"' "$(cat "$C/events.would.jsonl" 2>/dev/null)"
 want_not_in "nor a no-progress park"        'no progress' "$out"
+want_not_in "no record aside: nothing is said about one" 'set aside' "$out"
+# The run set its record aside before it ended: said, with where it went (agent-harness#878).
+fresh
+printf '{"run_id":"claim-601-pr","ticket":"601","log":"%s","runner":"driver"}\n' "$STATE/logs/claim-601-pr.log" > "$STATE/runs/claim-601-pr.json"
+jq -cn '{type:"result",result:"#601 already has an open pull request #41 on tkt-601-x; this run builds nothing"}' > "$STATE/logs/claim-601-pr.log"
+printf '{"run_id":"claim-601-pr","exit_code":31}\n' > "$STATE/runs/claim-601-pr.ended"
+mkdir -p "$STATE/driver/601.stale-20261203T184709Z-1"
+out=$(tick)
+want_in "a record set aside is said, with where" "set aside: #601.s build record was moved to .*601.stale-20261203T184709Z-1" "$out"
+rm -rf "$STATE/driver/601.stale-20261203T184709Z-1"
 
 echo "--- a PR red two hours with nothing fixing it reaches the owner, once (coordinator.redReportMin) ---"
 red_at() { mkdir -p "$C"; printf '%s\t%s\t%s\n' "$2" "$3" "$(( $(date +%s) - $4 * 60 ))" >> "$C/red-since.$1.tsv"; } # <mode> <pr> <sha> <min-ago>
