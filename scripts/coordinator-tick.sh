@@ -237,6 +237,13 @@ for ended in "$RUNS_DIR"/*.ended; do
   elif [ "$code" = "${DRIVER_E_HAS_PR:-31}" ]; then
     # The ticket already has an open PR: it merges, or the rebuild pass closes it and builds fresh.
     say "has a PR: run $rid found #${ticket:-?}'s open pull request and built nothing — it merges, or is rebuilt once it cannot (coordinator.rebuildAfterMin)"
+    # THE RECORD IT SET ASIDE IS THE ONLY THING THAT COULD RESUME THE DRAFT (agent-harness#878).
+    # With it aside the ticket has an open PR and no build here, so every later tick skips
+    # it. Said once, to whoever clears it, with where the record went.
+    if [ -n "$ticket" ] && aside=$(find "${DRIVER_DIR:-$STATE_DIR/driver}" -maxdepth 1 -name "$ticket.stale-*" 2>/dev/null | sort | tail -1) && [ -n "$aside" ]; then
+      say "set aside: #$ticket's build record was moved to $aside — its draft PR will not resume until that record is back, or the draft is closed"
+      coord_shadow || bash "$NOTIFY" "record-set-aside:$ticket:$rid" "#$ticket's build record was set aside ($aside) and its draft PR now has no build: bring the record back or close the draft" >/dev/null 2>&1 || true
+    fi
   elif [ "$code" = "${DRIVER_E_ELSEWHERE:-36}" ]; then
     # Started in this project's repo by something other than this tick: nothing was claimed or cut.
     say "another repo's: run $rid was started here on #${ticket:-?}, which its repo label sends elsewhere — nothing was claimed or built; it stays ready"
