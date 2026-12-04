@@ -536,6 +536,10 @@ ticket_open_pr() { # <ticket> — echoes the number of its open PR, draft or not
     "$BRANCH_TICKET_JQ"'[.[] | select(.headRefName | branch_is_ticket($pre; $t)) | .number] | first // empty' 2>/dev/null)
   [ -n "$n" ] && printf '%s' "$n"
 }
+ticket_open_pr_draft() { # <ticket> — echoes true when its open PR is a draft
+  printf '%s' "${PRS:-[]}" | jq -r --arg pre "$BRANCH_PREFIX" --arg t "$1" \
+    "$BRANCH_TICKET_JQ"'[.[] | select(.headRefName | branch_is_ticket($pre; $t)) | .isDraft] | first // empty' 2>/dev/null
+}
 # ---- 4c. rebuild, don't repair -------------------------------------------------
 # Every open ticket PR that is stuck — a required check settled red, a clash, a draft
 # nothing builds — past coordinator.rebuildAfterMin is closed and its ticket queued fresh
@@ -670,6 +674,11 @@ spawn_pr_block() { # <ticket> <note> [clone] — the open-PR part of spawn_block
   fi
   if pr=$(ticket_open_pr "$t") && ! coord_unshipped_here "$t"; then
     if [ "$fpr" != "$pr" ]; then
+      # A DRAFT NOTHING BUILDS, WITH THE REBUILD OFF, WAITS FOR EVER (agent-harness#878):
+      # it cannot merge and nothing closes it. Said as that, every tick, not as a wait.
+      if [ "$(ticket_open_pr_draft "$t")" = true ] && [ "${REBUILD_AFTER_MIN:-60}" = 0 ]; then
+        echo "STUCK: its open PR #$pr is a draft no build on this machine holds, and the rebuild is off (coordinator.rebuildAfterMin 0) — nothing will ever resume it. Bring its build record back from the driver's <ticket>.stale-* copy, or close the draft"; return 0
+      fi
       echo "has an open PR #$pr — it merges, or is rebuilt fresh once it cannot (coordinator.rebuildAfterMin)"; return 0
     fi
     rebuild_fix_due "$t" "$note" || {
