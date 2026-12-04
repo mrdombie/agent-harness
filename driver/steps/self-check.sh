@@ -70,7 +70,9 @@ _driver_ticket_parts() {
   driver_state_bump "$t" ticket_miss
   printf '%s\n' "$out" | jq -R -s --arg t "$t" '
     [split("\n")[] | select(length > 0) | split("\t") as $r
-     | {id: ("ticket-" + $r[0] + "-" + ($r[1] | gsub("[^A-Za-z0-9._-]"; "-"))), gate: "ticket",
+     # "gate-" first: fix.json takes a gateFixes blockerId only when it starts so, and the fix
+     # step matches the answer to this id whole. Without it no answer could name this gate.
+     | {id: ("gate-ticket-" + $r[0] + "-" + ($r[1] | gsub("[^A-Za-z0-9._-]"; "-"))), gate: "ticket",
         command: ("#" + $t + " names " + $r[1]), exit: 1,
         output: ($r[2] + ". Deliver it in this change, as the ticket says.")}]' > "$findings" || return "$DRIVER_E_REFUSED"
   git -C "$wt" rev-parse HEAD > "$findings.head" 2>/dev/null

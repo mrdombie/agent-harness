@@ -52,6 +52,13 @@ want "it goes back" "$DRIVER_E_REWORK" "$rc"
 want_in "naming the path" 'src/new/Card.tsx' "$out"
 want_not_in "and not the one on the branch" 'names `src/Page.tsx`' "$out"
 want_in "the finding names it for fix" 'src/new/Card.tsx' "$(cat "$(driver_state_dir 301)/steps/self-check.findings.json")"
+# The fix step's answer names a gate by this id, and briefs/schemas/fix.json refuses one that
+# does not start "gate-": an id without it parked every build this gate sent back (maktura#22125).
+gate_id=$(jq -r '.[0].id' "$(driver_state_dir 301)/steps/self-check.findings.json")
+want "its id is one a fix answer may name" "gate-ticket-path-src-new-Card.tsx" "$gate_id"
+id_rule=$(jq -r '.properties.gateFixes.items.properties.blockerId.pattern' "$KIT_ROOT/briefs/schemas/fix.json")
+want "the fix answer's own rule for a gate id is read" "^gate-" "$id_rule"
+want "and the id passes it" "yes" "$(printf '%s' "$gate_id" | grep -Eq "$id_rule" && echo yes || echo no)"
 want_not_in "before any gate is paid for" 'lint ok' "$out"
 out=$(driver_step_self_check 301 2>&1); rc=$?
 want "a second miss parks" "$DRIVER_E_REFUSED" "$rc"
