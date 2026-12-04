@@ -1118,8 +1118,29 @@ driver_record_diverged() {
   [ -z "$rh" ] || [ -z "$ph" ] || [ "$ph" = "$rh" ] && return 0
   git -C "$where" cat-file -e "$ph^{commit}" 2>/dev/null \
     || git -C "$where" fetch -q origin "+refs/heads/$pb:refs/remotes/origin/$pb" 2>/dev/null || true
-  git -C "$where" merge-base --is-ancestor "$ph" "$rh" 2>/dev/null \
-    || printf 'the PR head %s is not in the record'"'"'s work (%s): it moved since' "$(printf '%s' "$ph" | cut -c1-8)" "$(printf '%s' "$rh" | cut -c1-8)"
+  git -C "$where" merge-base --is-ancestor "$ph" "$rh" 2>/dev/null && return 0
+  # THE BASE MERGED IN IS NOT SOMEBODY ELSE'S WORK (agent-harness#878). "Update branch"
+  # on a parked draft leaves a head the tree never fetched: the record's work plus a
+  # merge of the base. Called stale, the record went aside and the ticket could neither
+  # resume nor rebuild. The tree is brought up to that head and the build carries on.
+  driver_record_base_merged "$where" "$wt" "$rh" "$ph" && return 0
+  printf 'the PR head %s is not in the record'"'"'s work (%s): it moved since' "$(printf '%s' "$ph" | cut -c1-8)" "$(printf '%s' "$rh" | cut -c1-8)"
+}
+
+# driver_record_base_merged <repo> <worktree|""> <record head> <pr head> — 0 when the PR
+# head is the record's head plus nothing but the base branch merged in, and the record's
+# tree (when it has one) now stands at it. A commit on top that the base does not hold
+# is a person's, and a tree with unsaved work is not moved: both stay "moved since".
+driver_record_base_merged() {
+  local where="$1" wt="$2" rh="$3" ph="$4" base="${INTEGRATION_BRANCH:-develop}"
+  git -C "$where" merge-base --is-ancestor "$rh" "$ph" 2>/dev/null || return 1
+  # driver_bounded takes one command string, so each word is quoted for it.
+  GIT_TERMINAL_PROMPT=0 driver_bounded 60 "$(printf 'git -C %q fetch -q origin %q' "$where" "+refs/heads/$base:refs/remotes/origin/$base")" >/dev/null 2>&1 || true
+  git -C "$where" rev-parse -q --verify "refs/remotes/origin/$base" >/dev/null 2>&1 || return 1
+  [ -z "$(git -C "$where" rev-list --no-merges "$rh..$ph" "^refs/remotes/origin/$base" 2>/dev/null | head -1)" ] || return 1
+  [ -n "$wt" ] && [ -d "$wt" ] || return 0
+  [ -z "$(git -C "$wt" status --porcelain 2>/dev/null | head -1)" ] || return 1
+  git -C "$wt" merge -q --ff-only "$ph" >/dev/null 2>&1
 }
 
 # THE GRADE SCALE, and the one place it is named. Every reviewer and every agent
