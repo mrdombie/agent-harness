@@ -696,6 +696,31 @@ jq -n --arg h "$(git -C "$REPO" rev-parse HEAD)" '[{number:76, headRefName:"tkt-
 out=$(bt 514 --brief "$FIX/brief-k.md"); rc=$?
 want "the record's own draft at its own head: the build resumes" "$BUILD_TAIL" "$(tr '\n' ' ' < "$RAN" | sed 's/ $//')"
 want_not_in "and is not called stale"          'stale' "$out"
+# "Update branch" on the parked draft (agent-harness#878): the PR head is the record's
+# head plus the base merged in. Called stale, the record went aside and the ticket was
+# skipped for nine hours. The tree is brought up to it and the build resumes.
+park_at_compare 515
+driver_state_set 515 worktree "$REPO"
+was=$(git -C "$REPO" rev-parse HEAD); base_was=$(git -C "$FIX/origin" rev-parse develop)
+onbase=$(git -C "$REPO" commit-tree -p "$base_was" -m "work on the base" "$(git -C "$REPO" rev-parse "$base_was^{tree}")")
+git -C "$REPO" push -q origin "$onbase:refs/heads/develop"
+merged=$(git -C "$REPO" commit-tree -p "$was" -p "$onbase" -m "Merge develop into the draft" "$(git -C "$REPO" rev-parse "$was^{tree}")")
+jq -n --arg h "$merged" '[{number:77, headRefName:"tkt-515/work", headRefOid:$h, isDraft:true, mergeStateStatus:"CLEAN"}]' > "$FIX/gh/prs.json"
+out=$(bt 515 --brief "$FIX/brief-k.md"); rc=$?
+want "the base merged into the draft: the build resumes" "$BUILD_TAIL" "$(tr '\n' ' ' < "$RAN" | sed 's/ $//')"
+want_not_in "and is not called stale"          'stale' "$out"
+want "and the tree stands at the PR's head"   "$merged" "$(git -C "$REPO" rev-parse HEAD)"
+want "no record is set aside"                  "0" "$(ls -d "$STATE/driver/515.stale-"* 2>/dev/null | wc -l | tr -d ' ')"
+git -C "$REPO" reset -q --hard "$was"
+# A person's commit on top of that merge is still theirs: stale, as before.
+park_at_compare 516
+driver_state_set 516 worktree "$REPO"
+theirs=$(git -C "$REPO" commit-tree -p "$merged" -m "a person's commit" "$(git -C "$REPO" rev-parse "$merged^{tree}")")
+jq -n --arg h "$theirs" '[{number:78, headRefName:"tkt-516/work", headRefOid:$h, isDraft:true, mergeStateStatus:"CLEAN"}]' > "$FIX/gh/prs.json"
+out=$(bt 516 --brief "$FIX/brief-k.md"); rc=$?
+want_in "a person's commit on top of the merge: stale" 'record is stale.*moved since' "$out"
+want "and the tree is not moved"               "$was" "$(git -C "$REPO" rev-parse HEAD)"
+git -C "$REPO" push -q -f origin "$base_was:refs/heads/develop"; git -C "$REPO" fetch -q origin
 
 echo "--- the open PRs come from the shared copy while it is young ---"
 reset_fakes; jq -n '[{number:78, headRefName:"tkt-517-x", isDraft:false}]' > "$FIX/gh/prs.json"; : > "$GH_LOG"; rm -f "$STATE/swarm/prs.json"
