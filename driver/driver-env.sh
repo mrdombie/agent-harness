@@ -1134,7 +1134,8 @@ driver_record_diverged() {
 driver_record_base_merged() {
   local where="$1" wt="$2" rh="$3" ph="$4" base="${INTEGRATION_BRANCH:-develop}"
   git -C "$where" merge-base --is-ancestor "$rh" "$ph" 2>/dev/null || return 1
-  git -C "$where" fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" 2>/dev/null || true
+  # driver_bounded takes one command string, so each word is quoted for it.
+  GIT_TERMINAL_PROMPT=0 driver_bounded 60 "$(printf 'git -C %q fetch -q origin %q' "$where" "+refs/heads/$base:refs/remotes/origin/$base")" >/dev/null 2>&1 || true
   git -C "$where" rev-parse -q --verify "refs/remotes/origin/$base" >/dev/null 2>&1 || return 1
   [ -z "$(git -C "$where" rev-list --no-merges "$rh..$ph" "^refs/remotes/origin/$base" 2>/dev/null | head -1)" ] || return 1
   [ -n "$wt" ] && [ -d "$wt" ] || return 0
