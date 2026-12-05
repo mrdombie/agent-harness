@@ -221,4 +221,36 @@ grants "$(context "$KIT" "$TDIR/h/local.sh" "$TDIR/wide.json")" "Staging, Produc
   bad "remote check deleted, yet the forgery is still refused: the check proves nothing"
 publish "$TDIR/ok.json"
 
+# 6. Every part reaches a session whole. Claude Code (2.1.334, measured 2026-12-02)
+# swaps a SessionStart hook's context over 10,000 characters for a 2,000-character
+# preview, per hook. So: each part under the cap, and the parts hooks.json runs
+# rejoin to the whole text, with the pre-approved section appended too.
+CAP=10000
+slots(){ grep -oE 'hooks/standing-rules\.sh [0-9]+"' "$1" | grep -oE '[0-9]+' | sort -n | tr '\n' ' '; }
+S=$(slots "$KIT/hooks/hooks.json")
+[ -n "$S" ] && ok "hooks.json runs the rules in parts: $S" || bad "hooks.json runs no numbered rules part"
+# whole <hook> <fixture> <slots...>: the parts joined, in slot order.
+whole(){ local h=$1 f=$2; shift 2; place "$f"; local i; for i in "$@"; do
+  CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="$KIT" bash "$h" "$i" </dev/null | jq -j '.hookSpecificOutput.additionalContext // empty'; done; printf x; }
+for fx in "$TDIR/absent.json" "$TDIR/ok.json"; do
+  w=$(whole "$H" "$fx" $S); w=${w%x}
+  full=$(place "$fx"; CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="$KIT" bash "$H" </dev/null | jq -j '.hookSpecificOutput.additionalContext'; printf x); full=${full%x}
+  [ "$w" = "$full" ] && ok "$(basename "$fx"): the parts hooks.json runs rejoin to the whole text" ||
+    bad "$(basename "$fx"): the parts hooks.json runs lose text (${#w} of ${#full} chars)"
+  for i in $S; do
+    n=$(place "$fx"; CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="$KIT" bash "$H" "$i" </dev/null | jq -j '.hookSpecificOutput.additionalContext // empty' | wc -m | tr -d ' ')
+    [ "$n" -le "$CAP" ] && ok "$(basename "$fx"): part $i is $n chars, under the $CAP cap" ||
+      bad "$(basename "$fx"): part $i is $n chars: a session would see a 2,000-character preview"
+  done
+done
+# Death plants: one slot fewer loses text; a cap of 100,000 makes one part too big.
+# Only slot 1 run (hooks.json back to one hook) must lose text against the whole.
+full=$(place "$TDIR/absent.json"; CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="$KIT" bash "$H" </dev/null | jq -j '.hookSpecificOutput.additionalContext'; printf x); full=${full%x}
+w=$(whole "$H" "$TDIR/absent.json" 1); w=${w%x}
+[ -n "$w" ] && [ "$w" != "$full" ] && ok "one slot only: ${#w} of ${#full} chars, so the rejoin check is the guard" ||
+  bad "one slot only, yet the text rejoins or is empty: the check proves nothing"
+n=$(place "$TDIR/absent.json"; STANDING_RULES_PART_CAP=100000 CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="$KIT" bash "$H" 1 </dev/null | jq -j '.hookSpecificOutput.additionalContext' | wc -m | tr -d ' ')
+[ "$n" -gt "$CAP" ] && ok "packing disabled: part 1 is $n chars and the cap check would fail" ||
+  bad "packing disabled, yet part 1 is only $n chars: the cap check proves nothing"
+
 suite_end "$fail"

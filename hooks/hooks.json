@@ -6,7 +6,22 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}\"/hooks/standing-rules.sh",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}\"/hooks/standing-rules.sh 1",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}\"/hooks/standing-rules.sh 2",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}\"/hooks/standing-rules.sh 3",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}\"/hooks/standing-rules.sh 4",
             "timeout": 10
           },
           {
