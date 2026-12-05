@@ -203,6 +203,27 @@ age 280; pass
 want "  and an hour on it is rebuilt"            "1" "$(closes 73)"
 
 fi
+if suite_case "develop red by a stopped machine proves nothing: the PR's red is its own"; then
+# agent-harness#883: develop's run ended on the runner's shutdown, no test. A PR red on the
+# same check is not base-red: its clock runs like any red PR's.
+fresh; base unit:failure lint:success
+printf '[{"annotation_level":"failure","message":"The runner has received a shutdown signal. This can happen when the runner service is stopped."},{"annotation_level":"failure","message":"The operation was canceled."}]\n' \
+  > "$FIX/gh/api-repos_acme_widgets_check-runs_1_annotations_per_page_50.json"
+pr 77 101 head7 BLOCKED '[]' unit:FAILURE:7705 lint:SUCCESS:7706
+age 0; pass
+want_not_in "a stopped base run: not called base-red" 'PR #77 waits — base-red' "$OUT"
+want "  its clock runs, as for any red PR"       "77" "$(cut -f1 "$C/rebuild-clock.did.tsv" 2>/dev/null)"
+want "  the PR is not told it waits on develop"  "0" "$(grep -c 'issues/77/comments -X POST -f body=Not rebuilt' "$GH_LOG")"
+# A test failed on develop too: base-red, as before.
+fresh; base unit:failure lint:success
+printf '[{"annotation_level":"failure","message":"AssertionError: expected 1 to be 2"},{"annotation_level":"failure","message":"The operation was canceled."}]\n' \
+  > "$FIX/gh/api-repos_acme_widgets_check-runs_1_annotations_per_page_50.json"
+pr 78 101 head8 BLOCKED '[]' unit:FAILURE:7805 lint:SUCCESS:7806
+age 0; pass
+want_in "a test failed on develop too: base-red, as before" 'rebuild: PR #78 waits — base-red on unit' "$OUT"
+rm -f "$FIX/gh/api-repos_acme_widgets_check-runs_1_annotations_per_page_50.json"
+
+fi
 if suite_case "base-red, then develop green: brought up to date from develop once"; then
 fresh; base unit:failure lint:success
 U74="$FIX/gh/api-repos_acme_widgets_pulls_74_update-branch.json"; rm -f "$U74"
