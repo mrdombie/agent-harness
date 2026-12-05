@@ -185,6 +185,25 @@ _rebuild_base_latest_done() {
   return 1
 }
 
+# _rebuild_base_run_stopped <run-json> <cache-dir> — 0 when the base's red run ended on a
+# stopped machine and no test: every annotation it carries is the runner's own (a shutdown
+# signal, lost communication, a cancelled operation, a kill by signal 9). Such a run proves
+# nothing about a PR (agent-harness#883: three PRs red on their own code waited hours as
+# base-red while the CI machine killed every develop run). Unread, or any other annotation:
+# 1, and the run counts as the base's red, as before.
+REBUILD_STOPPED_RE='runner has received a shutdown signal|runner lost communication with the server|^The operation was canceled|exit code 137'
+_rebuild_base_run_stopped() {
+  local id f; id=$(jq -r '.id // empty' <<<"$1" 2>/dev/null); [ -n "$id" ] || return 1
+  f="$2/annotations-$id"
+  if [ ! -f "$f" ]; then
+    # gh-read-ok: unread annotations decide nothing — the run stays the base's red
+    swarm_gh api "repos/${REPO_SLUG:?}/check-runs/$id/annotations?per_page=50" 2>/dev/null \
+      | jq -r '.[]? | select(.annotation_level == "failure") | (.message // "") | split("\n")[0]' > "$f" 2>/dev/null || : > "$f"
+  fi
+  [ -s "$f" ] || return 1
+  ! grep -qvE "$REBUILD_STOPPED_RE" "$f"
+}
+
 # rebuild_base_red <ticket> <pr-json> [hold] [nb-json] [also-required-json] — 0 when the
 # PR's red is its own; else echoes why it waits: every failing required check failed on the
 # base's newest completed run too (base-red), or the base went green and it is updated
@@ -201,7 +220,9 @@ rebuild_base_red() {
     [ -n "$name" ] || continue
     names="$names${names:+, }$name"; [ -z "$rid" ] || case " $rids " in *" $rid "*) ;; *) rids="$rids${rids:+ }$rid" ;; esac
     r=$(_rebuild_base_latest_done "$base" "$name" "$c") && [ -n "$r" ] || { unread=1; continue; }
-    grep -qE '^(FAILURE|ERROR|TIMED_OUT)$' <<<"$(jq -r '.conclusion // ""' <<<"$r" 2>/dev/null)" || notred="$notred${notred:+, }$name"
+    grep -qE '^(FAILURE|ERROR|TIMED_OUT)$' <<<"$(jq -r '.conclusion // ""' <<<"$r" 2>/dev/null)" || { notred="$notred${notred:+, }$name"; continue; }
+    # A base run a stopped machine ended is no red of the base's: the PR's red is read as its own.
+    _rebuild_base_run_stopped "$r" "$c" && unread=1
   done <<<"$fails"
   if [ -z "$notred" ] && [ -z "$unread" ]; then
     if ! awk -F'\t' -v p="$n" -v h="$head" '$1 == p && $2 == h { f = 1 } END { exit !f }' "$REBUILD_BASE_RED" 2>/dev/null; then
