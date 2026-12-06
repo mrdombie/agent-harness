@@ -187,8 +187,10 @@ want_in "the stop and who moves it"           '^done=.*Stopped: build asked a qu
 want_in "a finished-at time on each row"      '^done=.*finished ' "$r"
 want_not_in "no success or shipped anywhere on the rows" '^done=.*([Ss]uccess|[Ss]hipped)' "$r"
 want_not_in "nor in the header"               '^donehead=.*([Ss]uccess|[Ss]hipped)' "$r"
-want_in "Merged today, counted"               '^mergedhead=Merged today · 2$' "$r"
-want_in "and linked"                          '^merged=.*href="https://github.com/acme/widgets/pull/3106".*merged ' "$r"
+# Owner, 2026-12-06: the list is every merge. Today's ride on the snapshot until the
+# history's own read lands; its heading is the all-time count, so no count until then.
+want_in "Merged, not Merged today"            '^mergedhead=Merged$' "$r"
+want_in "today's merges under Today, linked, with the time" "^merged=<div class=\"mgroup\" data-key=\"day-[0-9-]+\"><h3 class=\"mday\">Today <span>· 2</span></h3>.*href=\"https://github.com/acme/widgets/pull/3106\".*<span class=\"when\">$MERGED_HM</span>" "$r"
 
 echo "--- one batched read of PR states, kept, never per row ---"
 want "the closed list was read once"          "1" "$(grep -c 'pulls?state=closed' "$GH_LOG")"
@@ -221,7 +223,7 @@ want_not_in "not Starting, not unknown"       '^building=.*(Starting|unknown)' "
 
 echo "--- another machine's run is coloured from its heartbeat; grey only when the machine stops reporting ---"
 want "fresh activity, quiet about 30s"        "true" "$(printf '%s' "$s" | jq '.elsewhere[] | select(.ticket=="2301") | .quietSec >= 30 and .quietSec < 90')"
-want_in "a busy remote run is green, with its last line" '<div class="row build remote"><span class="dot ok"[^>]*></span><div class="main"> <div class="title">Ticket 2301.*<div class="line">build: task 3 of 5</div>' "$r"
+want_in "a busy remote run is green, with its last line" '<div class="row build remote"[^>]*><span class="dot ok"[^>]*></span><div class="main"> <div class="title">Ticket 2301.*<div class="line">build: task 3 of 5</div>' "$r"
 want_in "one quiet 20 min is stuck"           '<span class="dot stuck"[^>]*></span><div class="main"> <div class="title">Ticket 2302' "$r"
 # Past midnight the clock carries its day ("Fri 23 Oct 23:54", clockOf), so the day is optional here.
 want_in "a stale heartbeat is the grey ring, saying since when" "<span class=\"dot away\"[^>]*></span><div class=\"main\"> <div class=\"title\">Ticket 2303.*old-vm not reporting since ([A-Z][a-z]{2} [0-9]{1,2} [A-Z][a-z]{2} )?$(hhmm "$STALE_S")" "$r"
@@ -290,8 +292,8 @@ plant server.mjs "  guard('pr states', () => refreshPrStates(now))"
 rm -f "$STATE/swarm/pr-states.json"
 got=$(snap "$P" | jq -c '.mergedToday')
 [ "$got" = "null" ] && ok "planted: the PR-state read dropped → merged today reads $got → red" || bad "planted: the PR-state read dropped and the test cannot see it"
-plant index.html "  document.getElementById('merged').innerHTML = mergedList(s.mergedToday)"
-[ "$(page_render "$P" "$(snap)" | grep '^merged=' | grep -c 'pull/3106')" = 0 ] && ok "planted: the page drops Merged today → no link → red" || bad "planted: the page drops Merged today and the test cannot see it"
+plant index.html "  if (s.mergedToday) mergeRows(s.mergedToday.items)"
+[ "$(page_render "$P" "$(snap)" | grep '^merged=' | grep -c 'pull/3106')" = 0 ] && ok "planted: the page drops today's merges → no link → red" || bad "planted: the page drops today's merges and the test cannot see it"
 # The live and remote rows, re-planted against their own fixture.
 printf '{"run_id":"claim-2201-a","ticket":"2201","child_pid":%s,"started_at":"%s","log":"%s"}\n' \
   "$$" "$(iso $(( NOW_S - 3600 )))" "$STATE/logs/claim-2201-a.log" > "$STATE/runs/claim-2201-a.json"

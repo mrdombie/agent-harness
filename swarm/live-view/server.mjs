@@ -777,6 +777,166 @@ export function mergedTodayOf(v, now = Date.now()) {
   return { since: v.since, at: v.at, trunk: v.trunk || TRUNK, total: v.merged.total, items }
 }
 
+// ---- every merge into the trunk, newest first, a page at a time -------------
+// Owner, 2026-12-06: "merged today is always in the 24 hours the list should just be
+// everything". The forge's search cannot sort by merge time and stops at 1000
+// results, so the history is read one local day at a time (merged:<from>..<to>,
+// every page of that day), sorted here, and a page is whole days back from a
+// cursor day until it holds MERGED_PAGE rows. A past day never changes, so it is
+// kept for good; today is kept MERGED_TODAY_MS. The all-time count is the search
+// total of every merge into the trunk. Reads happen only when the page asks
+// (/api/merged), in the background; the request answers from what is kept.
+const MERGED_FILE = process.env.SWARM_MERGED_FILE || path.join(path.dirname(BOARD_FILE), 'merged-history.json')
+const MERGED_PAGE = Math.max(1, Number(process.env.SWARM_MERGED_PAGE || 100))
+const MERGED_SCAN_DAYS = Math.max(1, Number(process.env.SWARM_MERGED_SCAN_DAYS || 31))
+const MERGED_TODAY_MS = Math.max(30_000, Number(process.env.SWARM_MERGED_TODAY_MS || PR_STATES_MS))
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+const dayOf = (s) => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d) }
+export const prevDay = (s) => { const d = dayOf(s); d.setDate(d.getDate() - 1); return localDay(d.getTime()) }
+// The instants a local day runs between, as the search reads them.
+export function dayWindow(s) {
+  const a = dayOf(s), b = new Date(a); b.setDate(b.getDate() + 1)
+  return { from: iso(a.getTime()), to: iso(b.getTime() - 1000), endMs: b.getTime() }
+}
+const mergedQ = (repo, trunk, extra) => `repo:${repo} is:pr is:merged base:${trunk}${extra ? ' ' + extra : ''}`
+const SEARCH_JQ = '{total: .total_count, items: [.items[] | {number, title, mergedAt: (.pull_request.merged_at // .closed_at)}]}'
+// One day's merges, page n of the search; the count of every merge up to a moment.
+export const mergedDayArgs = (repo, day, page = 1, trunk = TRUNK) => {
+  const w = dayWindow(day)
+  return ['api', 'search/issues', '-X', 'GET', '-f', `q=${mergedQ(repo, trunk, `merged:${w.from}..${w.to}`)}`,
+    '-f', 'per_page=100', '-f', `page=${page}`, '--jq', SEARCH_JQ]
+}
+export const mergedCountArgs = (repo, upTo, trunk = TRUNK) =>
+  ['api', 'search/issues', '-X', 'GET', '-f', `q=${mergedQ(repo, trunk, upTo ? `merged:<=${upTo}` : '')}`, '-f', 'per_page=1', '--jq', '{total: .total_count}']
+
+let mergedKept = null
+function mergedStore() {
+  if (mergedKept && mergedKept.repo === REPO && mergedKept.trunk === TRUNK) return mergedKept
+  let j = null
+  try { j = JSON.parse(fs.readFileSync(MERGED_FILE, 'utf8')) } catch {}
+  mergedKept = j && j.repo === REPO && j.trunk === TRUNK && j.days && j.upTo ? j : { repo: REPO, trunk: TRUNK, total: null, days: {}, upTo: {} }
+  return mergedKept
+}
+function mergedSave() {
+  try {
+    fs.mkdirSync(path.dirname(MERGED_FILE), { recursive: true })
+    fs.writeFileSync(MERGED_FILE + '.tmp', JSON.stringify(mergedKept))
+    fs.renameSync(MERGED_FILE + '.tmp', MERGED_FILE)
+  } catch (e) { warn('merged cache', e) }
+}
+// A day read after it ended is final; today's read is good for MERGED_TODAY_MS.
+const dayGood = (rec, day, now) => !!rec && (Date.parse(rec.at) >= dayWindow(day).endMs || now - Date.parse(rec.at) < MERGED_TODAY_MS)
+const totalGood = (t, now) => !!t && Number.isInteger(t.n) && now - Date.parse(t.at) < MERGED_TODAY_MS
+
+// The page from what is kept: null when a read is still owed.
+export function mergedPageKept(before, now = Date.now()) {
+  const st = mergedStore(), today = localDay(now)
+  const start = before && DAY_RE.test(before) && before <= today ? before : today
+  if (!totalGood(st.total, now) && !(st.total && start !== today)) return null
+  const total = st.total.n
+  // Every merge up to the end of the start day: today's is the whole total.
+  const upTo = start === today ? { n: total } : st.upTo[start]
+  if (!upTo || (start !== today && !(Date.parse(upTo.at) >= dayWindow(start).endMs))) return null
+  const items = []
+  let day = start, scanned = 0
+  while (items.length < upTo.n && items.length < MERGED_PAGE && scanned < MERGED_SCAN_DAYS) {
+    const rec = st.days[day]
+    if (!dayGood(rec, day, now)) return null
+    items.push(...rec.items)
+    day = prevDay(day); scanned++
+  }
+  items.sort((a, b) => String(b.mergedAt).localeCompare(String(a.mergedAt)))
+  const done = items.length >= upTo.n
+  return { trunk: TRUNK, total, from: start, items, next: done ? null : day, done }
+}
+
+// What a page still needs read, in order: the count, then each day it reaches.
+function mergedOwed(before, now) {
+  const st = mergedStore(), today = localDay(now)
+  const start = before && DAY_RE.test(before) && before <= today ? before : today
+  if (!totalGood(st.total, now)) return { kind: 'total' }
+  const upTo = start === today ? { n: st.total.n } : st.upTo[start]
+  if (!upTo || (start !== today && !(Date.parse(upTo.at) >= dayWindow(start).endMs))) return { kind: 'upTo', day: start }
+  let day = start, scanned = 0, have = 0
+  while (have < upTo.n && have < MERGED_PAGE && scanned < MERGED_SCAN_DAYS) {
+    const rec = st.days[day]
+    if (!dayGood(rec, day, now)) return { kind: 'day', day }
+    have += rec.items.length
+    day = prevDay(day); scanned++
+  }
+  return null
+}
+
+// Reads one owed thing; resolves when it is kept. Rejects when the forge is held or fails.
+function mergedRead(owe, now, ask) {
+  const st = mergedStore()
+  const at = iso(now)
+  if (owe.kind === 'total') {
+    return ask(mergedCountArgs(REPO, null)).then((out) => {
+      const j = JSON.parse(out)
+      if (!Number.isInteger(j.total)) throw new Error('merged total')
+      st.total = { n: j.total, at }
+    })
+  }
+  if (owe.kind === 'upTo') {
+    return ask(mergedCountArgs(REPO, dayWindow(owe.day).to)).then((out) => {
+      const j = JSON.parse(out)
+      if (!Number.isInteger(j.total)) throw new Error('merged count')
+      st.upTo[owe.day] = { n: j.total, at }
+    })
+  }
+  // Every page of the day: past 10 pages the forge stops answering, and no day merges 1000.
+  const rows = new Map()
+  const page = (n) => ask(mergedDayArgs(REPO, owe.day, n)).then((out) => {
+    const j = JSON.parse(out)
+    if (!Number.isInteger(j.total) || !Array.isArray(j.items)) throw new Error('merged day')
+    for (const i of j.items) if (i && i.number != null) rows.set(String(i.number), { number: String(i.number), title: plainTitle(i.title), mergedAt: i.mergedAt || null })
+    if (j.items.length && rows.size < j.total && n < 10) return page(n + 1)
+  })
+  return page(1).then(() => { st.days[owe.day] = { at, items: [...rows.values()] } })
+}
+
+function mergedAsk(args) {
+  return new Promise((resolve, reject) => {
+    if (!REPO) return reject(new Error('no repo'))
+    if (allowanceLow() || ghHeld(args)) return reject(Object.assign(new Error('held'), { held: true }))
+    noteGh(args)
+    if (process.env.SWARM_PROGRESS_SYNC) {
+      try { resolve(execFileSync(GH, args, { timeout: 60_000, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })) } catch (e) { reject(e) }
+      return
+    }
+    runChild('merged', GH, args, { timeout: 60_000, maxBuffer: 16 * 1024 * 1024 }, (err, out) => (err ? reject(err) : resolve(out)))
+  })
+}
+
+// Reads what the page owes, one call at a time, then answers it. One fill in flight per cursor.
+const mergedFilling = new Map()
+export function mergedPage(before = null, now = Date.now(), ask = mergedAsk) {
+  const key = before || 'newest'
+  if (mergedFilling.has(key)) return mergedFilling.get(key)
+  const step = (n) => {
+    const owe = mergedOwed(before, now)
+    if (!owe) return Promise.resolve(mergedPageKept(before, now))
+    if (n > MERGED_SCAN_DAYS + 4) return Promise.reject(new Error('merged: too many reads'))
+    return mergedRead(owe, now, ask).then(() => { mergedSave(); return step(n + 1) })
+  }
+  const p = step(0).finally(() => mergedFilling.delete(key))
+  mergedFilling.set(key, p)
+  return p
+}
+// The request's answer: the kept page, or "pending" with a read started behind it.
+let mergedHeldAt = 0
+export function mergedAnswer(before, now = Date.now()) {
+  if (!REPO) return { error: 'no repository is set' }
+  const kept = mergedPageKept(before, now)
+  if (kept) return kept
+  const held = now - mergedHeldAt < 30_000
+  if (!held) mergedPage(before, now).catch((e) => { if (e && e.held) mergedHeldAt = Date.now(); else warn('merged', e) })
+  // A count kept from before still heads the list while the rest is read.
+  const st = mergedStore()
+  return { pending: true, held, trunk: TRUNK, total: st.total ? st.total.n : null }
+}
+
 let boardTried = 0, boardBusy = false
 // A file read under another scope (an older page, a changed setting) is not fresh.
 const sameScope = (file, key = scopeClause()) => { const j = readJsonCached(file); return !!j && j.scope === key }
@@ -1592,6 +1752,17 @@ export function serve(port = PORT) {
         res.end(JSON.stringify({ error: String(e && e.message || e) }))
         return
       }
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      res.end(body)
+      return
+    }
+    // Every merge into the trunk, a page at a time: /api/merged, then ?before=<day> for older.
+    if (req.url === '/api/merged' || String(req.url).startsWith('/api/merged?')) {
+      let body
+      try {
+        const before = new URL(req.url, 'http://x').searchParams.get('before')
+        body = JSON.stringify(mergedAnswer(before))
+      } catch (e) { body = JSON.stringify({ error: String(e && e.message || e) }) }
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       res.end(body)
       return

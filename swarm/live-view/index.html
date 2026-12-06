@@ -16,11 +16,15 @@
   --ink:#f4f6ff; --ink2:#c3c9f0; --ink3:#8d95c9;
   --gold:#ffd23f; --good:#4fe36b; --warn:#ffa82e; --bad:#ff4d5e; --cyan:#5fe0ff; --pink:#ff7ad9;
   --px:'Press Start 2P',ui-monospace,monospace; --rd:'Pixelify Sans',ui-monospace,monospace;
+  /* one fluid scale: spacing and type grow with the window instead of jumping at breakpoints */
+  --gap:clamp(12px,0.6rem + 1vw,30px); --pad:clamp(10px,0.4rem + 1.4vw,40px);
+  --fs:clamp(16px,0.85rem + 0.25vw,19px); --fs-s:clamp(14px,0.78rem + 0.2vw,16px);
+  --fig:clamp(15px,0.6rem + 0.9vw,26px); --h1:clamp(11px,0.45rem + 0.6vw,18px);
   color-scheme:dark;
 }
 *{box-sizing:border-box}
 html{background:var(--night)}
-body{margin:0;color:var(--ink);font:18px/1.35 var(--rd);padding-inline:16px;min-height:100vh;
+body{margin:0;color:var(--ink);font:var(--fs)/1.35 var(--rd);padding-inline:var(--pad);min-height:100vh;
   background:
     radial-gradient(1px 1px at 12% 18%,#fff8 50%,transparent 51%),
     radial-gradient(1px 1px at 68% 9%,#fff6 50%,transparent 51%),
@@ -33,37 +37,50 @@ body{margin:0;color:var(--ink);font:18px/1.35 var(--rd);padding-inline:16px;min-
 body::after{content:'';position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,#0000 0 2px,#0000001f 2px 3px);z-index:9}
 a{color:var(--cyan);text-decoration:none} a:hover{text-decoration:underline}
 a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-.page{max-width:1360px;margin:0 auto;padding-block:18px 48px}
+.page{width:100%;max-width:200rem;margin:0 auto;padding-block:clamp(10px,1.5vw,24px) 48px}
 
 /* the window: the one container on the page */
 .win{position:relative;background:linear-gradient(180deg,var(--win) 0%,var(--win2) 100%);
   border:3px solid var(--winedge);box-shadow:0 0 0 3px var(--windark),inset 0 0 0 3px var(--winmid),6px 6px 0 3px #00000080;
-  padding:18px 16px 14px;margin:0 0 22px}
+  padding:18px clamp(10px,1.2vw,20px) 14px;margin:0 0 calc(var(--gap) + 6px)}
 .win>h2,.win>details>summary.wh{position:absolute;top:-14px;left:12px;margin:0;background:var(--windark);border:3px solid var(--winedge);
   padding:5px 9px;font:10px/1 var(--px);letter-spacing:.06em;text-transform:uppercase;color:var(--gold);white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}
 .win.red{background:linear-gradient(180deg,#8a1b2c 0%,#4a0a18 100%)}
 .win.red>h2{color:#fff}
 .win.dim{background:linear-gradient(180deg,#232a5a 0%,#141936 100%)}
 
-header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin:6px 0 26px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin:6px 0 calc(var(--gap) + 6px)}
 .logo{display:flex;align-items:center;gap:12px}
-h1{font:16px/1.3 var(--px);margin:0;color:var(--gold);text-shadow:3px 3px 0 #b5361a,6px 6px 0 #000}
+h1{font:var(--h1)/1.3 var(--px);margin:0;color:var(--gold);text-shadow:3px 3px 0 #b5361a,6px 6px 0 #000}
 .meta{color:var(--ink3);font:10px/1.6 var(--px)}
+/* the live pulse: one beat each time fresh figures arrive; red and still when contact is lost */
+.live{display:inline-flex;align-items:center;gap:8px}
+.pulse{width:10px;height:10px;flex:none;background:var(--good);box-shadow:0 0 0 2px var(--windark)}
+.pulse.beat{animation:beat 1.2s steps(6)}
+.pulse.lost{background:var(--bad)}
+@keyframes beat{0%{box-shadow:0 0 0 2px var(--windark),0 0 0 2px #4fe36bcc}100%{box-shadow:0 0 0 2px var(--windark),0 0 0 12px #4fe36b00}}
 .meta.stale{color:var(--bad);animation:blink 1s steps(2) infinite}
 @keyframes blink{50%{opacity:.25}}
 
 /* the HUD: five figures across the top */
-.hud{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-bottom:26px}
+.hud{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11.5rem),1fr));gap:var(--gap);margin-bottom:calc(var(--gap) + 6px)}
 .stat{background:linear-gradient(180deg,var(--win) 0%,var(--win2) 100%);border:3px solid var(--winedge);
   box-shadow:0 0 0 3px var(--windark),inset 0 0 0 3px var(--winmid),5px 5px 0 3px #00000080;padding:12px 12px 10px;min-width:0}
 .stat .k{display:block;font:9px/1.4 var(--px);color:var(--ink2);text-transform:uppercase;letter-spacing:.04em}
-.stat b{display:block;font:22px/1.3 var(--px);color:var(--ink);margin-top:8px;white-space:nowrap}
+.stat b{display:block;font:var(--fig)/1.3 var(--px);color:var(--ink);margin-top:8px;white-space:nowrap}
 .stat b small{font-size:11px;color:var(--ink3)}
-.stat .s{display:block;font-size:15px;color:var(--ink3);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat .s{display:block;font-size:var(--fs-s);color:var(--ink3);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stat.go b{color:var(--good)} .stat.alert b{color:var(--bad)} .stat.gold b{color:var(--gold)} .stat.cool b{color:var(--cyan)}
 
-.grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:0 26px;align-items:start}
+/* the columns: one on a phone, two on a laptop, three on a wide screen (the side splits) */
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:0 var(--gap);align-items:start}
 .col{min-width:0}
+.side{display:grid;grid-template-columns:minmax(0,1fr);gap:0 var(--gap);align-items:start}
+@media (min-width:64rem){.grid{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}}
+@media (min-width:110rem){.grid{grid-template-columns:minmax(0,1.1fr) minmax(0,1.9fr)}.side{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* below the columns: the release across, the rest side by side where they fit */
+.lower{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,30rem),1fr));gap:0 var(--gap);align-items:start}
+.lower>.wide{grid-column:1/-1}
 
 /* the hold: a flashing warning window */
 .banner{display:flex;gap:14px;align-items:flex-start;background:linear-gradient(180deg,#a3122a,#5a0716);border:3px solid #fff;
@@ -82,8 +99,8 @@ h1{font:16px/1.3 var(--px);margin:0;color:var(--gold);text-shadow:3px 3px 0 #b53
 .row:first-child{border-top:0;padding-top:2px}
 .row .main{min-width:0;flex:1}
 .title{font-weight:600;line-height:1.25;color:var(--ink)}
-.row .title{font-size:19px;overflow-wrap:anywhere}
-.sub{color:var(--ink3);font-size:16px}
+.row .title{font-size:calc(var(--fs) + 1px);overflow-wrap:anywhere}
+.sub{color:var(--ink3);font-size:var(--fs-s)}
 .sub a{color:var(--cyan)}
 .row .line{color:var(--ink2);font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
 .row .step{font-size:16px;color:var(--ink2);margin-top:3px}
@@ -109,8 +126,27 @@ h1{font:16px/1.3 var(--px);margin:0;color:var(--gold);text-shadow:3px 3px 0 #b53
 .row.next .step{font-size:15px}
 .row.next .pf{color:var(--pink)}
 
+/* a row that just arrived slides in and glows gold for a moment; older rows loaded on scroll only fade in */
+.enter{animation:rowin .4s steps(4),glow 2.4s steps(8)}
+.fadein{animation:fade .4s steps(4)}
+@keyframes rowin{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes glow{0%,30%{background:#ffd23f33;box-shadow:inset 3px 0 0 var(--gold)}100%{background:transparent;box-shadow:inset 3px 0 0 transparent}}
+.bar>i{transition:width .8s steps(8)}
+
+/* every merge: grouped by day, newest first, more read in as the list scrolls */
+.mlist{max-height:clamp(22rem,72vh,64rem);overflow:auto;scrollbar-color:var(--winmid) transparent;margin-right:-6px;padding-right:6px}
+.mday{position:sticky;top:0;z-index:1;margin:0;padding:8px 4px 6px;background:var(--win);font:9px/1.6 var(--px);color:var(--gold);text-transform:uppercase;letter-spacing:.04em;border-bottom:2px solid #ffffff26}
+.mday span{color:var(--ink3)}
+.mgroup+.mgroup .mday{margin-top:6px}
+.row.merged{padding:7px 4px}
+.row.merged .title{font-size:var(--fs);font-weight:400}
+.row.merged .when{flex:none;font:9px/2 var(--px);color:var(--ink3)}
+.mmore{color:var(--ink3);font-size:var(--fs-s);padding:12px 4px 4px;text-align:center}
+.mmore.wait::after{content:'';display:inline-block;width:8px;height:8px;margin-left:8px;background:var(--gold);animation:blink 1s steps(2) infinite}
+
 /* the coordinator's log */
-.feed{list-style:none;margin:0;padding:0;max-height:430px;overflow:auto;scrollbar-color:var(--winmid) transparent}
+.feed{list-style:none;margin:0;padding:0;max-height:clamp(18rem,50vh,40rem);overflow:auto;scrollbar-color:var(--winmid) transparent}
 .feed li{display:grid;grid-template-columns:62px 20px minmax(0,1fr);gap:6px;padding:5px 0;border-top:2px dashed #ffffff1c;font-size:16px;line-height:1.3}
 .feed li:first-child{border-top:0}
 .feed .t{font:9px/2 var(--px);color:var(--ink3)}
@@ -187,22 +223,17 @@ tr:first-child td{border-top:0}
 footer{color:var(--ink3);font-size:15px;line-height:1.7}
 .disklow{color:var(--bad);font-weight:600} .diskheld{color:var(--warn);font-weight:600} .behind{color:var(--warn);font-weight:600}
 
-@media (max-width:1100px){.grid{grid-template-columns:minmax(0,1fr)}.hud{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:620px){
-  body{font-size:17px}
-  .hud{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-  .stat b{font-size:16px}
-  h1{font-size:12px}
-  .win{padding:18px 12px 12px}
+  .hud{grid-template-columns:repeat(2,minmax(0,1fr))}
   .feed li{grid-template-columns:54px 18px minmax(0,1fr)}
   .sprite{width:32px;height:32px}
 }
-@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <div class="page">
-  <header><div class="logo"><svg class="sprite" id="logo" viewBox="0 0 12 12" width="36" height="36" aria-hidden="true"></svg><h1>Coordinator, live</h1></div><span class="meta" id="meta">loading…</span></header>
+  <header><div class="logo"><svg class="sprite" id="logo" viewBox="0 0 12 12" width="36" height="36" aria-hidden="true"></svg><h1>Coordinator, live</h1></div><span class="live"><span class="pulse" id="pulse" aria-hidden="true"></span><span class="meta" id="meta">loading…</span></span></header>
   <div class="hud" id="hud"></div>
   <div class="banner" id="hold" role="status" hidden></div>
   <p class="sub" id="processfirst" hidden></p>
@@ -211,21 +242,128 @@ footer{color:var(--ink3);font-size:15px;line-height:1.7}
       <section class="win"><h2 id="buildinghead">Building now</h2><div id="building"></div></section>
       <section class="win"><h2 id="nexthead">Coming up next</h2><div id="next"></div></section>
     </div>
-    <div class="col">
-      <section class="win red" id="needswin"><h2 id="needshead">Needs you</h2><div id="needs"></div></section>
-      <section class="win dim"><h2 id="feedhead">What the coordinator did</h2><div id="feed"></div></section>
-      <section class="win"><h2 id="mergedhead">Merged today</h2><div id="merged"></div></section>
+    <div class="col side">
+      <div class="col">
+        <section class="win red" id="needswin"><h2 id="needshead">Needs you</h2><div id="needs"></div></section>
+        <section class="win dim"><h2 id="feedhead">What the coordinator did</h2><div id="feed"></div></section>
+      </div>
+      <section class="win"><h2 id="mergedhead">Merged</h2><div class="mlist" id="mergedbox"><div id="merged"></div><div class="mmore" id="mergedmore"></div></div></section>
     </div>
   </div>
-  <section class="win headline" id="headline"><div class="ptitle">Release progress</div><div class="big">Release: counting…</div></section>
+  <div class="lower">
+  <section class="win headline wide" id="headline"><div class="ptitle">Release progress</div><div class="big">Release: counting…</div></section>
   <section class="win"><h2>Today</h2><div class="today" id="today"><span class="empty">Not read yet.</span></div></section>
   <section class="win"><h2 id="measureshead">How the build is doing</h2><div id="measures"><p class="empty">Not measured yet.</p></div></section>
-  <section class="win dim"><details class="fold" id="donefold"><summary class="wh" id="donehead">Finished recently</summary>
+  <section class="win dim wide"><details class="fold" id="donefold"><summary class="wh" id="donehead">Finished recently</summary>
     <div class="tablewrap foldbody"><table id="done"></table></div></details></section>
-  <section class="win dim"><h2>Machine</h2><footer id="machine">Machine: not read yet.</footer></section>
+  <section class="win dim wide"><h2>Machine</h2><footer id="machine">Machine: not read yet.</footer></section>
+  </div>
 </div>
 <script>
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
+// ---- drawing in place --------------------------------------------------------
+// Each part of the page is still written as HTML, but the page is patched to it,
+// not replaced: a row whose data-key is already there is kept and only what
+// changed on it moves, so nothing flickers, a scrolled list stays where it was and
+// an opened fold stays open. A row that is new slides in; a figure that changes
+// counts to its new value. Without a real DOM (the suites' renderer) it writes HTML.
+const LIVE = typeof document.createElement === 'function' && typeof requestAnimationFrame === 'function'
+const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+const keyOf = (n) => (n.nodeType === 1 ? n.getAttribute('data-key') : null)
+// A number in a line of text counts from its old value to its new one, the rest unchanged.
+const NUM = /\d[\d,]*/g
+function setText(node, next){
+  const prev = node.nodeValue
+  if (prev === next) return
+  if (node.__tw) cancelAnimationFrame(node.__tw)
+  const a = prev.match(NUM) || [], b = next.match(NUM) || []
+  const padded = [...a, ...b].some((x) => x.length > 1 && x[0] === '0')
+  if (!LIVE || calm() || padded || !a.length || a.length !== b.length || prev.replace(NUM, '#') !== next.replace(NUM, '#')) { node.nodeValue = next; return }
+  const n = (x) => Number(x.replace(/,/g, ''))
+  const from = a.map(n), to = b.map(n), t0 = performance.now(), ms = 650
+  const frame = (t) => {
+    const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3)
+    let i = 0
+    node.nodeValue = k >= 1 ? next : next.replace(NUM, (m) => {
+      const v = Math.round(from[i] + (to[i] - from[i]) * e), comma = m.includes(',') || a[i].includes(',')
+      i++
+      return comma ? v.toLocaleString() : String(v)
+    })
+    node.__tw = k < 1 ? requestAnimationFrame(frame) : 0
+  }
+  node.__tw = requestAnimationFrame(frame)
+}
+// Classes the page adds itself and the HTML never carries: kept through a patch.
+const OWN = ['enter', 'fadein']
+function syncAttrs(from, to){
+  for (const { name } of [...from.attributes]) {
+    if (to.hasAttribute(name) || (name === 'open' && from.tagName === 'DETAILS')) continue
+    from.removeAttribute(name)
+  }
+  for (const { name, value } of [...to.attributes]) {
+    if (name === 'open' && from.tagName === 'DETAILS') continue
+    let v = value
+    if (name === 'class') v = [value, ...OWN.filter((c) => from.classList.contains(c))].join(' ').trim()
+    if (from.getAttribute(name) !== v) from.setAttribute(name, v)
+  }
+}
+function same(a, b){
+  if (a.nodeType !== b.nodeType) return false
+  if (a.nodeType !== 1) return true
+  return a.tagName === b.tagName && keyOf(a) === keyOf(b)
+}
+function morphNode(from, to, fresh){
+  if (from.nodeType === 3 || from.nodeType === 8) { if (from.nodeValue !== to.nodeValue) setText(from, to.nodeValue); return }
+  syncAttrs(from, to)
+  morphKids(from, to, fresh)
+}
+function morphKids(parent, next, fresh){
+  const old = [...parent.childNodes], keyed = new Map()
+  for (const n of old) { const k = keyOf(n); if (k) keyed.set(k, n) }
+  const used = new Set()
+  let at = 0, placed = 0
+  for (const want of [...next.childNodes]) {
+    const k = keyOf(want)
+    let have = null
+    if (k) have = keyed.get(k) || null
+    else {
+      while (at < old.length && (used.has(old[at]) || keyOf(old[at]))) at++
+      if (at < old.length && same(old[at], want)) have = old[at]
+    }
+    const ref = parent.childNodes[placed++] || null
+    if (have && !used.has(have)) {
+      used.add(have)
+      if (have !== ref) parent.insertBefore(have, ref)
+      morphNode(have, want, fresh)
+    } else {
+      const node = document.importNode(want, true)
+      if (k && fresh) { const c = fresh(want); if (c && !calm()) node.classList.add(c) }
+      parent.insertBefore(node, ref)
+      used.add(node)
+    }
+  }
+  for (const n of old) if (!used.has(n)) n.remove()
+}
+const tpl = LIVE ? document.createElement('template') : null
+// put(id, html): the element patched to the html. A row new since the first paint
+// slides in; `fresh(node)` picks its class instead ('enter', 'fadein' or nothing).
+function put(id, html, fresh){
+  const el = document.getElementById(id)
+  if (!el) return
+  if (!LIVE) { el.innerHTML = html; return }
+  tpl.innerHTML = html
+  const first = !el.__painted
+  el.__painted = true
+  morphKids(el, tpl.content, first ? null : (fresh || (() => 'enter')))
+}
+// text(id, s): a heading's words, its count moving to the new figure.
+function text(id, s){
+  const el = document.getElementById(id)
+  if (!el) return
+  if (!LIVE || el.childNodes.length !== 1 || el.firstChild.nodeType !== 3) { el.textContent = s; return }
+  setText(el.firstChild, s)
+}
+
+const esc =(s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
 const ago = (sec) => sec == null ? '—' : sec < 60 ? `${sec}s ago` : sec < 3600 ? `${Math.round(sec/60)} min ago` : `${Math.round(sec/3600)} h ago`
 const dur = (min) => min < 60 ? `${min} min` : `${Math.floor(min/60)} h ${min%60} min`
 let repo = ''
@@ -248,7 +386,7 @@ function holdBanner(h){
       + (h.rechecked ? `Last re-checked ${esc(when(h.rechecked))}: ${esc(h.recheck || 'still at the limit')}. ` : '')
       + 'Work already running carries on.'
     : `${esc(h.reason || '')}${h.reason ? '. ' : ''}Work already running carries on.`
-  el.innerHTML = `<span class="dot"></span><div><b>${head}</b><span>${sub}</span></div>`
+  put('hold', `<span class="dot"></span><div><b>${head}</b><span>${sub}</span></div>`)
   el.hidden = false
 }
 
@@ -292,7 +430,7 @@ function remoteRow(a){
     : a.quietSec == null ? `${esc(a.host)} reports no activity for this run yet`
     : last ? esc(last) : 'No activity reported yet'
   const tip = cls === 'away' ? 'no activity reported from its machine' : `last active ${ago(a.quietSec)}`
-  return `<div class="row build remote"><span class="dot ${cls}" title="${esc(tip)}"></span><div class="main">
+  return `<div class="row build remote" data-key="b-${esc(a.ticket)}"><span class="dot ${cls}" title="${esc(tip)}"></span><div class="main">
     <div class="title">${tagOf(a)}${esc(a.short || a.title)} <span class="sub">${ticketLink(a.ticket)}</span></div>
     <div class="step">${[machineOf(a.host), step, time].filter(Boolean).join(' · ')}</div>
     <div class="line">${line}</div></div></div>`
@@ -315,7 +453,7 @@ function pips(p){
 }
 // A build started here by hand, outside the queue: it holds a place, and its steps live in its own log.
 function outsideRow(a){
-  return `<div class="row build outside"><span title="started outside the queue">${sprite('away')}</span><div class="main">
+  return `<div class="row build outside" data-key="b-${esc(a.ticket)}"><span title="started outside the queue">${sprite('away')}</span><div class="main">
     <div class="title">${tagOf(a)}${esc(a.short || a.title)} <span class="sub">${ticketLink(a.ticket)}</span></div>
     <div class="step">${machineOf(a.host)} · <b>Started outside the queue</b></div>
     <div class="line">Run by hand, so the coordinator counts its place but does not report its steps</div></div></div>`
@@ -325,7 +463,7 @@ function buildRow(a){
   if (a.remote) return remoteRow(a)
   const cls = quietCls(a.quietSec ?? 99999)
   const last = a.steps?.length ? a.steps[a.steps.length - 1].text : 'No activity yet'
-  return `<div class="row build"><span title="last active ${esc(ago(a.quietSec))}">${sprite(cls)}</span><div class="main">
+  return `<div class="row build" data-key="b-${esc(a.ticket)}"><span title="last active ${esc(ago(a.quietSec))}">${sprite(cls)}</span><div class="main">
     <div class="title">${tagOf(a)}${esc(a.short || a.title)} <span class="sub">${ticketLink(a.ticket)}</span></div>
     <div class="step">${machineOf(a.host)} · ${routeText(a)}${stepText(a)} · ${esc(dur(a.startedAgoMin))} running</div>
     <div class="line" title="${esc(last)}">${esc(last)}</div>${a.stepFrom === 'driver' || (!a.stepFrom && !a.claimStep) ? pips(a.progress) : ''}</div></div>`
@@ -425,7 +563,7 @@ const NEEDS_SHOWN = 8
 function needsList(b){
   if (!b) return '<p class="empty">Not read yet.</p>'
   if (!b.needsYou.length) return '<div class="allclear">Nothing needs you</div>'
-  const row = (n) => `<div class="row need"><div class="main"><div class="title">${esc(n.title)}</div>
+  const row = (n) => `<div class="row need" data-key="n-${esc(n.kind)}-${esc(n.number)}"><div class="main"><div class="title">${esc(n.title)}</div>
     <div class="sub">${esc(n.why)} · ${n.kind === 'pr' ? `pull request ${ticketLink(n.number, 'pull')}` : ticketLink(n.number)}</div></div></div>`
   const head = b.needsYou.slice(0, NEEDS_SHOWN).map(row).join('')
   const rest = b.needsYou.slice(NEEDS_SHOWN)
@@ -502,20 +640,101 @@ function ranOut(d){
 function doneRow(d){
   const link = repo ? `<a href="https://github.com/${esc(repo)}/issues/${esc(d.ticket)}" target="_blank" rel="noopener">#${esc(d.ticket)}</a>` : `#${esc(d.ticket)}`
   const fin = d.finishedAt ? `finished ${esc(when(d.finishedAt))}` : ago(d.endedAgoMin*60)
-  return `<tr>
+  return `<tr data-key="d-${esc(d.ticket)}">
       <td>${nowPill(d)}</td>
       <td><b>${esc(d.title)}</b> <span class="sub">${link}</span><div class="ran">${ranOut(d)}</div><details><summary>What it reported</summary><div class="said" style="margin-top:6px">${esc(d.summary || 'No report.')}</div></details></td>
       <td class="num">${d.cost != null ? '$'+d.cost.toFixed(0) : '—'}</td>
       <td class="num">${fin}</td></tr>`
 }
-// Merged today: every pull request merged into the trunk since midnight, with its link and time.
-function mergedList(m){
-  if (!m) return '<p class="empty">Not read yet.</p>'
-  if (!m.items.length) return '<p class="empty">Nothing merged yet today.</p>'
-  const row = (i) => `<div class="row merged"><div class="main"><div class="title">${esc(i.title || `Pull request ${i.number}`)}</div>
-    <div class="sub">${prLink(i.number)}${i.time ? ` · merged ${esc(i.time)}` : ''}</div></div></div>`
-  const more = m.total > m.items.length ? `<p class="sub">${num(m.total - m.items.length)} more not listed</p>` : ''
-  return `<div class="rows">${m.items.map(row).join('')}</div>${more}`
+// Merged: every pull request merged into the trunk, newest first, under a heading per
+// day. The newest page is read with each refresh; older pages as the list nears its end.
+const merged = { rows: new Map(), total: null, next: undefined, done: false, busy: false, held: false, failed: false, newest: '' }
+const pad = (n) => String(n).padStart(2, '0')
+const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+// "Today", "Yesterday", then "Thu 3 Dec" (with the year once it is not this year's).
+function dayLabel(key, now = new Date()){
+  const y = new Date(now); y.setDate(y.getDate() - 1)
+  if (key === dayKey(now)) return 'Today'
+  if (key === dayKey(y)) return 'Yesterday'
+  const d = DAY(key), part = (o) => d.toLocaleDateString('en-GB', o)
+  return `${part({ weekday: 'short' })} ${d.getDate()} ${part({ month: 'short' })}${d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`}`
+}
+// The rows grouped by the local day they merged, newest day and newest row first.
+function mergedGroups(rows, now = new Date()){
+  const by = new Map()
+  const list = [...rows].filter((r) => r && r.number != null)
+    .sort((a, b) => String(b.mergedAt || '').localeCompare(String(a.mergedAt || '')) || Number(b.number) - Number(a.number))
+  for (const r of list) {
+    const d = r.mergedAt ? new Date(r.mergedAt) : null
+    const key = d && !isNaN(d) ? dayKey(d) : 'unknown'
+    if (!by.has(key)) by.set(key, { key, label: key === 'unknown' ? 'Time not recorded' : dayLabel(key, now), rows: [] })
+    by.get(key).rows.push({ ...r, time: d && !isNaN(d) ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '' })
+  }
+  return [...by.values()]
+}
+// Rows into the list, kept by number: a row read twice is one row.
+function mergeRows(items){
+  for (const i of items || []) if (i && i.number != null) merged.rows.set(String(i.number), { number: String(i.number), title: i.title, mergedAt: i.mergedAt || null })
+}
+function mergedList(rows, now){
+  const groups = mergedGroups(rows, now)
+  if (!groups.length) return '<p class="empty">Nothing merged yet.</p>'
+  const row = (i) => `<div class="row merged" data-key="pr-${esc(i.number)}" data-at="${esc(i.mergedAt || '')}"><div class="main"><div class="title">${esc(i.title || `Pull request ${i.number}`)}</div>
+    <div class="sub">${prLink(i.number)}</div></div><span class="when">${esc(i.time)}</span></div>`
+  return groups.map((g) => `<div class="mgroup" data-key="day-${esc(g.key)}"><h3 class="mday">${esc(g.label)} <span>· ${num(g.rows.length)}</span></h3>
+    <div class="rows">${g.rows.map(row).join('')}</div></div>`).join('')
+}
+function mergedFoot(){
+  if (merged.failed) return 'Older merges could not be read just now; scroll to try again.'
+  if (merged.held) return 'Older merges wait for GitHub’s allowance; trying again shortly.'
+  if (merged.done) return merged.rows.size ? 'That is every merge, back to the first.' : ''
+  return merged.next === undefined ? 'Reading the merges…' : 'Loading older merges…'
+}
+function drawMerged(){
+  const n = merged.total
+  text('mergedhead', n == null ? 'Merged' : `Merged · ${num(n)}`)
+  // A row newer than any shown before is news: it glows. Older rows read on scroll only fade in.
+  const newest = merged.newest
+  put('merged', mergedList(merged.rows.values()), (el) => (newest && String(el.getAttribute('data-at') || '') > newest ? 'enter'
+    : el.classList.contains('mgroup') && newest && el.querySelector('[data-at]') && String(el.querySelector('[data-at]').getAttribute('data-at')) > newest ? 'enter' : 'fadein'))
+  merged.newest = [...merged.rows.values()].reduce((m, r) => (String(r.mergedAt || '') > m ? String(r.mergedAt) : m), merged.newest)
+  const foot = document.getElementById('mergedmore')
+  if (foot) { foot.textContent = mergedFoot(); foot.className = merged.done || merged.failed ? 'mmore' : 'mmore wait' }
+}
+const getJson = (u) => fetch(u, { cache: 'no-store' }).then((r) => r.json())
+// The newest page, with each refresh: new merges arrive at the top.
+async function mergedNewest(){
+  try {
+    const j = await getJson('/api/merged')
+    if (j.total != null) merged.total = j.total
+    if (j.pending) { if (merged.next === undefined) merged.held = !!j.held; drawMerged(); return }
+    mergeRows(j.items)
+    merged.held = false
+    if (merged.next === undefined) { merged.next = j.next; merged.done = !!j.done }
+    drawMerged(); nearEnd()
+  } catch {}
+}
+// The next page back, when the end of the list comes near.
+async function mergedOlder(){
+  if (merged.busy || merged.done || !merged.next) return
+  merged.busy = true
+  try {
+    const j = await getJson(`/api/merged?before=${encodeURIComponent(merged.next)}`)
+    if (j.total != null) merged.total = j.total
+    if (j.pending) { merged.held = !!j.held; merged.busy = false; drawMerged(); setTimeout(nearEnd, j.held ? 15000 : 1500); return }
+    merged.held = false; merged.failed = false
+    mergeRows(j.items)
+    merged.next = j.next; merged.done = !!j.done
+  } catch { merged.failed = true }
+  merged.busy = false
+  drawMerged()
+  if (!merged.failed) requestAnimationFrame(nearEnd)
+}
+// Within a screen of the end of the list: read the next page.
+function nearEnd(){
+  const box = document.getElementById('mergedbox')
+  if (!box || !LIVE) return
+  if (box.scrollHeight - box.scrollTop - box.clientHeight < box.clientHeight) mergedOlder()
 }
 
 // Coming up next: the coordinator's queue in the order it starts them, minus what is building now.
@@ -525,7 +744,7 @@ function nextList(q, building){
   const busy = new Set(building.map((a) => String(a.ticket)))
   const rows = ((q && q.tickets) || []).filter((r) => !busy.has(String(r.ticket)))
   if (!rows.length) return { n: 0, html: '<p class="empty">Nothing is waiting to start.</p>' }
-  const row = (r, i) => `<div class="row next"><span class="pos">${i + 1}</span><div class="main">
+  const row = (r, i) => `<div class="row next" data-key="q-${esc(r.ticket)}"><span class="pos">${i + 1}</span><div class="main">
     <div class="title">${tagOf(r)}${esc(r.title || `Ticket ${r.ticket}`)} <span class="sub">${ticketLink(r.ticket)}</span></div>
     <div class="step">${r.process ? '<b class="pf">Process fix</b> · ' : ''}${esc(NEXT_KIND[r.class] || r.class)}${r.note ? ` · ${esc(r.note)}` : ''}</div></div></div>`
   const more = rows.length > NEXT_SHOW ? `<p class="sub">${num(rows.length - NEXT_SHOW)} more after these</p>` : ''
@@ -568,7 +787,7 @@ function feedList(f, titles){
     return t && (r.kind === 'start' || r.kind === 'done') ? ` <span class="sub">${esc(t)}</span>` : ''
   }
   const link = (x) => esc(x).replace(/#(\d{3,})/g, (_, n) => ticketLink(n))
-  return `<ul class="feed">${f.rows.map((r) => `<li class="${esc(r.kind)}"><span class="t">${esc(r.t.slice(0, 5))}</span><span class="ic">${FEED_ICON[r.kind] || '•'}</span><span class="x">${link(r.text)}${named(r)}</span></li>`).join('')}</ul>`
+  return `<ul class="feed">${f.rows.map((r) => `<li class="${esc(r.kind)}" data-key="f-${esc(r.t)}-${esc(String(r.text).slice(0, 80))}"><span class="t">${esc(r.t.slice(0, 5))}</span><span class="ic">${FEED_ICON[r.kind] || '•'}</span><span class="x">${link(r.text)}${named(r)}</span></li>`).join('')}</ul>`
 }
 let lastSnap = null
 function render(s){
@@ -578,45 +797,57 @@ function render(s){
   holdBanner(s.hold)
   const pf = document.getElementById('processfirst'), np = s.queue?.processFirst || 0
   pf.hidden = !np; pf.textContent = np ? `Process fixes first: ${np}` : ''
-  document.getElementById('headline').innerHTML = headline(s.board, s.launch)
+  put('headline', headline(s.board, s.launch))
   const td = s.launch?.today
   const tl = td ? { merged: td.merged, done: td.done, made: td.added, delta: td.done - td.added } : s.board?.today
-  document.getElementById('today').innerHTML = todayLine(tl && s.mergedToday ? { ...tl, merged: s.mergedToday.total } : tl)
-  document.getElementById('mergedhead').textContent = s.mergedToday ? `Merged today · ${s.mergedToday.total}` : 'Merged today'
-  document.getElementById('merged').innerHTML = mergedList(s.mergedToday)
-  document.getElementById('measures').innerHTML = measuresBlock(s.measures)
+  put('today', todayLine(tl && s.mergedToday ? { ...tl, merged: s.mergedToday.total } : tl))
+  // Today's merges ride on every snapshot: the list's newest rows before its own read lands.
+  if (s.mergedToday) mergeRows(s.mergedToday.items)
+  drawMerged()
+  put('measures', measuresBlock(s.measures))
   thisHost = s.thisHost || ''
   const building = [...s.live, ...(s.elsewhere || [])]
   building.push(...(s.outside || []))
-  document.getElementById('buildinghead').textContent = building.length ? `Building now · ${building.length}` : 'Building now'
-  document.getElementById('building').innerHTML = building.length
-    ? `<div class="rows">${building.map(buildRow).join('')}</div>` : '<p class="empty">Nothing is being built.</p>'
+  text('buildinghead', building.length ? `Building now · ${building.length}` : 'Building now')
+  put('building', building.length
+    ? `<div class="rows">${building.map(buildRow).join('')}</div>` : '<p class="empty">Nothing is being built.</p>')
   const nx = nextList(s.queue, building)
-  document.getElementById('nexthead').textContent = nx.n ? `Coming up next · ${nx.n}` : 'Coming up next'
-  document.getElementById('next').innerHTML = nx.html
-  document.getElementById('hud').innerHTML = hud(s, building, nx)
+  text('nexthead', nx.n ? `Coming up next · ${nx.n}` : 'Coming up next')
+  put('next', nx.html)
+  put('hud', hud(s, building, nx))
   const titles = new Map()
   for (const r of [...(s.queue?.tickets || []), ...s.done, ...building]) if (r.ticket && (r.short || r.title)) titles.set(String(r.ticket), r.short || r.title)
-  document.getElementById('feed').innerHTML = feedList(s.feed, titles)
+  put('feed', feedList(s.feed, titles))
   const lcAgo = clockAgoMin(s.feed?.lastCheck, s.at)
   const metaEl = document.getElementById('meta')
   metaEl.className = lcAgo != null && lcAgo > SILENT_MIN ? 'meta stale' : 'meta'
   if (lcAgo != null && lcAgo > SILENT_MIN) metaEl.textContent = `Coordinator silent since ${s.feed.lastCheck.slice(0, 5)} · page updated ${new Date(s.at).toLocaleTimeString()}`
-  document.getElementById('needshead').textContent = s.board?.needsYou?.length ? `Needs you · ${s.board.needsYou.length}` : 'Needs you'
-  document.getElementById('needs').innerHTML = needsList(s.board)
+  text('needshead', s.board?.needsYou?.length ? `Needs you · ${s.board.needsYou.length}` : 'Needs you')
+  put('needs', needsList(s.board))
   document.getElementById('needswin').className = s.board?.needsYou?.length ? 'win red' : 'win'
   // Collapsed to its counts: the rows are there for whoever opens it.
-  document.getElementById('donehead').innerHTML = `Finished recently${s.done.length ? ` <span>· ${esc(String(s.doneSummary || '').replace(/^Finished: ?/, ''))}</span>` : ''}`
-  document.getElementById('done').innerHTML = s.done.length ? s.done.map(doneRow).join('') : '<tr><td class="empty">Nothing yet.</td></tr>'
-  document.getElementById('machine').innerHTML = machineLine(s)
+  put('donehead', `Finished recently${s.done.length ? ` <span>· ${esc(String(s.doneSummary || '').replace(/^Finished: ?/, ''))}</span>` : ''}`)
+  put('done', s.done.length ? s.done.map(doneRow).join('') : '<tr><td class="empty">Nothing yet.</td></tr>')
+  put('machine', machineLine(s))
+}
+// The pulse beats once for each fresh answer; it turns red and stops when contact is lost.
+function beat(ok){
+  const p = document.getElementById('pulse')
+  if (!p || !p.classList) return
+  p.classList.toggle('lost', !ok)
+  p.classList.remove('beat')
+  if (ok && LIVE) { void p.offsetWidth; p.classList.add('beat') }
 }
 async function tick(){
   try{
     const r = await fetch('/api/agents', {cache:'no-store'})
     render(await r.json())
-  }catch(e){ document.getElementById('meta').textContent = 'Lost contact with the live view — is it still running?' }
+    beat(true)
+  }catch(e){ document.getElementById('meta').textContent = 'Lost contact with the live view — is it still running?'; beat(false) }
+  mergedNewest()
 }
 document.getElementById('logo').innerHTML = sprite('ok').replace(/^<svg[^>]*>|<\/svg>$/g, '')
+if (LIVE) document.getElementById('mergedbox').addEventListener('scroll', nearEnd, { passive: true })
 tick(); setInterval(tick, 5000)
 </script>
 </body>
