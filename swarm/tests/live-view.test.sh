@@ -684,8 +684,8 @@ want "the tag is the title's scope, in plain words"   "Holly|One Desk|-" "$tags"
 page_one=$(tr -d '\n' < "$LV/index.html")
 case "$page_one" in *'id="buildinghead"'*'id="nexthead"'*'id="headline"'*) ok "building comes first, the queue under it, then the rest" ;; *) bad "the page does not open on building then the queue" ;; esac
 P3="$FIX/lv-next"; mkdir -p "$P3"; cp "$LV"/*.mjs "$LV"/index.html "$P3/"
-sed -i.bak "s/  document.getElementById('next').innerHTML = nx.html/  document.getElementById('next').innerHTML = ''/" "$P3/index.html"
-grep -q "getElementById('next').innerHTML = ''" "$P3/index.html" || bad "the queue plant did not land"
+sed -i.bak "s/  put('next', nx.html)/  put('next', '')/" "$P3/index.html"
+grep -q "put('next', '')" "$P3/index.html" || bad "the queue plant did not land"
 [ "$(page_render "$P3" | grep -c '^next=.*Voices learning tab')" = 0 ] \
   && ok "planted: the queue left undrawn → red" || bad "planted: the queue left undrawn and the test cannot see it"
 s="$s0"
@@ -800,7 +800,7 @@ got=$(SNAP_GH="$FIX/board-gh" psnap | jq '.board.releaseLeft')
 [ "$got" != "null" ] && ok "planted: no short-read guard → a part read counts $got → red" || bad "planted: the short-read guard deleted and the test cannot see it"
 board_fixture "$SINCE"
 s=$(BRANCH_PREFIX=tkt- snap)
-plant index.html "  document.getElementById('headline').innerHTML = headline(s.board, s.launch)"
+plant index.html "  put('headline', headline(s.board, s.launch))"
 [ "$(page_render "$P2" | grep -c 'Release progress')" = 0 ] \
   && ok "planted: the page drops the headline → no 'Release progress' → red" || bad "planted: the page drops the headline and the test cannot see it"
 plant index.html "    <div class=\"sub\">\${esc(n.why)} · \${n.kind === 'pr' ? \`pull request \${ticketLink(n.number, 'pull')}\` : ticketLink(n.number)}</div></div></div>\`" \
@@ -1153,15 +1153,15 @@ want "no log is no feed, not an empty one"             "null" "$(SWARM_COORD_LOG
 s0="$s"
 s=$(printf '%s' "$s0" | jq --argjson f "$feed" '.feed = $f')
 r=$(page_render "$LV")
-want_in "the page draws each row with its time and a link" '^feed=<ul class="feed"><li class="done"><span class="t">11:15</span>.*<a href="https://github.com/acme/widgets/issues/20811"' "$r"
+want_in "the page draws each row with its time and a link" '^feed=<ul class="feed"><li class="done"[^>]*><span class="t">11:15</span>.*<a href="https://github.com/acme/widgets/issues/20811"' "$r"
 want_in "the top bar shows the last check"             '^hud=.*Last check</span><b>11:17</b>' "$r"
 s=$(printf '%s' "$s" | jq '.outside = [{ticket:"20884",title:"Hand-run build",short:"Hand-run build",tag:"",host:"laptop",outside:true}]')
 r=$(page_render "$LV")
 want_in "a build outside the queue is a building row"   '^building=.*class="row build outside".*Hand-run build.*Started outside the queue' "$r"
 want_in "and it counts in the building heading"         '^buildinghead=Building now · [0-9]+$' "$r"
 P4="$FIX/lv-feed"; mkdir -p "$P4"; cp "$LV"/*.mjs "$LV"/index.html "$P4/"
-sed -i.bak "s/  document.getElementById('feed').innerHTML = feedList(s.feed, titles)/  document.getElementById('feed').innerHTML = ''/" "$P4/index.html"
-grep -q "getElementById('feed').innerHTML = ''" "$P4/index.html" || bad "the feed plant did not land"
+sed -i.bak "s/  put('feed', feedList(s.feed, titles))/  put('feed', '')/" "$P4/index.html"
+grep -q "put('feed', '')" "$P4/index.html" || bad "the feed plant did not land"
 [ "$(page_render "$P4" | grep -c '^feed=.*pull request opened')" = 0 ] \
   && ok "planted: the log left undrawn → red" || bad "planted: the log left undrawn and the test cannot see it"
 s="$s0"
