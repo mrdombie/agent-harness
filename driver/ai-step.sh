@@ -206,6 +206,21 @@ driver_skill_check_record() { # <ticket> <step> <ok|none> <cli> <cause> <skills 
 # would be refusing the right answer for its packaging.
 # The LAST result OBJECT, not the last line: an answer is routinely several lines
 # of JSON, and `| tail -1` on the text would have handed back its closing brace.
+# _driver_quick_untouched_not_quick <log> <worktree> — 0 when the quick session answered
+# not-quick and left the tree as it found it: nothing uncommitted (untracked counts, as
+# steps/quick.sh counts it) and no commit past the trunk.
+_driver_quick_untouched_not_quick() {
+  local log="$1" wt="$2" r trunk=""
+  [ "$(driver_log_result "$log" | jq -r '.status? // ""' 2>/dev/null)" = not-quick ] || return 1
+  [ -n "$wt" ] && [ -d "$wt" ] || return 1
+  [ -z "$(git -C "$wt" status --porcelain -- . ':!node_modules' 2>/dev/null)" ] || return 1
+  for r in "origin/${INTEGRATION_BRANCH:-develop}" "${INTEGRATION_BRANCH:-develop}"; do
+    git -C "$wt" rev-parse --verify -q "$r" >/dev/null 2>&1 && { trunk="$r"; break; }
+  done
+  [ -n "$trunk" ] || return 1
+  [ "$(git -C "$wt" rev-list --count "$trunk..HEAD" 2>/dev/null)" = 0 ]
+}
+
 driver_log_result() {
   local so
   so=$(driver_log_events "$1" | jq -r -s '[.[] | select(.type=="result") | .structured_output? // empty] | last // empty' 2>/dev/null)
@@ -861,6 +876,17 @@ EOW
         driver_state_set "$t" park_note "machine fault, nothing to answer: the $step session ended on its first turn or with an error ($first). The next run tries again."
         return "$DRIVER_E_MACHINE"
       fi
+      # A QUICK STEP THAT ANSWERED not-quick AND TOUCHED NOTHING OWES NO COMPLETION SKILL
+      # (#887): it verified nothing because it did nothing, and steps/quick.sh moves it up to
+      # the full route. Parked here instead, the next tick sized it quick again and it never
+      # left the loop (25 parks across 21 tickets, 4–7 Dec). An edit or a commit still parks.
+      if [ "$step" = quick ] && _driver_quick_untouched_not_quick "$log" "$wt"; then
+        driver_skill_check_record "${DRIVER_TICKET:-$t}" "$step" none "$s_cli" "not-quick-untouched" "$want"
+        driver_say "   $step: answered not-quick and touched nothing, so it owes none of $(printf '%s' "$want" | tr '\n' ' ')— passed to the move up"
+        hit=2
+      fi
+    fi
+    if [ "$hit" -eq 0 ]; then
       case "$s_cause" in
         no-init)       s_said="the transcript has no session start to read the session from" ;;
         no-skill-tool) s_said="the session (Claude Code ${s_cli:-?}) had no Skill tool" ;;
@@ -873,8 +899,10 @@ EOW
       driver_state_set "$t" park_note "the $step step ran none of the skills briefs/facts.json declares for it ($(printf '%s' "$want" | tr '\n' ' ')); the transcript shows: ${skill_saw:-none}; $s_said"
       return "$DRIVER_E_NO_SKILL"
     fi
-    driver_skill_check_record "${DRIVER_TICKET:-$t}" "$step" ok "$s_cli" "$s_cause" "$want"
-    driver_say "   $step: $(printf '%s' "$skill_saw" | sort -u | tr '\n' ' ')ran"
+    if [ "$hit" -eq 1 ]; then
+      driver_skill_check_record "${DRIVER_TICKET:-$t}" "$step" ok "$s_cli" "$s_cause" "$want"
+      driver_say "   $step: $(printf '%s' "$skill_saw" | sort -u | tr '\n' ' ')ran"
+    fi
   fi
 
   result=$(driver_log_result "$log")
@@ -906,6 +934,9 @@ EOW
     # transcript cannot show it whether or not it was followed, so demanding it
     # there measures the model's phrasing and nothing else.
     printf '%s\n' "$never" | grep -qxF "$k2" && continue
+    # A skill the step was let off above (an untouched not-quick, #887) is not owed, so a
+    # claim of it is not checked: the answer's schema asks for the list either way.
+    [ "${hit:-0}" -eq 2 ] && printf '%s\n' "$want" | grep -qxF "$k2" && continue
     printf '%s\n' "$skill_saw" | grep -qxF "$k2" || miss="$miss $k2"
   done <<EOC
 $claimed
