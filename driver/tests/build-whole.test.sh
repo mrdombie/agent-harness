@@ -115,8 +115,8 @@ printf 'yes\n' > "$REPO/j.txt"; git -C "$REPO" add -A; git -C "$REPO" commit -qm
 answer 1 "task F1" j1.test.sh "$TS" "$IS"; answer 2 "task F2" j2.test.sh "$TS" "$IS"
 build 203
 want "both proved"                               "0" "$RC"
-want_not_in "  not merged"                       'merged, and proved once' "$OUT"
-want_in "  the second by its own test"           'j2.test.sh: red' "$OUT"
+want_not_in "  not merged"                       'merged, and recorded once' "$OUT"
+want_in "  the second by its own test"           'j2.test.sh: reported red' "$OUT"
 want "  both pass"                               "true true" "$(passes 203)"
 
 echo "--- an item whose own test never ran does not pass, and its task is told ---"

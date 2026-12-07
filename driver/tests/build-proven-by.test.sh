@@ -5,12 +5,12 @@
 # task, so twice in two days a builder could not plan one and parked for the PM, who gave
 # the same answer both times: red first, green on the last removal, and every removal
 # keeps its own test. The plan now says that (`tests[].provenBy`) and the driver holds it:
-#   - the deferring task commits the test red, and red is measured at its own commit;
-#   - the task the plan names must leave it green, or THAT task is sent back, by name;
-#   - every task between is proved red then green on its own test, as before;
+#   - the deferring task commits the test red and reports that run; the driver runs nothing;
+#   - the task the plan names is told which test it owes green;
+#   - every task between reports red then green on its own test, as before;
 #   - only the plan defers a test, and only for a task that writes nothing else.
 #
-# Real git: the proof is made of commits and worktrees.
+# Real git: the reports are held against real commits.
 # case-filter: SUITE_ONLY=<case title regex> bash driver/tests/build-proven-by.test.sh
 # Run: bash "$0"
 set -uo pipefail
@@ -20,7 +20,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 driver_fixture; on_exit_keep_status 'rm -rf "$FIX"'
 fixture_path REPO "$FIX"
 . "$HERE/../steps/build.sh" || exit 1
-export TMPDIR="$FIX/tmp"; mkdir -p "$TMPDIR"   # the run's proof trees live and die with the fixture
+export TMPDIR="$FIX/tmp"; mkdir -p "$TMPDIR"   # the run's scratch files live and die with the fixture
 fix_brief build superpowers:subagent-driven-development 'The task: {{PLAN_TASK}} Last try: {{LAST_TRY}}'
 nth_claude
 # Each call's own prompt is kept, so a case can read what one task was told.
@@ -100,24 +100,23 @@ if suite_case "three removals and a whole-part test proven by the last build wit
   want "the build finishes: no rework, no park, no question"  "0" "$RC"
   want "one session per task"                                 "4" "$(grep -c . "$CLAUDE_LOG")"
   want "nothing is left on the park note"                     "" "$(driver_state_get 301 park_note)"
-  want_in "the test is measured red at its own commit"        "whole\.test\.sh: red \(exit 1\) at its own commit $(printf '%s' "$W" | cut -c1-8), to be turned green by task 4" "$OUT"
-  want_in "and green at the end of the task the plan named"   "build remove c — turned task 1's deferred test green: whole\.test\.sh: red \(exit 1\) at $(printf '%s' "$W" | cut -c1-8), then green at $(printf '%s' "$Ic" | cut -c1-8)" "$OUT"
-  want_in "every task is proved"                              'all 4 task\(s\) proved red before green' "$OUT"
+  want_in "the test is taken as reported red at its own commit" "whole\.test\.sh: reported red at its own commit $(printf '%s' "$W" | cut -c1-8) .*the driver did not run it again\), to be turned green by task 4" "$OUT"
+  want_not_in "the driver measures nothing of its own"        'red \(exit|deferred test green' "$OUT"
+  want_in "every task is on record, as reported"              'all 4 task\(s\) built, each test reported red before green by its build session' "$OUT"
   want "all four are on the record"                           "yes yes yes yes" "$(proved 301 1) $(proved 301 2) $(proved 301 3) $(proved 301 4)"
-  want_in "each removal by its own test, the middle one too"  'b\.test\.sh: red \(exit 1\) at .*, then green at' "$OUT"
-  want "the deferring task's record carries the whole proof"  "1 0 $(printf '%s' "$W" | cut -c1-8) $(printf '%s' "$Ic" | cut -c1-8)" \
-    "$(jq -r '[.proof.red.exit, .proof.green.exit, .proof.red.at, .proof.green.at] | map(tostring) | join(" ")' "$(steps 301)/build-task-1.proved")"
-  want_in "the pull request shows it red then green"          'the whole-part test \*\* — `bash whole.test.sh`: exit 1 without the change, exit 0 with it' \
+  want_in "each removal by its own test, the middle one too"  'b\.test\.sh: reported red at .*, then green at' "$OUT"
+  want "the deferring task's record carries the session's report, and no measurement" "FAIL null" \
+    "$(jq -r '[.answer.testDeferred.redOutput, .proof] | map(tostring) | join(" ")' "$(steps 301)/build-task-1.proved")"
+  want_in "the pull request shows it as the session reported it" 'the whole-part test \*\* — `bash whole.test.sh`: reported by the build session, not run again by the driver. Red at its own commit' \
     "$(bash "$HERE/../../scripts/pr-proof.sh" compose --steps "$(steps 301)")"
   want_in "the deferring task is told what to commit and answer" '"deferred".*"toTask": "remove c".*answer `testDeferred`' "$(tr '\n' ' ' < "$FIX/prompt.1")"
   want_in "the named task is told which test it owes green"   '"turnsGreen".*"whole.test.sh".*must pass at the end of this task' "$(tr '\n' ' ' < "$FIX/prompt.4")"
   want_not_in "a task between is told neither"                'turnsGreen|"deferred"' "$(cat "$FIX/prompt.3")"
   build 301
-  want "a later pass keeps all four and proves nothing twice" "0 0" "$RC $(grep -c . "$CLAUDE_LOG")"
-  want_not_in "  the deferred test is not run again"          'deferred test green' "$OUT"
+  want "a later pass keeps all four and builds nothing twice" "0 0" "$RC $(grep -c . "$CLAUDE_LOG")"
 fi
 
-if suite_case "a feature list item whose test is the deferred one passes when the named task turns it green"; then
+if suite_case "a feature list item whose test is the deferred one passes once the named task is on record"; then
   part listed; ticket 302
   plan4 302 '.features = [{id:"F1", behaviour:"nothing old is left", steps:["look in a, b and c"], test:"whole.test.sh", passes:false}] | .tasks |= map(.item = "F1")'
   jq -n '{ticket:302, items:[{id:"F1", behaviour:"nothing old is left", steps:["look in a, b and c"], test:"whole.test.sh", passes:false}]}' > "$(driver_state_dir 302)/features.json"
@@ -127,71 +126,26 @@ if suite_case "a feature list item whose test is the deferred one passes when th
   want "and the item passes"                                  "true" "$(jq -r '.items[0].passes' "$(driver_state_dir 302)/features.json")"
 fi
 
-if suite_case "a provenBy task that never turns the test green is refused at that task"; then
-  # The last removal's own test passes on its own change, and the old thing is still in c.txt.
-  git -C "$REPO" checkout -q -b never "$BASE"
-  printf '#!/usr/bin/env bash\n! grep -q old a.txt b.txt c.txt\n' > "$REPO/whole.test.sh"; W=$(ci "test: nothing old is left anywhere")
-  for x in a b; do
-    printf '#!/usr/bin/env bash\n! grep -q old %s.txt\n' "$x" > "$REPO/$x.test.sh"; eval "T$x=\$(ci 'test: $x')"
-    printf 'new\n' > "$REPO/$x.txt"; eval "I$x=\$(ci 'feat: $x')"
-  done
-  printf '#!/usr/bin/env bash\ngrep -q tidy c.txt\n' > "$REPO/c.test.sh"; Tc=$(ci "test: c is tidied")
-  printf 'old\ntidy\n' > "$REPO/c.txt"; Ic=$(ci "feat: tidy c, and leave the old thing in it")
-  ticket 303; plan4 303; honest4
-  build 303
-  want "the build is sent back, not passed"                   "$DRIVER_E_REWORK" "$RC"
-  want_in "at the named task, naming the test and the task that deferred it" \
-    "build remove c — whole\.test\.sh, the test task 1 deferred to this task \(.provenBy.\), is not green at the end of this task \($(printf '%s' "$Ic" | cut -c1-8)\): whole\.test\.sh still fails with the change" "$OUT"
-  want "the named task's own pair held, and it is still not proved" "no" "$(proved 303 4)"
-  want_in "its next try is told which test"                   'whole\.test\.sh, the test task 1 deferred to this task' "$(cat "$(steps 303)/build-task-4.refused" 2>/dev/null)"
-  want "the tasks before it stay proved"                      "yes yes yes" "$(proved 303 1) $(proved 303 2) $(proved 303 3)"
-  want_not_in "nothing says the build passed"                 'all 4 task' "$OUT"
-  # The next try removes it: only the named task is built again, and the test is green at its end.
-  printf 'new\ntidy\n' > "$REPO/c.txt"; FIXED=$(ci "fix: remove the old thing from c")
-  queue "$(first "remove c" c.test.sh "$Tc" "$Ic")"
-  build 303
-  want "the next try passes, building only that task"         "0 1" "$RC $(grep -c . "$CLAUDE_LOG")"
-  want_in "it was told why it came back"                      'Last try: whole\.test\.sh, the test task 1 deferred to this task' "$(cat "$FIX/prompt.1")"
-  want_in "green at the end of that task, past its first pair" "deferred test green: whole\.test\.sh: red \(exit 1\) at $(printf '%s' "$W" | cut -c1-8), then green at $(printf '%s' "$FIXED" | cut -c1-8)" "$OUT"
-  # Out of tries it parks naming that task and that test, never a question.
-  ticket 304; plan4 304; git -C "$REPO" checkout -q "$Ic" 2>/dev/null; git -C "$REPO" checkout -q -b never-again
-  honest4; export DRIVER_MAX_BUILD_TRIES_KEEP="$DRIVER_MAX_BUILD_TRIES"; DRIVER_MAX_BUILD_TRIES=1
-  build 304
-  DRIVER_MAX_BUILD_TRIES="$DRIVER_MAX_BUILD_TRIES_KEEP"
-  want "out of tries it is refused"                           "$DRIVER_E_REFUSED" "$RC"
-  want_in "and the park note names the task and the test"     'task 4 \(remove c\): whole\.test\.sh, the test task 1 deferred to this task' "$(driver_state_get 304 park_note)"
-fi
-
-if suite_case "a deferred test edited until it passes is refused at the named task"; then
-  # The last removal never happens; the test is gutted instead. One version runs in both halves.
-  git -C "$REPO" checkout -q -b gutted "$BASE"
-  printf '#!/usr/bin/env bash\n! grep -q old a.txt b.txt c.txt\n' > "$REPO/whole.test.sh"; W=$(ci "test: nothing old is left anywhere")
-  for x in a b; do
-    printf '#!/usr/bin/env bash\n! grep -q old %s.txt\n' "$x" > "$REPO/$x.test.sh"; eval "T$x=\$(ci 'test: $x')"
-    printf 'new\n' > "$REPO/$x.txt"; eval "I$x=\$(ci 'feat: $x')"
-  done
-  printf '#!/usr/bin/env bash\ngrep -q tidy c.txt\n' > "$REPO/c.test.sh"; Tc=$(ci "test: c is tidied")
-  printf 'old\ntidy\n' > "$REPO/c.txt"; printf '#!/usr/bin/env bash\ntrue\n' > "$REPO/whole.test.sh"; Ic=$(ci "feat: tidy c, and gut the whole-part test")
-  ticket 305; plan4 305; honest4
-  build 305
+if suite_case "a deferred test does not count for its item while the named task is sent back"; then
+  # The deferring task and two removals are one item; the removal the plan names is another.
+  # That last task reports one commit as both test and change, so it is sent back.
+  part split; ticket 311
+  ITEMS='[{id:"F1", behaviour:"nothing old is left", steps:["look in a, b and c"], test:"whole.test.sh", passes:false},
+          {id:"F2", behaviour:"c is clean", steps:["look in c"], test:"c.test.sh", passes:false}]'
+  plan4 311 ".features = $ITEMS | .tasks |= (to_entries | map(.value + {item: (if .key == 3 then \"F2\" else \"F1\" end)}))"
+  jq -n "{ticket:311, items:$ITEMS}" > "$(driver_state_dir 311)/features.json"
+  driver_state_set 311 build_whole 1
+  queue "$(deferred "the whole-part test" whole.test.sh "$W")" "$(first "remove a" a.test.sh "$Ta" "$Ia")" \
+        "$(first "remove b" b.test.sh "$Tb" "$Ib")" "$(first "remove c" c.test.sh "$Ic" "$Ic")"
+  build 311
   want "the build is sent back"                               "$DRIVER_E_REWORK" "$RC"
-  want_in "saying the test no longer tests the change"        'build remove c — whole\.test\.sh, the test task 1 deferred to this task .* passes at its own commit .* edited until it passes' "$OUT"
-  want "and the named task is not proved"                     "no" "$(proved 305 4)"
-fi
-
-if suite_case "a test already green at its own commit is refused at the task that defers it"; then
-  part vacuous 'test -f a.txt'
-  ticket 306; plan4 306; honest4
-  build 306
-  want "the build is sent back"                               "$DRIVER_E_REWORK" "$RC"
-  want_in "at the deferring task, saying nothing is left to defer" \
-    "build the whole-part test — whole\.test\.sh already passes at its own commit $(printf '%s' "$W" | cut -c1-8), so nothing is left for a later task to turn green" "$OUT"
-  want "it is not proved"                                     "no" "$(proved 306 1)"
-  want "the removals still are, each on its own test"         "yes yes yes" "$(proved 306 2) $(proved 306 3) $(proved 306 4)"
+  want_in "at the named task, on its own report"              'build remove c — the test and the change are the same commit' "$OUT"
+  want "neither item passes: the deferred test waits for its named task" "false false" \
+    "$(jq -r '[.items[].passes | tostring] | join(" ")' "$(driver_state_dir 311)/features.json")"
 fi
 
 if suite_case "a task that defers its test and changes code as well is refused"; then
-  # The session commits a removal in the task that defers: it would be the one commit nothing proved.
+  # The session commits a removal in the task that defers: it would be the one commit no test covers.
   git -C "$REPO" checkout -q -b rider "$BASE"
   printf '#!/usr/bin/env bash\n! grep -q old a.txt b.txt c.txt\n' > "$REPO/whole.test.sh"; W=$(ci "test: nothing old is left anywhere")
   printf '#!/usr/bin/env bash\n! grep -q old c.txt\n' > "$REPO/c.test.sh"; Tc=$(ci "test: c"); printf 'new\n' > "$REPO/c.txt"; Ic=$(ci "feat: c")
@@ -212,19 +166,18 @@ SH
   want "the deferring task is not proved; the other, on its own pair, is" "no yes" "$(proved 307 1) $(proved 307 2)"
 fi
 
-if suite_case "a task between with no red-then-green test of its own is still refused"; then
-  # Its test passes before its change: the oldest refusal there is, unchanged by a deferral around it.
+if suite_case "a task between with no test commit of its own is still refused"; then
+  # Its test and its change are one commit: a refusal read off the report, unchanged by a deferral around it.
   git -C "$REPO" checkout -q -b between "$BASE"
   printf '#!/usr/bin/env bash\n! grep -q old a.txt b.txt c.txt\n' > "$REPO/whole.test.sh"; W=$(ci "test: nothing old is left anywhere")
   printf '#!/usr/bin/env bash\n! grep -q old a.txt\n' > "$REPO/a.test.sh"; Ta=$(ci "test: a"); printf 'new\n' > "$REPO/a.txt"; Ia=$(ci "feat: a")
-  printf '#!/usr/bin/env bash\ntest -f b.txt\n' > "$REPO/b.test.sh"; Tb=$(ci "test: b, true of any tree"); printf 'new\n' > "$REPO/b.txt"; Ib=$(ci "feat: b")
+  printf '#!/usr/bin/env bash\n! grep -q old b.txt\n' > "$REPO/b.test.sh"; printf 'new\n' > "$REPO/b.txt"; Ib=$(ci "feat: b, with its test in the same commit"); Tb=$Ib
   printf '#!/usr/bin/env bash\n! grep -q old c.txt\n' > "$REPO/c.test.sh"; Tc=$(ci "test: c"); printf 'new\n' > "$REPO/c.txt"; Ic=$(ci "feat: c")
   ticket 308; plan4 308; honest4
   build 308
   want "the build is sent back"                               "$DRIVER_E_REWORK" "$RC"
-  want_in "at the task between, as it always was"             'build remove b — b\.test\.sh passes without the change — it does not test it' "$OUT"
-  want "it is not proved, and the deferral around it is"      "no yes yes" "$(proved 308 3) $(proved 308 1) $(proved 308 4)"
-  want_in "the whole-part test did go green at the last task" "turned task 1's deferred test green" "$OUT"
+  want_in "at the task between, as it always was"             'build remove b — the test and the change are the same commit' "$OUT"
+  want "it is not on record, and the deferral around it is"   "no yes yes" "$(proved 308 3) $(proved 308 1) $(proved 308 4)"
   want_not_in "and the build still does not pass"             'all 4 task' "$OUT"
   # Nor can it defer its own test, however honestly red: only the plan defers one.
   part unmarked; ticket 309; plan4 309

@@ -148,7 +148,7 @@ TICKET=501
 fix_issue "$TICKET" OPEN "status:ready"
 
 # ---- the branch the driver will walk ------------------------------------------
-# The build step PROVES a test red then green from two commits, so the two commits
+# The build step holds a test-first report against two commits, so the two commits
 # have to exist. The model is stubbed; the git history is real, and the change is a
 # real screen file — which is what makes the project's gates fire at all.
 WT="$FIX/trees/tkt-$TICKET-work"

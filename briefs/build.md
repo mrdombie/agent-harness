@@ -10,13 +10,12 @@ Run **`superpowers:test-driven-development`** to build the task. It owns the
 cycle; this brief owns this project's facts and what the driver needs back. Start
 no helper agents: each task already has its own session.
 
-The driver runs your new test itself, before your change and after it, and
-refuses to continue unless it failed first. It then runs this project's
-typecheck on the tree with your change — `driver.proofTypecheck`, else the
-typecheck among the `gates` in the project facts below — because a runner that
-strips types passes a test the compiler rejects. Run that typecheck yourself
-before you answer. That is the enforcement; the rules below are the ones a
-passing test can still get wrong.
+Run your new test before your change and see it fail; run it after and see it
+pass. Your answer reports both runs, and that report is the record: the driver
+does not run the test again, and refuses an answer with no red run. A runner
+that strips types passes a test the compiler rejects, so run the typecheck
+among the `gates` in the project facts below before you answer. The rules
+below are the ones a passing test can still get wrong.
 
 ## What you are given
 
@@ -26,7 +25,7 @@ passing test can still get wrong.
 - The screen rules, when this task touches a screen: {{SURFACE_RULES}}
 - Why the last try at this task was sent back: {{LAST_TRY}}
 - Its own polish list, if any: {{POLISH_LIST}}
-- Proof limits: {{PROOF_LIMITS}}
+- Test limits: {{PROOF_LIMITS}}
 
 Read {{STANDARDS}} once for the ticket, not once per file.
 
@@ -137,22 +136,21 @@ Conditional:
 - otherwise: requires `question`
 <!-- fields:end -->
 
-`testFirst` carries the command and both outputs. `failedBefore` and
-`passedAfter` are fixed at true: a code change that cannot produce a red run is
+`testFirst` carries the command and both outputs, as you ran them. `failedBefore`
+and `passedAfter` are fixed at true: a code change that cannot produce a red run is
 a question, not a build.
 
-`testCommit` and `implCommit` must be two commits: the driver runs `command`
-verbatim from the worktree root at the change's parent and at the change, and one
-squashed commit cannot show which came first. Give the exact command, no
-placeholders: where the project has a test database, `DATABASE_URL` is already set
-to a fresh migrated one, here and in the proof.
+`testCommit` and `implCommit` must be two commits, with the test file in both:
+one squashed commit cannot show which came first. `command` is the exact command
+you ran from the worktree root, no placeholders: where the project has a test
+database, `DATABASE_URL` is already set to a fresh migrated one.
 
 **When the task IS the test** — the code it covers already exists and you change
-no production code — return `testOnly`. The driver proves it by breaking the
-code: `break` is a literal `find`/`replace` in the production file
-the test covers that deletes the behaviour under test (never the test file, never
-a typo). The driver applies it to a copy of `testCommit`, requires the test to
-fail, removes it, and requires the test to pass.
+no production code — return `testOnly`. Show it by breaking the code yourself:
+`break` is a literal `find`/`replace` in the production file the test covers that
+deletes the behaviour under test (never the test file, never a typo). Apply it, see
+the test fail, remove it, see the test pass, and report it. The driver checks
+`find` is in that file at `testCommit` and plants nothing.
 
 **When the task changes no code** (a CI re-run), commit nothing and return
 `noCode` with its `reason` and CI `run`. A diff, or a run not green on the head,

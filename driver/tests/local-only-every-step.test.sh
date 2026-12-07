@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # local-only-every-step.test.sh — under `gates.localOnly` every driver step runs only
-# gates.local and the one named proof file (the owner, 2026-10-22: CI is the one gate).
+# gates.local (the owner, 2026-10-22: CI is the one gate).
 # A project whose gates.changed holds test:changed and a full typecheck, and whose
 # gates.ratchets names a ratchet, is walked through a whole build (start → ship),
 # with every npm call recorded: neither the changed list's extras nor the
-# ratchet nor the hook's verify:push ever runs; the proof file does; every push names
+# ratchet nor the hook's verify:push ever runs, and the driver does not run the build's
+# reported test file again (the owner, 2026-12-07); every push names
 # its head, so the hook skips. On 2026-10-23 builders parked seven times on checks CI
 # runs (clone-ratchet, test:changed, composition, ui-tests-interact) that a step ran here.
 # Run: bash "$0"
@@ -108,9 +109,9 @@ case_facts() { # what every model step is told: R is "proof=<0|1> project=<0|1>"
 
 echo "--- a whole build under gates.localOnly ---"
 case_build
-want "it ships, runs nothing CI keeps, proves its file, and the hook skips" "0 leaks=[] proof=2 hook=skipped" "$R"
+want "it ships, runs nothing CI keeps, never runs the reported test again, and the hook skips" "0 leaks=[] proof=0 hook=skipped" "$R"
 want_in "the local set ran"                       '^npm run lint:changed$' "$(ran)"
-want_in "the proof's typecheck is the local one"  '^npm run typecheck:changed$' "$(ran)"
+want_in "the typecheck that ran is the local one"  '^npm run typecheck:changed$' "$(ran)"
 
 
 echo "--- a park push names its head too ---"
@@ -146,10 +147,6 @@ plant "no ratchet lowered here" driver/steps/self-check.sh '  if driver_gates_lo
     return 1
   fi
 ' && { case_tighten; want_in "planted (no ratchet lowered here): the ratchet runs" 'clone-ratchet -- --update' "$R"; }
-plant "the proof typecheck is gates.local" driver/steps/build.sh '    elif .gates.localOnly == true then
-      # Under gates.localOnly every other list is for CI: only gates.local names the check.
-      ([(.gates.local // []) | if type == "array" then .[] | select(tc) else empty end] | first // "")
-' && { case_build; want_in "planted (the proof typecheck is gates.local): the full typecheck runs" 'leaks=\[npm run typecheck,' "$R"; }
 plant "the facts say it" driver/facts.sh ' Run only the fast local checks; CI is the one gate.' \
   && { case_facts; want "planted (the facts say it): neither says it" "proof=0 project=0" "$R"; }
 unset SUT_KIT

@@ -40,12 +40,12 @@ want "and the try count is unchanged"   "$DRIVER_MAX_BUILD_TRIES" "$(driver_stat
 echo "--- a planted refusal reaches the ticket comment, cut to a readable length ---"
 driver_state_init 162 --worktree "$REPO" --repo "$REPO"
 fix_plan 162 "first task" "second task"
-long="the test passes without the change: $(printf 'x%.0s' $(seq 1 600))"
+long="the test and the change are the same commit: $(printf 'x%.0s' $(seq 1 600))"
 printf '%s\n' "$long" > "$(driver_state_dir 162)/steps/build-task-1.refused"
 printf 'proof ran red on both sides\n' > "$(driver_state_dir 162)/steps/build-task-2.refused"
 _driver_build_out_of_tries 162 "$DRIVER_MAX_BUILD_TRIES" 2 >/dev/null 2>&1
 note=$(driver_state_get 162 park_note)
-want_in "task 1's reason is there"      'task 1 \(first task\): the test passes without the change' "$note"
+want_in "task 1's reason is there"      'task 1 \(first task\): the test and the change are the same commit' "$note"
 want_in "task 2's reason is there"      'task 2 \(second task\): proof ran red on both sides' "$note"
 want_not_in "a long reason is cut"      "$(printf 'x%.0s' $(seq 1 400))" "$note"
 want_in "and says it was cut"           'xxx\.\.\.' "$note"

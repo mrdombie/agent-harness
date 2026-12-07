@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # fix-auto-proof.test.sh — a finding no red/green pair can show, fixed by a commit that
 # is only docs, only comments, only wording or only tests, is accepted on a check the
-# driver runs itself — the commit's diff read for the class, and for test-only a
-# mutation planted in non-test code, red then green — with no PM answer and no park.
+# driver makes itself — the commit's diff read for the class, and for test-only the
+# mutation its session planted, which must name non-test code that is in the commit
+# (the driver plants nothing) — with no PM answer and no park.
 # A claim the diff does not bear out is refused, as is a code finding with no test.
 #
 # Measured on the origin project, 22 Oct: about 10 of the day's ~40 builder questions
@@ -105,24 +106,24 @@ fix_ai fix "$(jq -nc '{step:"fix", skills:["superpowers:receiving-code-review"],
 queue_then "$(cat "$FIX/ai/fix.jsonl" | tail -1 | jq -r .result)"
 run
 want "a code fix with no red-then-green pair still refuses" "24" "$rc"
-want_in "as not proved red-then-green" 'not proved red-then-green' "$(driver_state_get $T park_note)"
+want_in "as a report the branch does not bear out" 'do not hold against the branch' "$(driver_state_get $T park_note)"
 
-echo "--- a test-only fix with a mutation that turns its test red: accepted ---"
+echo "--- a test-only fix that names the mutation its session planted: accepted, nothing planted ---"
 reset; review_of R2
 fix_ai fix "$(answer "[$(auto R2 test-only "$TESTFIX" "$MUT")]")" superpowers:receiving-code-review
 run
 want "the round passes" "0" "$rc"
-want_in "the mutation ran red then green" 'red .*with src/price.js broken, then green' "$out"
+want_in "the mutation is the session's report" 'reported red with src/price.js broken, then green with it restored.*the driver did not plant the break' "$out"
 want "the record is a mutation proof" "mutation test-only" "$(proofs | jq -r '.[] | select(.blockerId=="R2") | "\(.proof) \(.kind)"')"
 
-echo "--- a mutation that does not turn the test red: parks with the output ---"
+echo "--- a mutation whose text is not in the code it names: parks, saying so ---"
 reset; review_of R2
-NOMUT=$(jq -c '.break.find="the total"|.break.replace="a total"' <<<"$MUT")
+NOMUT=$(jq -c '.break.find="no such text in the file"|.break.replace="anything"' <<<"$MUT")
 fix_ai fix "$(answer "[$(auto R2 test-only "$TESTFIX" "$NOMUT")]")" superpowers:receiving-code-review
 queue_then "$(answer "[$(auto R2 test-only "$TESTFIX" "$NOMUT")]")"
 run
 want "parked" "24" "$rc"
-want_in "saying the test still passes with the code broken" 'still passes with src/price.js broken' "$(driver_state_get $T park_note)"
+want_in "saying the break names nothing in the code" 'the break text is not in src/price.js' "$(driver_state_get $T park_note)"
 
 echo "--- a mutation planted in a test file: refused ---"
 reset; review_of R2

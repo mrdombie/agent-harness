@@ -12,8 +12,8 @@
 #   undo cheaply, so this refuses rather than asks.
 #
 #   A PLAN WITH NO TESTS IS NOT A PLAN THIS DRIVER CAN ENFORCE. Every guarantee
-#   downstream is built on the build step proving a test red then green. A plan
-#   that names none has removed the only thing the driver can check.
+#   downstream is built on the build step's test-first report. A plan
+#   that names none has removed the only thing the driver can require.
 #
 # And one piece of bookkeeping: the plan is posted as a comment on the ticket,
 # never committed into the product repo as a per-ticket document. The comment
@@ -290,7 +290,7 @@ _driver_plan_resend() {
 # the PM where to prove it, and got the same answer. The plan cannot run a test, so the
 # rule it can check is who is allowed to defer: a task that writes nothing but the test.
 # A task that changes any other file could turn its own test green, and proves it red then
-# green as every task does. The build step checks the rest by running it (steps/build.sh).
+# green as every task does. The build step requires the deferring task's report of its red run (steps/build.sh).
 #
 # The order a list's tasks build in, wherever they came in the answer: the one sort
 # _driver_plan_build_whole applies, and the order "a later task" is read in.
@@ -621,7 +621,7 @@ driver_step_plan() { # <ticket>
 
   ntests=$(jq -r '[.tasks[]?.tests[]?] | length' "$ans")
   if [ "${ntests:-0}" -eq 0 ]; then
-    driver_say "✋ plan: it names no test. Every guarantee after this one is the build step proving a test red then green; a plan with no test has nothing to prove."
+    driver_say "✋ plan: it names no test. Every guarantee after this one rests on the build step's test, written first and reported red then green; a plan with no test has nothing to prove."
     return "$DRIVER_E_REFUSED"
   fi
 

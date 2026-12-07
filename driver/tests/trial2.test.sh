@@ -338,11 +338,12 @@ want "no placeholder survives into the fix prompt" "0" "$(grep -c '{{' "$PROMPT"
 want_in "the finding reaches the fixer verbatim" 'the save button calls nothing' "$(cat "$PROMPT")"
 want_in "with its grade"                         'critical' "$(cat "$PROMPT")"
 want_in "and the reviewer's proposed fix"        'wire onClick to the mutation' "$(cat "$PROMPT")"
-want_in "and it was proved red before green"     'red .*then green' "$out"
+want_in "and it was reported red before green"   'reported red at .*then green' "$out"
 
-echo "--- T2-3 · a fix whose test is green before the fix is refused ---"
-# The same defect the build step exists to catch, reached one round later.
-fix_ai fix "$(jq -nc --arg ts "$TS8" --arg is "$IS8" \
+echo "--- T2-3 · a fix whose test and change are one commit is refused ---"
+# The same defect the build step exists to catch, reached one round later: one commit
+# cannot show the test came first. Read off the report; the driver runs no test.
+fix_ai fix "$(jq -nc --arg ts "$IS8" --arg is "$IS8" \
   '{step:"fix", skills:["superpowers:receiving-code-review"], status:"fixed", round:1,
     cleared:[{blockerId:"F9",
               change:[{path:"apps/web/save.tsx", action:"modify"}],
@@ -351,8 +352,8 @@ fix_ai fix "$(jq -nc --arg ts "$TS8" --arg is "$IS8" \
               failedBefore:true, passedAfter:true}]}')" \
   superpowers:receiving-code-review
 rc=0; out=$(driver_step_fix 408 2>&1) || rc=$?
-want "a test that passes without the fix refuses" "24" "$rc"
-want_in "and says so"  'passes without the change' "$out"
+want "a fix reported as one commit refuses" "24" "$rc"
+want_in "and says so"  'the same commit' "$out"
 
 echo "--- T2-3 · a blocker nobody answered is not a clean round ---"
 fix_ai fix "$(jq -nc --arg ts "$TS8" --arg is "$IS8" \

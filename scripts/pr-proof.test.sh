@@ -24,11 +24,12 @@ want_not_in() { if printf '%s' "$3" | grep -qE -- "$2"; then bad "$1 — found /
 
 # A run's records, as build and self-check leave them.
 S="$SB/steps"; mkdir -p "$S"
-jq -n '{title: "the widget counts", merged: false,
-        proof: {command: "bash widget.test.sh", testFile: "widget.test.sh", line: "widget.test.sh: red (exit 1) at aaaaaaaa, then green at bbbbbbbb",
-                red: {exit: 1, at: "aaaaaaaa", output: "checking\nWIDGET-RED\n```\nnot a fence"},
-                green: {exit: 0, at: "bbbbbbbb", output: "WIDGET-GREEN"}}}' > "$S/build-task-1.proved"
-jq -n '{title: "merged into task 1", merged: true, proof: null}' > "$S/build-task-2.proved"
+# The build session's own report, kept whole on the task's record; the driver ran none of it.
+REPORT='{testFirst: {test: {file: "widget.test.sh", behaviour: "it counts", redWhen: "the count is deleted"},
+        command: "bash widget.test.sh", testCommit: "aaaaaaaa1111", implCommit: "bbbbbbbb2222",
+        failedBefore: true, redOutput: "checking\nWIDGET-RED\n```\nnot a fence", passedAfter: true, greenOutput: "WIDGET-GREEN"}}'
+jq -n "{title: \"the widget counts\", merged: false, proof: null, answer: $REPORT}" > "$S/build-task-1.proved"
+jq -n "{title: \"merged into task 1\", merged: true, proof: null, answer: $REPORT}" > "$S/build-task-2.proved"
 printf '%s\n' '{"gate":"lint","command":"npm run lint","exit":0,"output":"lint: 0 problems"}' \
                '{"gate":"types","command":"npm run typecheck","exit":0,"output":"tsc: ok"}' > "$S/self-check.gates.jsonl"
 
@@ -45,11 +46,14 @@ want "it composes"                          "0" "$rc"
 want_in "a Proof section"                   '^## Proof$' "$body"
 want_in "the test's command"                '`bash widget.test.sh`' "$body"
 want_in "its red output"                    'WIDGET-RED' "$body"
-want_in "its red exit and where"            'exit 1.*aaaaaaaa|aaaaaaaa.*exit 1' "$body"
+want_in "said as the build session's report, with both commits" '`bash widget.test.sh`: reported by the build session, not run again by the driver. Red before the change \(test commit aaaaaaaa\), green with it \(bbbbbbbb\)' "$body"
+want_not_in "no exit code the driver never read" 'exit [0-9]+ without the change' "$body"
+want_not_in "and no claim that the driver ran the test" 'the driver ran red|The driver ran each one itself' "$body"
+want "a task merged into another's commits is not reported twice" "1" "$(printf '%s\n' "$body" | grep -c 'reported by the build session, not run again')"
 want_in "its green output"                  'WIDGET-GREEN' "$body"
 want_in "each gate's command"               '`npm run lint`' "$body"
 want_in "and what it printed"               'tsc: ok' "$body"
-want_in "how it was tested"                 '^How it was tested: 1 test .*red without the change and green with it.*widget\.test\.sh.*2 gate' "$body"
+want_in "how it was tested"                 '^How it was tested: 1 test the build session reported red without the change and green with it \(widget\.test\.sh\); 2 gates green' "$body"
 want_in "how to undo it"                    '^How to undo it: revert .*squash commit' "$body"
 want_not_in "no migration warning when none" 'migration' "$body"
 want "a fence in the output is pushed past the closing indent" "1" "$(printf '%s\n' "$body" | grep -cE '^ {4,}```$' || true)"
@@ -102,6 +106,8 @@ want "no undo line: refused"                "1" "${out%%	*}"
 want_in "and it says which"                 'How to undo it' "$out"
 out=$(chk "$(printf '%s\n' "$body" | sed 's/^## Proof$/## Notes/')")
 want "no Proof section: refused"            "1" "${out%%	*}"
+out=$(chk "$(printf '## Proof\n- `bash a.test.sh`: reported by the build session, not run again by the driver. Red before the change (test commit aaaaaaaa), green with it (bbbbbbbb)\n\nHow it was tested: a test\nHow to undo it: revert\n')")
+want "a test the build session reported is a command named" "0" "${out%%	*}"
 out=$(chk "$(printf '## Proof\nI ran the tests and they passed.\n\nHow it was tested: by hand\nHow to undo it: revert\n')")
 want "a Proof that names no command run: refused" "1" "${out%%	*}"
 want_in "and it says so"                    'no command' "$out"

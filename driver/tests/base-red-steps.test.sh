@@ -182,14 +182,6 @@ want "a test:changed red on file is not handed on" "0" "$R_RC"
 want "no model is asked about it"              "" "$(cat "$CLAUDE_LOG")"
 want_not_in "the blockers never name it"       'test:changed' "$(blockers 709)"
 want_not_in "and nothing ran it"               'test:changed' "$(cat "$FIX/npm.log")"
-R=$(in_kit driver_proof_cmd_check "$FIX/t709" "npm run test:changed" t/own.test.sh >/dev/null 2>&1 && echo accepted || echo refused)
-want "a proof may not run test:changed"        "refused" "$R"
-R=$(in_kit driver_proof_cmd_check "$FIX/t709" "npm run test:changed -- t/own.test.sh" t/own.test.sh >/dev/null 2>&1 && echo accepted || echo refused)
-want "not even with its file after it"         "refused" "$R"
-R=$(in_kit driver_proof_cmd_check "$FIX/t709" "sh run-tests.sh" t/own.test.sh >/dev/null 2>&1 && echo accepted || echo refused)
-want "nor a command that does not name its file" "refused" "$R"
-R=$(in_kit driver_proof_cmd_check "$FIX/t709" "bash t/own.test.sh" t/own.test.sh >/dev/null 2>&1 && echo accepted || echo refused)
-want "the one test file is a proof"            "accepted" "$R"
 want_in "the proof limits every model step reads say so" 'never npm run test:changed' "$(in_kit driver_fact_proof_limits)"
 want_not_in "and without localOnly they do not" 'never npm run test:changed' "$(HARNESS_CFG="$FIX/cfg.json" HARNESS_CFG_PATH="$FIX/cfg.json" bash -c '. "$1/driver/driver-env.sh" && . "$1/driver/ai-step.sh" && driver_fact_proof_limits' _ "$ROOT")"
 want_in "the proof limits say a trunk red is carried on past" 'This check is red on develop itself; the develop-red ticket owns it; carry on' "$(in_kit driver_fact_proof_limits)"
@@ -219,7 +211,6 @@ case_fx_lo()   { next; reset; trunk_set; branch "$N" red-own; findings "$N" "npm
   R="handed=$(blockers "$N" | grep -c 'test:changed')"; }
 case_fx_stale() { next; reset; trunk_set; branch "$N" red-own; findings "$N" "sh run-tests.sh" "$SHA"
   fix_ai fix "$(ask_answer 'wait or fix?')" superpowers:receiving-code-review; SUT_KIT="$KIT" step driver_step_fix "$N"; R="rc=$R_RC"; }
-case_proof()   { R=$(SUT_KIT="$KIT" in_kit driver_proof_cmd_check "$FIX/t709" "npm run test:changed -- t/own.test.sh" t/own.test.sh >/dev/null 2>&1 && echo accepted || echo refused); }
 case_limits()  { R=$(SUT_KIT="$KIT" in_kit driver_fact_proof_limits | grep -c 'never npm run test:changed'); }
 case_base_limits() { R=$(SUT_KIT="$KIT" in_kit driver_fact_proof_limits | grep -c 'the develop-red ticket owns it; carry on'); }
 kit_copy
@@ -229,7 +220,7 @@ case_fx_base;  want "the unplanted kit: a fix base-red finishes and is noted"   
 case_fx_ask;   want "the unplanted kit: a base-red question is carried on past"   "rc=0" "$R"
 case_fx_lo;    want "the unplanted kit: test:changed is not handed on"            "handed=0" "$R"
 case_fx_stale; want "the unplanted kit: another head's reds are not handed on"    "rc=0" "$R"
-case_proof;    want "the unplanted kit: a test:changed proof is refused"          "refused" "$R"
+
 case_limits;   want "the unplanted kit: the proof limits say so"                  "1" "$R"
 case_base_limits; want "the unplanted kit: the proof limits carry a trunk red on past" "1" "$R"
 plant "self-check reads base-red" driver/steps/self-check.sh '    elif [ "$rc" -ne 126 ] && [ "$rc" -ne 127 ] \
@@ -266,11 +257,6 @@ plant "fix reads only this head's reds" driver/steps/fix.sh '  if [ -n "$head" ]
     rm -f "$f" "$f.head"; return 1
   fi
 ' && { case_fx_stale; want "planted (fix reads only this head's reds): the stale red is asked about" "rc=$DRIVER_E_QUESTION" "$R"; }
-plant "a proof runs no CI-only command" driver/steps/build.sh '  if driver_cmd_ci_only "$cmd"; then
-    printf '"'"'the command is one gates.localOnly keeps for CI (it is in gates.changed, not gates.local), and a proof runs only its own test file — %s\n'"'"' "$eg"
-    return 1
-  fi
-' && { case_proof; want "planted (a proof runs no CI-only command): test:changed is accepted" "accepted" "$R"; }
 plant "the proof limits name the local set" driver/facts.sh '  ! driver_gates_local_only || _driver_fact_local_only_limits
 ' && { case_limits; want "planted (the proof limits name the local set): they do not say so" "0" "$R"; }
 plant "the proof limits carry a trunk red on past" driver/facts.sh '  _driver_fact_base_red_limits

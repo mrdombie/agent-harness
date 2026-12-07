@@ -14,8 +14,8 @@
 # The auto-clean it ran is gone. It removed what builders left behind in shared places — proof
 # trees, spawn checkouts, idle trees' linked installs and caches — and each builder now owns its
 # tree's install, dev server and caches: the run's exit removes them (spawn-claim.sh, worktree-cache.sh
-# --deep), the idle sweep takes an abandoned tree's (sweep-orphan-worktrees.sh), and a proof's
-# trees go with its run (build-ticket's EXIT trap).
+# --deep), and the idle sweep takes an abandoned tree's (sweep-orphan-worktrees.sh). The driver makes
+# no proof trees now; ones an older version left are removed at the start of a run (build-ticket).
 #
 # Settings (harness.json, or the env var):
 #   coordinator.disk.stopBelowGb   COORDINATOR_DISK_STOP_BELOW_GB   30

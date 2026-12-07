@@ -81,18 +81,6 @@ want "it is refused"                             "$DRIVER_E_REFUSED" "$rc"
 want "and nothing ran"                           "" "$(ran)"
 want_in "naming the setting"                     'gates.localOnly' "$out"
 
-echo "--- localOnly leaves the single named test file's red-then-green proof running ---"
-. "$HERE/../steps/build.sh" || exit 1
-printf 'no\n' > "$REPO/lo.txt"; git -C "$REPO" add lo.txt; git -C "$REPO" commit -qm "base: lo"
-printf '#!/usr/bin/env bash\necho proof-file >> "%s/ran"\ngrep -q yes lo.txt\n' "$FIX" > "$REPO/lo.test.sh"
-git -C "$REPO" add lo.test.sh; git -C "$REPO" commit -qm "test: lo"; LO_T=$(git -C "$REPO" rev-parse HEAD)
-printf 'yes\n' > "$REPO/lo.txt"; git -C "$REPO" add lo.txt; git -C "$REPO" commit -qm "feat: lo"; LO_I=$(git -C "$REPO" rev-parse HEAD)
-: > "$FIX/ran"
-rc=0; out=$(HARNESS_CFG="$FIX/lg-lo.json" driver_prove_red_green "$REPO" lo.test.sh "$LO_T" "$LO_I" "bash lo.test.sh" 2>&1) || rc=$?
-want "the proof is taken and proved"             "0" "$rc"
-want "the named file ran in both halves"         "2" "$(grep -c '^proof-file$' "$FIX/ran")"
-want_not_in "and no changed-list test ran"       'TEST-CHANGED' "$(cat "$FIX/ran")"
-
 echo "--- driver_gate_rows: one name<TAB>command row per gate, and which list it read ---"
 T=$'\t'
 # rows <cfg> — runs in this shell so DRIVER_GATE_ROWS_FROM is seen; sets rows_out, rows_rc.

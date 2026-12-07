@@ -89,7 +89,7 @@ want "and what it said"    "say" "$(printf '%s' "$s" | jq -r '[.live[] | select(
 echo "--- a step-driver log is plain text, and its last line is the current step ---"
 # The step driver writes plain lines, not stream-JSON. Read as JSON only, every
 # driver build showed "Starting up" with no steps while it was mid-build.
-printf '   build: all 5 task(s) proved red before green\n\n\033[32m   self-check: changed 2 ok\033[0m\n' > "$STATE/logs/claim-501.log"
+printf '   build: all 5 task(s) built, each test reported red before green by its build session\n\n\033[32m   self-check: changed 2 ok\033[0m\n' > "$STATE/logs/claim-501.log"
 s=$(snap)
 want "two plain steps"      "2" "$(printf '%s' "$s" | jq '[.live[] | select(.ticket=="501")][0].steps | length')"
 want "the last line is now" "self-check: changed 2 ok" "$(printf '%s' "$s" | jq -r '[.live[] | select(.ticket=="501")][0].steps[-1].text')"

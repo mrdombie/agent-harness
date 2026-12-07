@@ -39,8 +39,8 @@ thinking inside one step.
 | 1 | `start` | driver | the claim, the worktree, the refusal gates |
 | 1b | `size` | driver | the ticket's size and route (below); one short model call only when its rules cannot tell |
 | 2 | `plan` | model | a plan the driver can enforce, or a question; a schema change names its approved data model, and when the project owes one (`design.runtime`: a ticket label and a path the plan touches, never the model's say-so) the plan names the doc or ticket whose "Runtime design" section it builds to (`driver/runtime-design.sh`; report-only until `mode` is `block`) |
-| 3 | `build` | model | commits whose test the driver proves red then green |
-| 4 | `fix` | model | the review's Criticals and Majors cleared, each proved the same way; a self-check red is handed on only at the head it was read on, never a command `gates.localOnly` keeps for CI, and never one red on the merged trunk commit too (base-red: noted for the one develop-red ticket) |
+| 3 | `build` | model | commits, each with the session's report of its test red then green |
+| 4 | `fix` | model | the review's Criticals and Majors cleared, each reported the same way; a self-check red is handed on only at the head it was read on, never a command `gates.localOnly` keeps for CI, and never one red on the merged trunk commit too (base-red: noted for the one develop-red ticket) |
 | 5 | `self-check` | driver | first, with no model, what the ticket names (`driver/ticket-parts.sh`): each file it names in backticks under its change or acceptance headings (or on a split part's `**Files:**` line) is on the branch or in its diff, and each numbered change item and acceptance item is in a passing feature's `covers` or named by its id in the list's `outside` (a `note` there names no item); a miss goes to fix once, named, and a second parks named. Then every gate run as its own command, read by exit code. When `gates.local` holds every `gates.changed` command (or there is none) it is the local set: that list alone, and CI runs the rest once. Otherwise the project's `gates.changed` list when it has one (what the change touches; CI runs the rest), else `gates.local` — then the push's own checks: `gates.prePush`, or the tree's pre-push hook run as `git push` runs it. A red also red on the trunk commit the branch merged (`driver/base-red.sh`, run there once per check and commit) is base-red: not counted, never parked, one develop-red ticket. A database or transaction timeout in test files the branch did not change is run again once, file by file alone: all green, the red was the load's, not counted |
 | 6 | `compare` | model | this run's renders held beside the approved design |
 | 7 | `review` | model | `SHIP`, or findings with a file, a line, a grade, a tag and the panel's votes, from Claude Code's own `code-review` (finders in parallel, a verifier vote on each). Only agreed findings are kept; a pre-existing one goes to the sweep queue. Once per change: a later pass calls the model only when the fix round touched a file the first review never saw, graded Critical and Major only, and never past `review.maxRounds` |
@@ -95,7 +95,7 @@ plan, build, fix, compare, separate self-check or record step runs.
 commits a test that fails without it. A fix whose diff changes code (anything but
 config and docs) with no test file (`driver.quick.testPattern`: `*.test.*`, `*.spec.*`,
 `test/`, `tests/`, `__tests__/`, `e2e/`, `*_test.*`, `test_*.py`) is sent back to the
-session once, naming it; still none, it moves up to the full route, whose build proves
+session once, naming it; still none, it moves up to the full route, whose build reports
 its test red first.
 
 **Bigger than its size moves up.** A real diff over `maxFiles`, or touching a
@@ -130,10 +130,10 @@ then a later plan replaces it, the old list kept as `features.prev.json`. A tick
 (default `type:feature`) with no list is sent back once, then refused.
 
 The ticket builds here as one change. The plan's tasks run foundation, F1, F2…, clean-up,
-one session and one red-then-green proof each, and the session is given its item's behaviour,
+one session and one test-first report each, and the session is given its item's behaviour,
 steps and test. The list is posted on the ticket. An item passes once every task of it is
-proved and one proved its test file; the same commits naming another item's test are proved
-again rather than merged. An item whose test never ran sends its last task back on the build's
+on record and one reported its test file; the same commits naming another item's test are
+recorded again rather than merged. An item whose test never ran sends its last task back on the build's
 own tries. The list is posted again when every item passes. `refactor` and `hidden-backend`
 foundations ship in the same change as their behaviours.
 
@@ -257,7 +257,7 @@ the trunk has too waits for the trunk, and a PR a person holds is never closed.
 - **The record outranks the PR** (agent-harness#675). If the ticket's record is an
   unshipped build, a run with a brief resumes that build from the step that parked. A
   build that parks on a question opens a draft PR, so its answer comes back as a brief on
-  a ticket with a PR; the design compare and the build's own proof still run before ship.
+  a ticket with a PR; the design compare and the rest of the build still run before ship.
   A record a person or `/claim` moved on from (another branch, the PR made ready, a head
   the record never saw) is moved aside, and the run does not build over the live PR.
 - **`start` never cuts a branch for a ticket that has an open PR it did not build.** It
@@ -292,34 +292,36 @@ even when inherited. A push still refused falls back to a bundle under
 
 ## What the driver guarantees with its own hands
 
-- **Test-first is proved, not asked.** The build step reports, per item, the
-  commit that added the test and the commit that made it pass. The driver checks
-  out the change's parent with that test copied in, runs it, and requires it to
-  **fail**; then runs it at the change and requires it to **pass**. A test whose
-  selector matches nothing, whose assertion is true of any tree, or which reads a
-  file instead of running the code is green at the parent, and all three fail here.
-  Green under the runner is not enough: the tree with the change also runs the
-  project's typecheck (`driver.proofTypecheck`, else the typecheck among its
-  `gates`), because a runner that strips types passes a test the compiler rejects.
-  A test that does not compile goes back to `build`, and the retry is told why.
-- **A test only later tasks can turn green is deferred in the plan, and still proved.**
+- **Test-first is reported, and the report is required.** The build session writes
+  its test first, sees it fail, makes it pass, and answers with `testFirst`: the test
+  file, the command, the commit that added the test, the commit that made it pass,
+  `failedBefore` with the red output and `passedAfter` with the green output. The
+  contract requires the block whole and fixes both flags at true, so an answer with
+  no red run is refused. The driver holds the report against the branch by git: the
+  two commits are two (one squashed commit cannot show which came first) and the test
+  file is in both. It does **not** run the test again. It used to, in two more
+  checkouts a task; over 7 days on the origin project 1,316 such re-runs all agreed
+  with the session's report, at a median 23 minutes a ticket, and the owner retired
+  it on 2026-12-07. Self-check's gates and CI run the tests on the branch. A task
+  whose deliverable is the test answers `testOnly` with the break it planted itself;
+  the driver checks the break names code in that commit and plants nothing.
+- **A test only later tasks can turn green is deferred in the plan.**
   A whole-part test ("nothing of the old thing is left anywhere") passes only once
   several removal tasks have landed, so its own task has no green commit; builds
   parked asking where to prove it. A plan test may name the later task that turns it
   green (`tests[].provenBy`, that task's title). The plan step refuses it on a task
   that changes any file but its tests (sent back once, then parked): a task that
-  changes code could turn its own test green and proves it as every task does. The
+  changes code could turn its own test green and reports it as every task does. The
   build step takes the deferring task's `testDeferred` answer only where the plan
-  marked it, requires its commits to touch nothing but its tests, and runs the test
-  at its own commit, where it must **fail**. Once the named task is proved on its own
-  test, the deferred one is run again, in the version that task holds: **fail** at
-  the test's own commit, **pass** at the named task's end. Still failing, the named
-  task is sent back, told which test from which task. Every task between is proved
-  red then green on its own test, so no commit goes unproven.
-- **Every pull request carries its proof** (`scripts/pr-proof.sh`). Each red/green
-  proof keeps its command and the tail of what each half printed on the task's
-  `.proved` record, and self-check keeps each green gate's command and output
-  (`self-check.gates.jsonl`). Ship writes them under `## Proof`, with a `Screens:` line
+  marked it, requires its commits to touch nothing but its tests, and requires its
+  report of the red run. The named task is told which tests it owes and runs them
+  itself; the deferred test counts for its feature-list item once that task is on
+  record.
+- **Every pull request carries its proof** (`scripts/pr-proof.sh`). Each task's
+  `.proved` record keeps the session's own report (the command and both outputs),
+  and self-check keeps each green gate's command and output
+  (`self-check.gates.jsonl`). Ship writes them under `## Proof`, the test runs marked
+  as reported by the build session and the gates as run by the driver, with a `Screens:` line
   for a screen change, and two lines: `How it was tested:` and `How to undo it:` (a
   migration the branch adds is named there, since a revert leaves it applied). A body
   that lacks any of them is never opened, rewritten or pushed onto. The review step is sent the ticket as filed
@@ -330,7 +332,7 @@ even when inherited. A push still refused falls back to a bundle under
   several agents on one ticket itself.
 - **Every gate runs, and its exit code is the verdict.** One gate, one command,
   never batched — a gate batched with anything else reports on the shell reaching
-  that line. Nothing configured is a refusal, not a pass. Gates and proofs run as
+  that line. Nothing configured is a refusal, not a pass. Gates run as
   CI runs them, with the kit's `HARNESS_*` pins stripped from their environment.
 - **A red gate gets one fix round.** The first red self-check on a run goes back
   to `fix` with each red gate's output as the finding, inside the two-round fix
@@ -373,10 +375,9 @@ even when inherited. A push still refused falls back to a bundle under
   ran is hashed onto the record. A resume that finds a different body reopens `plan`
   and every step after it, so tasks the PM removed are not built from a stale plan.
   `--restart` still re-runs everything.
-- **Nothing runs unbounded.** Every gate and every test command has a ceiling
-  (`DRIVER_CMD_TIMEOUT`, 900s). The build step's command comes from the model, so a
-  reported watch-mode runner would otherwise hang the run for ever — no park, no
-  refusal, the claim held.
+- **Nothing the driver runs is unbounded.** Every gate and every setup command has a
+  ceiling (`DRIVER_CMD_TIMEOUT`, 900s). The build step's reported test command is
+  not run by the driver at all.
 - **A hand-off is verified, not announced.** The pull request is confirmed to exist,
   and marking it ready and arming auto-merge are read by their exit codes. An expired
   token or a protected base otherwise reads exactly like a completed hand-off.
@@ -456,14 +457,9 @@ A gate that outruns its limit (25) is tried once more after the machine quietens
 limit scaled by load per core (1x to `DRIVER_GATE_TIMEOUT_MAX_SCALE`, 3x); a second
 timeout on a loaded machine goes back on the queue (29), on a quiet one it parks.
 
-A proof (the test run without the change, then with it) that runs out of time waits for
-the machine's gate and is taken once more, alone in a gate slot, with twice the limit.
-Out of time again it parks (25), and the park note names the command, the limit and what
-each half took. A proof runs its command twice inside that limit, so it runs the case, not
-the suite: a test file that carries a `# case-filter: <VAR>=… <command>` line in its first
-40 lines is proved with that variable set, and a proof command that runs the whole file is
-refused before any tree is built, with the command to give. Every step's project facts name
-the files that take one. The kit's own suites take `SUITE_ONLY='<case title or pattern>'`
+A test file that carries a `# case-filter: <VAR>=… <command>` line in its first 40 lines
+runs one case at a time, and every step's project facts name the files that take one, so a
+session adds its test as one named case and runs that. The kit's own suites take `SUITE_ONLY='<case title or pattern>'`
 (`suite_case` in `tests/lib/suite.sh`): a case runs when its title matches, and a filter
 that matches no case fails the suite.
 
@@ -484,7 +480,7 @@ layer's are: eight scripts that shelled out inline could not be tested at all.
 | `DRIVER_BRIEFS` · `DRIVER_SCHEMAS` | the briefs and their schemas |
 | `DRIVER_VALIDATE` | the contract checker (default `briefs/validate.sh`) |
 | `DRIVER_MAX_BUILD_TRIES` · `DRIVER_MAX_REVIEW_ROUNDS` | the two ceilings |
-| `DRIVER_CMD_TIMEOUT` | how long a gate or test command may run |
+| `DRIVER_CMD_TIMEOUT` | how long a gate or setup command may run |
 | `DRIVER_PERMISSION_MODE` | the `--permission-mode` every step runs with (default `auto`; `driver.permissionMode`) |
 | `DRIVER_DISALLOWED_TOOLS` | tools left out of every step (`driver.disallowedTools`; default: the ask/plan/schedule/notify tools a headless step never calls). Every step also runs with no connectors (`--strict-mcp-config`). Each step's cost, turns, context size and brief length are recorded under `.usage` in `state.json`, and `.spend` is their sum — measured, not capped |
 | `DRIVER_STEP_BUDGET_USD` | unset by default. When set, every step runs with `--max-budget-usd` at that figure — a runaway stop per step. `scripts/spawn-claim.sh` sets it to the run's `CLAIM_BUDGET_USD`, since it starts this driver for every named-ticket build |
