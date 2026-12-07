@@ -195,7 +195,6 @@ if suite_case "not quick, nothing edited, no Skill called: moved up, not parked 
   want "it moves up rather than parking for the skill" "$DRIVER_E_UPSIZE" "$rc"
   want "the route is full" full "$(driver_state_get 921 route)"
   want_not_in "the skill check did not park it" 'run log does not contain any of those Skill calls' "$out"
-  printf '%s\n' "$out" | head -8 >&2; git -C "$FIX/wt921" status --porcelain >&2
   want_in "and says why it let it through" 'answered not-quick and touched nothing' "$out"
 fi
 

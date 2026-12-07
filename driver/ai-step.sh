@@ -934,6 +934,9 @@ EOW
     # transcript cannot show it whether or not it was followed, so demanding it
     # there measures the model's phrasing and nothing else.
     printf '%s\n' "$never" | grep -qxF "$k2" && continue
+    # A skill the step was let off above (an untouched not-quick, #887) is not owed, so a
+    # claim of it is not checked: the answer's schema asks for the list either way.
+    [ "${hit:-0}" -eq 2 ] && printf '%s\n' "$want" | grep -qxF "$k2" && continue
     printf '%s\n' "$skill_saw" | grep -qxF "$k2" || miss="$miss $k2"
   done <<EOC
 $claimed
