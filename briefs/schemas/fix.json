@@ -200,7 +200,7 @@
       }
     },
     "gateFixes": {
-      "description": "One entry per GATE finding (an id starting gate-): a self-check gate this project runs went red, and this is the commit that repairs it. There is no red/green test for a compile or lint error — the proof is the driver re-running every gate straight after this step, and nothing is pushed past a red one.",
+      "description": "One entry per GATE finding (an id starting gate-): a self-check gate this project runs went red, and this is the commit that repairs it. There is no red/green test for a compile or lint error — the proof is the driver running every gate again after this step, and nothing is pushed past a red one.",
       "type": "array",
       "items": {
         "type": "object",

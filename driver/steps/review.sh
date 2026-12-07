@@ -76,6 +76,8 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/ai-step.sh" || exit 1
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/push-requires.sh" || exit 1
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tier.sh" || exit 1
+# _driver_ticket_parts: what the ticket names, held to the branch by git.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/self-check.sh" || exit 1
 
 driver_step_review() { # <ticket>
   local t="${1:?driver_step_review: need a ticket}"
@@ -83,6 +85,17 @@ driver_step_review() { # <ticket>
   export DRIVER_TICKET="$t"
 
   round=$(driver_state_count "$t" review)
+
+  # WHAT THE TICKET NAMES, BEFORE THE FIRST REVIEW IS PAID FOR. The gates run after the
+  # review now (self-check, once, on the finished branch), and a file or item the build
+  # never delivered would be found only there, with the review already spent on a branch
+  # that goes back to fix. Git reads it here; self-check reads it again at the end. A
+  # quick change was just held to it by its own step.
+  if [ "${round:-0}" -eq 0 ] && [ "$(driver_state_get "$t" route)" != quick ]; then
+    local pwt; pwt=$(driver_state_get "$t" worktree); [ -n "$pwt" ] || pwt="$MAIN_REPO"
+    rc=0; _driver_ticket_parts "$t" "$pwt" "$(driver_state_dir "$t")/steps/self-check.findings.json" review || rc=$?
+    [ "$rc" -eq 0 ] || return "$rc"
+  fi
 
   # A VERDICT NOBODY CAN GIVE IS ASKED ABOUT BEFORE THE REVIEW IS PAID FOR. The
   # full requirement run is after the model; a row the driver cannot run would only

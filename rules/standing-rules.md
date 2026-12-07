@@ -147,6 +147,8 @@ merges, and a red CI brings an agent back — so a local full-suite run is the
 same work done twice, at the cost of the machine every other agent is sharing.
 
 Take the commands from `gates.changed` in the repo's `.claude/harness.json`.
+Inside a driver build, fix or quick step, run none of them: only the test file
+the task names. The driver runs the gates once, on the finished branch.
 A type check or a changed-suite run goes through the machine gate, never bare:
 
 ```bash
