@@ -188,4 +188,24 @@ if suite_case "the session is offered the outcome by the schema it is bound to";
   want_in "the brief's generated list names it" '`status` \(required\): one of "edited", "park", "not-quick"' "$(cat "$DRIVER_BRIEFS/quick.md")"
 fi
 
+if suite_case "not quick, nothing edited, no Skill called: moved up, not parked by the skill check (#887)"; then
+  tree 921
+  fix_ai quick "$NOT_QUICK" "architecture"; do_step quick 'true'
+  rc=0; out=$(driver_step_quick 921 2>&1) || rc=$?
+  want "it moves up rather than parking for the skill" "$DRIVER_E_UPSIZE" "$rc"
+  want "the route is full" full "$(driver_state_get 921 route)"
+  want_not_in "the skill check did not park it" 'run log does not contain any of those Skill calls' "$out"
+  printf '%s\n' "$out" | head -8 >&2; git -C "$FIX/wt921" status --porcelain >&2
+  want_in "and says why it let it through" 'answered not-quick and touched nothing' "$out"
+fi
+
+if suite_case "not quick with a commit and no Skill called: still parked by the skill check"; then
+  tree 922
+  fix_ai quick "$NOT_QUICK" "architecture"
+  do_step quick 'printf "{ \"lint\": \"strict\" }\n" > config/app.json; git add -A; git commit -qm "chore(config): a start (#922)"'
+  rc=0; out=$(driver_step_quick 922 2>&1) || rc=$?
+  want "it parks for the skill" "$DRIVER_E_NO_SKILL" "$rc"
+  want_in "naming the skill it skipped" 'run log does not contain any of those Skill calls' "$out"
+fi
+
 suite_end "$FAILED"
