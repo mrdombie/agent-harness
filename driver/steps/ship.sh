@@ -1065,6 +1065,20 @@ PRBODY
     driver_say "✋ ship: could not ask GitHub whether $branch already has a pull request (${DRIVER_LOOKUP_TRIES:-3} tries), so its title and body cannot be made right."
     driver_state_set "$t" park_note "could not list the open pull requests for $branch at ship (${DRIVER_LOOKUP_TRIES:-3} tries)"
     return "$DRIVER_E_UNREAD"; }
+  # A BRANCH WHOSE PULL REQUEST ALREADY MERGED, AND THAT ADDS NOTHING TO THE TRUNK, IS DONE.
+  # A fix round for a clash ran while the PM merged the trunk in by hand; the PM's push
+  # merged first, and this run then opened a second, empty pull request for the ticket
+  # (on the origin project, 7 Dec: an hour of a builder place, and a duplicate to close).
+  # Only when the tree equals the trunk's: work beyond it still gets its pull request.
+  if [ -z "$open_pr" ]; then
+    local merged_pr=""
+    merged_pr=$(driver_gh_read swarm_gh pr list --repo "$REPO_SLUG" --head "$branch" --state merged --json number -q '.[0].number // empty' 2>/dev/null) || merged_pr=""
+    if [ -n "$merged_pr" ] && git -C "$wt" diff --quiet "$trunk" HEAD -- 2>/dev/null; then
+      driver_say "✓ ship: #$merged_pr already merged $branch into $INTEGRATION_BRANCH and this run adds nothing beyond it, so no second pull request is opened."
+      driver_state_set "$t" shipped_by "#$merged_pr"
+      return 0
+    fi
+  fi
   # The body that is sent is the body judged: the proof is checked on it, not on a copy.
   if ! pmiss=$(printf '%s\n' "$body" | _driver_ship_proof_check "$tier"); then
     driver_say "✋ ship: the pull request body lacks its proof — $(printf '%s' "$pmiss" | tr '\n' ';'). It is neither opened nor rewritten."
