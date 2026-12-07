@@ -79,10 +79,9 @@ if [ -n "$_db_miss" ]; then
 fi
 # When this run started: a commit authored before it is an earlier run's (ship's verdict check).
 DRIVER_RUN_STARTED=$(date +%s); export DRIVER_RUN_STARTED
-# The run's reused proof trees go with the run (steps/build.sh driver_proof_trees_drop).
-# So does the dev server the driver started in the run's tree, however the run ends,
+# The dev server the driver started in the run's tree goes with the run, however it ends,
 # and a step's scratch directory when the run is stopped inside the step (ai-step.sh).
-trap 'declare -F driver_proof_trees_drop >/dev/null && DRIVER_TICKET="$TICKET" driver_proof_trees_drop; driver_dev_stop "$(driver_state_get "$TICKET" worktree 2>/dev/null)" >/dev/null 2>&1; driver_ticket_snap_drop "$TICKET"; declare -F driver_step_scratch_sweep >/dev/null && driver_step_scratch_sweep mine' EXIT
+trap 'driver_dev_stop "$(driver_state_get "$TICKET" worktree 2>/dev/null)" >/dev/null 2>&1; driver_ticket_snap_drop "$TICKET"; declare -F driver_step_scratch_sweep >/dev/null && driver_step_scratch_sweep mine' EXIT
 # Every GitHub call this run and its children make is logged as the builder's.
 export GH_CALLER=build-ticket
 unset GH_ESSENTIAL   # the coordinator's reads are essential; a build's wait for the reset
@@ -108,7 +107,7 @@ driver_keep_brief() {
 # run. A build that parks on a question opens a draft PR to keep its work, and the
 # answer comes back as a brief on a ticket with a PR. The record says which walk this
 # is (agent-harness#675): the steps the build had left — the design compare a person
-# sanctions, the build's own red-then-green proof — run before it ships.
+# sanctions, the build's own test-first report — run before it ships.
 # AND THE RECORD IS CHECKED AGAINST THE LIVE PR FIRST. A record a person or /claim has
 # moved on from (another branch, a PR made ready, a head with commits the record never
 # saw) is stale: it moves aside, and this run does not build over the live PR (start
@@ -336,7 +335,8 @@ for s in $DRIVER_STEPS; do
   command -v "$(step_fn "$s")" >/dev/null 2>&1 \
     || die "$f defines no $(step_fn "$s") — the step's file is there and the step is not."
 done
-# Dead runs' proof trees go before this run makes its own; behind the walk, never ahead of it.
+# Proof trees an older version's dead runs left on this machine are removed; this version makes
+# none. Behind the walk, never ahead of it.
 declare -F driver_proof_trees_sweep_dead >/dev/null && { driver_proof_trees_sweep_dead >/dev/null 2>&1 & }
 # AN ORDER THAT SIZES ITS TICKET may switch to the quick order, so its steps are loaded
 # now, refused by name like the rest: a switch to a step that is not there is a refusal
@@ -386,8 +386,8 @@ N=${#STEPS[@]}
 # blind to what the reviewer had just found, so the two-round ceiling bounded a loop
 # that could not act on anything.
 #
-# THE BUILD STEP sending itself back is the other one: its test did not prove the
-# change, and the answer is another attempt at the same task. Sending that to `fix`
+# THE BUILD STEP sending itself back is the other one: a task's answer did not hold
+# against the branch, and the answer is another attempt at the same task. Sending that to `fix`
 # would skip `build` entirely — `build` is earlier in the order and not finished —
 # so the task would never be built at all.
 BUILD_AT=-1; FIX_AT=-1

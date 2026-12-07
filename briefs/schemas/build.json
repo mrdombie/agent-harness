@@ -77,7 +77,7 @@
           "minLength": 1
         },
         "testCommit": {
-          "description": "The commit that adds the test, and nothing else. The driver re-runs the test itself at the change's parent and requires it to fail, so it needs a commit to read the test out of — failedBefore is the claim, this is what makes it checkable.",
+          "description": "The commit that adds the test, and nothing else. The driver does not run the test again: failedBefore and redOutput are your report of the run you made here. The driver checks the test file is in this commit and in implCommit.",
           "type": "string",
           "minLength": 7
         },
@@ -177,7 +177,7 @@
       "type": "string"
     },
     "testOnly": {
-      "description": "A task whose deliverable IS the test: the code it covers already exists, so nothing can be red before it. The driver plants `break` in the production code at testCommit and requires the test to FAIL, then removes it and requires the test to PASS. Use this instead of testFirst only when the task changes no production code.",
+      "description": "A task whose deliverable IS the test: the code it covers already exists, so nothing can be red before it. Plant `break` in the production code yourself, see the test FAIL, remove it and see the test PASS; `break` reports what you planted. The driver checks it names code that is in testCommit and plants nothing. Use this instead of testFirst only when the task changes no production code.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -210,7 +210,7 @@
           "minLength": 1
         },
         "testCommit": {
-          "description": "The commit that adds the test. The driver runs the test in a copy of this commit.",
+          "description": "The commit that adds the test. The driver checks the test file and the break's file are in it.",
           "type": "string",
           "minLength": 7
         },
@@ -335,7 +335,7 @@
       }
     },
     "testDeferred": {
-      "description": "Only for a task whose tests the plan marks `provenBy`: a whole-part test that passes only once later tasks have landed. Commit the test alone, failing, and change nothing else. The driver runs `command` at testCommit and requires it to FAIL, then requires it to pass at the end of the task `provenBy` names, in the version of the test that task holds. Refused on a task the plan does not mark, when the task changed any file but its tests, and when the test already passes at testCommit.",
+      "description": "Only for a task whose tests the plan marks `provenBy`: a whole-part test that passes only once later tasks have landed. Commit the test alone, failing, and change nothing else. Run `command` at testCommit, see it FAIL and report that run (failedBefore, redOutput); the task `provenBy` names must turn it green. The driver does not run it. Refused on a task the plan does not mark, and when the task changed any file but its tests.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -375,7 +375,7 @@
           "minLength": 1
         },
         "testCommit": {
-          "description": "The commit that adds the test, and nothing else. The driver runs the test in a copy of this commit and requires it to fail.",
+          "description": "The commit that adds the test, and nothing else. The driver checks the test file is in it.",
           "type": "string",
           "minLength": 7
         },

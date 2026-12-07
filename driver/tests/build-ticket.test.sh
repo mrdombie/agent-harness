@@ -469,7 +469,7 @@ want_in "which is what the pull request is titled with" "Ticket $TICKET" "$(cat 
 want "every one is recorded"        "start,size,plan,build,fix,compare,self-check,review,record,ship" \
   "$(driver_state_get "$TICKET" 'done|join(",")')"
 want_in "the plan named its Skill and the log showed it" 'superpowers:writing-plans ran' "$out"
-want_in "the build proved red before green" 'red .*then green' "$out"
+want_in "the build took the session's report of red before green" 'reported red at .*then green' "$out"
 want_in "the gates were read by exit code"  'gate\(s\) green' "$out"
 want "the branch really reached origin"     "1" \
   "$(git -C "$FIX/origin" rev-parse --verify "tkt-$TICKET/work" >/dev/null 2>&1 && echo 1)"

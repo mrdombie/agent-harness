@@ -113,7 +113,7 @@
             "const": true
           },
           "testCommit": {
-            "description": "The commit that added the test, seven characters or more. The driver re-runs that test at the change's parent and at the change, so this and implCommit are what make failedBefore checkable rather than claimed.",
+            "description": "The commit that added the test, seven characters or more. The driver does not run the test again: failedBefore and passedAfter are your report of the runs you made. The driver checks the test file is in this commit and in implCommit, and that the two differ.",
             "type": "string",
             "pattern": "^[0-9a-f]{7,40}$"
           },
@@ -249,7 +249,7 @@
       }
     },
     "pmProofs": {
-      "description": "A blocking finding a `## PM answer` on the ticket names and accepts a non-test proof for, answered without a red/green pair. `kind: mutation` (the answer accepts a mutation proof, for a test-only or type-only finding): the driver plants `break` in the fixed code at `commit`, runs `command` and requires it to FAIL, restores the code and requires it to PASS. `kind: commit` (the answer accepts the fixing commit, for a doc- or wording-only finding): the driver checks `commit` is the one the answer names, is on the branch, and touches the file the finding names. Never used without such an answer.",
+      "description": "A blocking finding a `## PM answer` on the ticket names and accepts a non-test proof for, answered without a red/green pair. `kind: mutation` (the answer accepts a mutation proof, for a test-only or type-only finding): plant `break` in the fixed code yourself, see `command` FAIL, restore the code and see it PASS; the driver checks `break` names code that is in `commit` and plants nothing. `kind: commit` (the answer accepts the fixing commit, for a doc- or wording-only finding): the driver checks `commit` is the one the answer names, is on the branch, and touches the file the finding names. Never used without such an answer.",
       "type": "array",
       "items": {
         "type": "object",
@@ -332,7 +332,7 @@
       }
     },
     "autoProofs": {
-      "description": "A blocking finding no red/green pair can show, fixed by a commit that is only docs, only comments, only wording, or only tests — answered with no PM answer, because the driver checks the class itself (scripts/proof-class.py, off the commit's diff, for the kinds proof.autoAccept turns on). docs-only: every file the commit touches is docs. comment-only: every changed code line is a comment or blank. wording-only: the code differs only inside string literals or JSX text. test-only: every file is a test, and `break` is a literal find/replace in NON-test code that the driver plants at `commit`; `command` must FAIL with it and PASS once the code is restored. A claim the diff does not bear out is refused.",
+      "description": "A blocking finding no red/green pair can show, fixed by a commit that is only docs, only comments, only wording, or only tests — answered with no PM answer, because the driver checks the class itself (scripts/proof-class.py, off the commit's diff, for the kinds proof.autoAccept turns on). docs-only: every file the commit touches is docs. comment-only: every changed code line is a comment or blank. wording-only: the code differs only inside string literals or JSX text. test-only: every file is a test, and `break` is a literal find/replace in NON-test code that you plant yourself: `command` must FAIL with it and PASS once the code is restored, and the driver checks it names code that is in `commit` without planting it. A claim the diff does not bear out is refused.",
       "type": "array",
       "items": {
         "type": "object",

@@ -542,9 +542,8 @@ driver_facts_common() { # <ticket> <slot>
   case "$s" in build*|fix) driver_fact_put "$t" "$s" PROOF_LIMITS "$(driver_fact_proof_limits)" ;; esac
 }
 
-# driver_fact_proof_limits — what cannot prove a change here. A proof tree runs no app
-# server, so an e2e browser spec is refused on both sides unless the project's own e2e
-# harness brings the app up (`tests.e2eProofs: true`).
+# driver_fact_proof_limits — what a fix no red/green pair can show is answered with,
+# what is never the step's to ask about, and what is never run locally.
 # driver_auto_proof_kinds — the autoProofs kinds proof.autoAccept turns on, space-separated.
 driver_auto_proof_kinds() {
   local k on=""
@@ -555,14 +554,10 @@ driver_auto_proof_kinds() {
 }
 
 driver_fact_proof_limits() {
-  if [ "$(driver_opt tests.e2eProofs false)" = true ]; then
-    printf 'This project'"'"'s e2e harness brings the app up, so an e2e browser spec can prove a change here, as can a unit or DOM test.'
-  else
-    printf 'An e2e browser spec (Playwright, e2e/**/*.spec.ts) cannot prove a change here: a proof tree runs no app server, so every page load is refused on both sides. Prove it with a unit or DOM test (vitest, a *.test.ts or *.dom.test.tsx) that goes red without the change; the e2e spec can still ship as extra coverage.'
-  fi
+  printf 'Your own run of your test, red before the change and green after, is the record: report it as it ran. The driver does not run it again.'
   local on; on=$(driver_auto_proof_kinds)
   if [ -n "$on" ]; then
-    printf ' A fix no red/green pair can show whose one commit is only %s needs no PM answer and is never a question or a deferral: it goes in autoProofs with the kind and the commit, which must touch the file the finding names. The driver reads that commit'"'"'s diff and refuses a claim it does not bear out. test-only also names testFile, command and a break: a literal find/replace in the code the test pins, never a test file, that the command fails on; the driver plants it, then restores the code (proof.autoAccept).' "$on"
+    printf ' A fix no red/green pair can show whose one commit is only %s needs no PM answer and is never a question or a deferral: it goes in autoProofs with the kind and the commit, which must touch the file the finding names. The driver reads that commit'"'"'s diff and refuses a claim it does not bear out. test-only also names testFile, command and a break: a literal find/replace in the code the test pins, never a test file, that the command fails on; plant it yourself, see the command fail, then restore the code. The driver checks the break names code in that commit and does not plant it (proof.autoAccept).' "$on"
   else
     printf ' proof.autoAccept is off here: a fix no red/green pair can show needs a PM answer (pmProofs).'
   fi
@@ -586,13 +581,13 @@ _driver_fact_case_filters() {
   files=$(git -C "$wt" grep -lE '^#[[:space:]]*case-filter:[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=' -- 2>/dev/null) || return 0
   n=$(printf '%s\n' "$files" | grep -c .); [ "$n" -gt 0 ] || return 0
   eg=$(sed -n '1,40s/^#[[:space:]]*case-filter:[[:space:]]*//p' "$wt/$(printf '%s\n' "$files" | head -1)" 2>/dev/null | head -1)
-  printf '\nSome test files here run one case at a time (%s: %s). Each says how on its `# case-filter:` line, e.g. %s. A test you add to one of them is one named case, and its proof command carries that filter: a command that runs the whole file is refused, because a proof runs it twice inside one time limit.\n' \
+  printf '\nSome test files here run one case at a time (%s: %s). Each says how on its `# case-filter:` line, e.g. %s. A test you add to one of them is one named case, and the command you run and report carries that filter, never the whole file.\n' \
     "$n" "$(printf '%s\n' "$files" | head -4 | paste -sd, - | sed 's/,/, /g')$([ "$n" -le 4 ] || printf ', …')" "$eg"
 }
 
 # _driver_fact_local_only_limits — what a model never runs here under gates.localOnly.
 _driver_fact_local_only_limits() {
-  printf ' Run only the fast local checks; CI is the one gate. Local runs here are gates.local (%s) and the one test file your proof names, run by itself: never %s, a test:changed or any whole suite, never a ratchet or check script%s, never verify:push or the pre-push hook. Every other test and check runs once, in CI. A red CI check is read from its CI log (gh run view <id> --log-failed) and fixed; the push lets CI prove it, so a gate proof names the CI check and the driver does not run it here. A proof command names its test file.' \
+  printf ' Run only the fast local checks; CI is the one gate. Local runs here are gates.local (%s) and the one test file your answer names, run by itself: never %s, a test:changed or any whole suite, never a ratchet or check script%s, never verify:push or the pre-push hook. Every other test and check runs once, in CI. A red CI check is read from its CI log (gh run view <id> --log-failed) and fixed; the push lets CI prove it, so a gate proof names the CI check and the driver does not run it here. The test command you report names its test file.' \
     "$(jq -r '[(.gates.local // [])[]? | select(type == "string")] | join(", ")' "$HARNESS_CFG" 2>/dev/null)" \
     "$(jq -r '[(.gates.local // []) as $l | (.gates.changed // [])[]? | select(type == "string") | select(. as $c | $l | index($c) | not)] | if length > 0 then join(", ") else "gates.changed" end' "$HARNESS_CFG" 2>/dev/null)" \
     "$(jq -r '[(.gates.ratchets // [])[]? | select(type == "object") | .check // empty | strings] | if length > 0 then " (" + join(", ") + ")" else "" end' "$HARNESS_CFG" 2>/dev/null)"

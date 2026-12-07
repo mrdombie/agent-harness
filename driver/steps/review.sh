@@ -44,7 +44,7 @@
 # first review never saw — files changed since the reviewed head, held against the
 # reviewed diff's file list — and that second review is graded as round 2: only Critical
 # and Major block. Never a third. Otherwise the pass records no new review: the fix step
-# already proved each finding red-then-green, or parked. Settings: review.maxRounds
+# already took each finding's test-first report, or parked. Settings: review.maxRounds
 # (passes, default 2) and review.secondOnlyOnNewFiles (default true; false re-reviews
 # every pass up to the ceiling).
 #
@@ -617,7 +617,7 @@ _driver_review_seen() {
 
 # _driver_review_again <ticket> <tree> <passes so far> <max> <diff args…> — whether a later
 # pass calls the model. One line: "run <why>" — review again; "skip <why>" — no new
-# review, the fix step proved the findings; "hold <why>" — no new review, and the findings
+# review, the fix step answered the findings; "hold <why>" — no new review, and the findings
 # stand (no fix ran since). The files a fix round touched are those changed since the
 # reviewed head that are still in this change: a trunk merge brings files that are not.
 _driver_review_again() {
@@ -648,7 +648,7 @@ _driver_review_again() {
 }
 
 # _driver_review_no_call <ticket> <skip|hold> <why> — a pass that does not call the model.
-# skip: the last review's blocking findings were each answered by the fix step (proved,
+# skip: the last review's blocking findings were each answered by the fix step (reported,
 # or it would have parked), so they leave the answer and the verdict is read off what is
 # left. hold: they stand, and the ship step refuses on them. Either way the pass is
 # counted, and the push's own reviewers still run.
@@ -662,7 +662,7 @@ _driver_review_no_call() {
     cp "$f" "$f.before-skip" 2>/dev/null || true
     jq "del(.findings[]? | $(_driver_class blocking))
         | if (.verdict // \"\" | ascii_upcase) == \"BLOCKED\" then .verdict = \"SHIP\" else . end" "$f" > "$f.t" && mv "$f.t" "$f"
-    driver_say "   review: no new review — $why. ${n:-0} finding(s) from the last review were answered by the fix round, which proved each one."
+    driver_say "   review: no new review — $why. ${n:-0} finding(s) from the last review were answered by the fix round, each with its own test report."
   else
     driver_say "   review: no new review — $why."
   fi

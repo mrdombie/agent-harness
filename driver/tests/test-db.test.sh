@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# test-db.test.sh — with tests.db configured, every proof half and every step that
-# runs the project's tests gets its own throwaway, migrated database, dropped after.
+# test-db.test.sh — with tests.db configured, every step that runs the project's tests
+# gets its own throwaway, migrated database, dropped after.
 #
-# Measured: 19 of 615 proof commands carried a placeholder, several of them a
+# Measured: 19 of 615 reported test commands carried a placeholder, several of them a
 # stand-in for a database (`DATABASE_URL=<throwaway postgres with migrations
 # applied>`), because a `*.db.test.ts` that is skipped without one reads green
 # before the change and nothing could give the builder one.
@@ -17,7 +17,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/fixture.sh"
 driver_fixture; on_exit_keep_status 'rm -rf "$FIX"'
 . "$HERE/../ai-step.sh" || exit 1
-. "$HERE/../steps/build.sh" || exit 1
 unset DATABASE_URL
 export DRIVER_TICKET=701
 
@@ -83,109 +82,64 @@ SH
 git -C "$REPO" add feat.db.test.sh; TS=$(c "$REPO" "test: feat")
 printf 'yes\n' > "$REPO/feat.txt"; git -C "$REPO" add feat.txt; IS=$(c "$REPO" "feat: feat")
 
-echo "--- a proof gets a fresh, set-up database in each half, and both are dropped ---"
-out=$(driver_prove_red_green "$REPO" feat.db.test.sh "$TS" "$IS" "bash feat.db.test.sh" 2>&1); rc=$?
-want "the db test proves red then green" "0" "$rc"
-want "two databases were created" "2" "$(created | wc -l | tr -d ' ')"
-want "two different ones" "2" "$(created | sort -u | wc -l | tr -d ' ')"
+# run_db <command> — the command given a test database the way a step's run is
+# (driver_with_test_db), from the repo's root. Sets rc, out, and why: the reason kept when
+# no database could be made.
+run_db() {
+  rm -f "$FIX/why.db"; rc=0
+  out=$( cd "$REPO" && driver_with_test_db "$FIX/why.db" "$REPO" driver_run_project "${DRIVER_CMD_TIMEOUT:-900}" "$1" 2>&1 ) || rc=$?
+  why=$(cat "$FIX/why.db" 2>/dev/null)
+}
+
+echo "--- a command gets a fresh, set-up database, dropped after ---"
+run_db "bash feat.db.test.sh"
+want "the db test runs and passes" "0" "$rc"
+want "one database was created" "1" "$(created | wc -l | tr -d ' ')"
 want_in "named under the prefix, for the ticket" '^hp_701_[0-9]+_[0-9]+$' "$(created | head -1)"
 want_in "created through the admin URL" '^createdb --maintenance-db=postgresql://u:p@localhost:5432/postgres hp_' "$(head -1 "$FIX/pg.log")"
-want "setup ran with each one's URL" "$(created | sed 's|^|postgresql://u:p@localhost:5432/|; s|$|?schema=public|')" "$(cat "$FIX/setup.log")"
-want "the proof saw the same URL setup did" "$(cat "$FIX/setup.log")" "$(cat "$FIX/seen.log")"
-want "every one was dropped" "$(created)" "$(dropped)"
+want "setup ran with its URL" "$(created | sed 's|^|postgresql://u:p@localhost:5432/|; s|$|?schema=public|')" "$(cat "$FIX/setup.log")"
+want "the test saw the same URL setup did" "$(cat "$FIX/setup.log")" "$(cat "$FIX/seen.log")"
+want "it was dropped" "$(created)" "$(dropped)"
+want "none is left" "" "$(left)"
+reset_logs
+run_db "bash feat.db.test.sh"
+run_db "bash feat.db.test.sh"
+want "a second call gets a different one" "2" "$(created | sort -u | wc -l | tr -d ' ')"
 want "none is left" "" "$(left)"
 
-echo "--- a proof that fails still drops its databases ---"
+echo "--- a command that fails still drops its database ---"
 reset_logs
-out=$(driver_prove_red_green "$REPO" feat.db.test.sh "$TS" "$IS" "bash feat.db.test.sh && false" 2>&1); rc=$?
-want "it is refused as still failing" "2" "$rc"
-want "both were created" "2" "$(created | wc -l | tr -d ' ')"
-want "and both dropped" "$(created)" "$(dropped)"
+run_db "bash feat.db.test.sh && false"
+want "the command's own exit comes back" "1" "$rc"
+want "one was created" "1" "$(created | wc -l | tr -d ' ')"
+want "and dropped" "$(created)" "$(dropped)"
 want "none is left" "" "$(left)"
 
-echo "--- a proof that runs out of time still drops its database ---"
+echo "--- a command that runs out of time still drops its database ---"
 reset_logs
-out=$(DRIVER_CMD_TIMEOUT=2 driver_prove_red_green "$REPO" feat.db.test.sh "$TS" "$IS" "sleep 20" 2>&1); rc=$?
-want "it is out of time" "4" "$rc"
+DRIVER_CMD_TIMEOUT=2 run_db "sleep 20"
+want "it is out of time" "124" "$rc"
 want "and dropped what it made" "$(created)" "$(dropped)"
 want "none is left" "" "$(left)"
 
-echo "--- the planted-break proof gets one too ---"
-reset_logs
-out=$(driver_prove_by_break "$REPO" feat.db.test.sh "$IS" feat.txt yes no "bash feat.db.test.sh" 2>&1); rc=$?
-want "red with the break, green without" "0" "$rc"
-want "each half saw a database" "2" "$(grep -c '^postgresql://' "$FIX/seen.log")"
-want "both dropped" "$(created)" "$(dropped)"
-want "none is left" "" "$(left)"
-
-echo "--- a setup that fails is a tree not prepared, never a red ---"
+echo "--- a setup that fails is a database not made, never the command's red ---"
 reset_logs
 cfg_db "$(jq -nc '{urlTemplate:"postgresql://u:p@localhost:5432/{name}", admin:"postgresql://u:p@localhost:5432/postgres", setup:"echo migration 42 failed >&2; exit 3"}')"
-out=$(driver_prove_red_green "$REPO" feat.db.test.sh "$TS" "$IS" "bash feat.db.test.sh" 2>&1); rc=$?
-want "it is exit 5" "5" "$rc"
-want_in "saying the setup failed, and how" "setup \(echo migration 42 failed.*exit 3\) failed with exit 3: migration 42 failed" "$out"
-want_not_in "never 'still fails' or 'passes without'" 'still fails|passes without' "$out"
+run_db "bash feat.db.test.sh"
+want "it is 125: the command never ran" "125" "$rc"
+want_in "the reason kept says the setup failed, and how" "setup \(echo migration 42 failed.*exit 3\) failed with exit 3: migration 42 failed" "$why"
+want "the test never ran" "" "$(cat "$FIX/seen.log")"
 want "the half-made database was dropped" "$(created)" "$(dropped)"
 want "none is left" "" "$(left)"
-
-echo "--- a setup that fails only in the tree with the change is still not a red ---"
-reset_logs
-cfg_db "$(jq -nc '{urlTemplate:"postgresql://u:p@localhost:5432/{name}", admin:"postgresql://u:p@localhost:5432/postgres", setup:"grep -q no feat.txt || { echo the new migration failed >&2; exit 4; }"}')"
-out=$(driver_prove_red_green "$REPO" feat.db.test.sh "$TS" "$IS" "bash feat.db.test.sh" 2>&1); rc=$?
-want "it is exit 5" "5" "$rc"
-want_in "naming the half" 'could not be prepared with the change: .*the new migration failed' "$out"
-want_not_in "never 'still fails with the change'" 'still fails' "$out"
-want "both dropped" "$(created)" "$(dropped)"
-
-echo "--- and so in the planted-break proof ---"
-reset_logs
-cfg_db "$(jq -nc '{urlTemplate:"postgresql://u:p@localhost:5432/{name}", admin:"postgresql://u:p@localhost:5432/postgres", setup:"exit 3"}')"
-out=$(driver_prove_by_break "$REPO" feat.db.test.sh "$IS" feat.txt yes no "bash feat.db.test.sh" 2>&1); rc=$?
-want "it is exit 5" "5" "$rc"
-want_in "saying so" 'test database could not be prepared with the break' "$out"
-want "both dropped" "$(created)" "$(dropped)"
 
 echo "--- a database that cannot be created is the same ---"
 reset_logs; touch "$FIX/createdb-fails"
 cfg_db "$(jq -nc '{urlTemplate:"postgresql://u:p@localhost:5432/{name}", admin:"postgresql://u:p@localhost:5432/postgres"}')"
-out=$(driver_prove_red_green "$REPO" feat.db.test.sh "$TS" "$IS" "bash feat.db.test.sh" 2>&1); rc=$?
-want "it is exit 5" "5" "$rc"
-want_in "naming createdb's reason" 'could not be created \(createdb exit 1\): createdb: error: connection refused' "$out"
+run_db "bash feat.db.test.sh"
+want "it is 125" "125" "$rc"
+want_in "naming createdb's reason" 'could not be created \(createdb exit 1\): createdb: error: connection refused' "$why"
 want "the test never ran" "" "$(cat "$FIX/seen.log")"
 want "nothing was dropped — nothing was made" "" "$(dropped)"
-rm -f "$FIX/createdb-fails"
-
-echo "--- a unit test needs no database: on a host that cannot make one, its proof still runs ---"
-# Yomato had no createdb, and every proof exited 125 before its test ran — a pure
-# unit test included.
-printf 'no\n' > "$REPO/unit.txt"; git -C "$REPO" add unit.txt; c "$REPO" "unit base" >/dev/null
-cat > "$REPO/unit.test.sh" <<SH
-#!/usr/bin/env bash
-printf 'ran\n' >> "$FIX/seen.log"
-grep -q yes unit.txt || { echo " FAIL  unit > is yes"; exit 1; }
-SH
-git -C "$REPO" add unit.test.sh; UTS=$(c "$REPO" "test: unit")
-printf 'yes\n' > "$REPO/unit.txt"; git -C "$REPO" add unit.txt; UIS=$(c "$REPO" "feat: unit")
-reset_logs; touch "$FIX/createdb-fails"
-out=$(driver_prove_red_green "$REPO" unit.test.sh "$UTS" "$UIS" "bash unit.test.sh" 2>&1); rc=$?
-want "the unit test proves red then green" "0" "$rc"
-want "it ran in both halves" "2" "$(grep -c ran "$FIX/seen.log")"
-out=$(driver_prove_by_break "$REPO" unit.test.sh "$UIS" unit.txt "yes" "no" "bash unit.test.sh" 2>&1); rc=$?
-want "and the planted-break proof runs too" "0" "$rc"
-
-echo "--- a test that reads DATABASE_URL still needs one, whatever its name ---"
-cat > "$REPO/env.test.sh" <<SH
-#!/usr/bin/env bash
-printf 'env\n' >> "$FIX/seen.log"
-[ -n "\${DATABASE_URL:-}" ] || exit 0
-grep -q yes env.txt
-SH
-printf 'no\n' > "$REPO/env.txt"; git -C "$REPO" add env.txt env.test.sh; ETS=$(c "$REPO" "test: env")
-printf 'yes\n' > "$REPO/env.txt"; git -C "$REPO" add env.txt; EIS=$(c "$REPO" "feat: env")
-reset_logs
-out=$(driver_prove_red_green "$REPO" env.test.sh "$ETS" "$EIS" "bash env.test.sh" 2>&1); rc=$?
-want "it is exit 5, not a green" "5" "$rc"
-want "and never ran" "" "$(cat "$FIX/seen.log")"
 rm -f "$FIX/createdb-fails"
 
 echo "--- a host without createdb or dropdb is named before anything starts ---"
@@ -242,9 +196,9 @@ rm -f "$DBS/appdb" "$DBS/hp_someone_else_1"
 echo "--- a template with no {name} would point at someone's database: refused ---"
 reset_logs
 cfg_db "$(jq -nc '{urlTemplate:"postgresql://u:p@localhost:5432/appdb", admin:"postgresql://u:p@localhost:5432/postgres"}')"
-out=$(driver_prove_red_green "$REPO" feat.db.test.sh "$TS" "$IS" "bash feat.db.test.sh" 2>&1); rc=$?
-want "it is exit 5" "5" "$rc"
-want_in "saying why" 'urlTemplate has no \{name\}' "$out"
+run_db "bash feat.db.test.sh"
+want "it is 125" "125" "$rc"
+want_in "saying why" 'urlTemplate has no \{name\}' "$why"
 want "nothing was created" "" "$(cat "$FIX/pg.log")"
 
 echo "--- the steps that run tests get one too, dropped when the step ends ---"
@@ -277,14 +231,14 @@ cfg_db "$FLAKY"
 export DRIVER_TEST_DB_RETRY_DELAY=0
 P1001="Error: P1001: Can't reach database server at \`localhost:5432\`"
 reset_logs; echo 2 > "$FIX/setup-flaky"; printf '%s\n' "$P1001" > "$FIX/setup-msg"
-out=$(driver_prove_red_green "$REPO" feat.db.test.sh "$TS" "$IS" "bash feat.db.test.sh" 2>&1); rc=$?
-want "the proof waits and passes" "0" "$rc"
-want "the setup ran three times for the first half, once for the second" "4" "$(calls)"
+run_db "bash feat.db.test.sh"
+want "the run waits and passes" "0" "$rc"
+want "the setup ran three times" "3" "$(calls)"
 want "the log says it waited, twice" "2" "$(waits)"
 want_in "with the load and the wait" 'the test database did not answer \(load [0-9a-z]+\); trying again in 0s \(1 of 3\)' "$(cat "$TLOG")"
-want "on the same database: two were created, not four" "2" "$(created | wc -l | tr -d ' ')"
-want "the test saw a database in both halves" "2" "$(grep -c '^postgresql://' "$FIX/seen.log")"
-want "both dropped" "$(created)" "$(dropped)"
+want "on the same database: one was created, not three" "1" "$(created | wc -l | tr -d ' ')"
+want "the test saw a database" "1" "$(grep -c '^postgresql://' "$FIX/seen.log")"
+want "dropped" "$(created)" "$(dropped)"
 want "none is left" "" "$(left)"
 
 echo "--- every message a connect timeout comes in is waited for ---"
@@ -298,12 +252,12 @@ done
 
 echo "--- one that never answers stops at the cap, and says it was a timeout ---"
 reset_logs; echo 99 > "$FIX/setup-flaky"; printf '%s\n' "$P1001" > "$FIX/setup-msg"
-out=$(driver_prove_red_green "$REPO" feat.db.test.sh "$TS" "$IS" "bash feat.db.test.sh" 2>&1); rc=$?
-want "it is exit 5, a tree not prepared" "5" "$rc"
-want "the setup ran once and three more times, in each half" "8" "$(calls)"
-want "it waited three times in each" "6" "$(waits)"
-want_in "in the same words as any failed setup" "setup \(bash .*flaky-setup\) failed with exit 1: Error: P1001: Can't reach database server" "$out"
-want_in "naming the timeout" 'a connect timeout, not a refusal: the test database did not answer in 4 tries \(load [0-9a-z]+\)' "$out"
+run_db "bash feat.db.test.sh"
+want "it is 125, a database not made" "125" "$rc"
+want "the setup ran once and three more times" "4" "$(calls)"
+want "it waited three times" "3" "$(waits)"
+want_in "in the same words as any failed setup" "setup \(bash .*flaky-setup\) failed with exit 1: Error: P1001: Can't reach database server" "$why"
+want_in "naming the timeout" 'a connect timeout, not a refusal: the test database did not answer in 4 tries \(load [0-9a-z]+\)' "$why"
 want "the test never ran" "" "$(cat "$FIX/seen.log")"
 want "the half-made database was dropped" "$(created)" "$(dropped)"
 want "none is left" "" "$(left)"
@@ -320,12 +274,12 @@ want "with no more tries it fails on the first, unwaited" "1 1 0" "$rc $(calls) 
 
 echo "--- a migration that fails is not a timeout: it fails at once ---"
 reset_logs; echo 99 > "$FIX/setup-flaky"; echo 'Error: P3018: A migration failed to apply. Migration name: 42_add_col' > "$FIX/setup-msg"
-out=$(driver_prove_red_green "$REPO" feat.db.test.sh "$TS" "$IS" "bash feat.db.test.sh" 2>&1); rc=$?
-want "it is exit 5" "5" "$rc"
-want "the setup ran once in each half" "2 2" "$(calls) $(created | wc -l | tr -d ' ')"
+run_db "bash feat.db.test.sh"
+want "it is 125" "125" "$rc"
+want "the setup ran once" "1 1" "$(calls) $(created | wc -l | tr -d ' ')"
 want "nothing was waited for" "0" "$(waits)"
-want_in "in the words it always had" 'setup \(bash .*flaky-setup\) failed with exit 1: Error: P3018: A migration failed to apply. Migration name: 42_add_col *, so the test was never run' "$out"
-want_not_in "and no word of a timeout" 'connect timeout|did not answer' "$out"
+want_in "in the words it always had" 'setup \(bash .*flaky-setup\) failed with exit 1: Error: P3018: A migration failed to apply. Migration name: 42_add_col' "$why"
+want_not_in "and no word of a timeout" 'connect timeout|did not answer' "$why"
 want "dropped" "$(created)" "$(dropped)"
 
 echo "--- a server that is down is not waited for ---"
@@ -339,10 +293,10 @@ echo 0 > "$FIX/pg-isready-rc"; echo 0 > "$FIX/setup-flaky"
 
 echo "--- createdb that times out is waited for too ---"
 reset_logs; echo 2 > "$FIX/createdb-flaky"; echo 'createdb: error: could not connect to server: Operation timed out' > "$FIX/createdb-msg"
-out=$(driver_prove_red_green "$REPO" feat.db.test.sh "$TS" "$IS" "bash feat.db.test.sh" 2>&1); rc=$?
-want "the proof waits and passes" "0" "$rc"
+run_db "bash feat.db.test.sh"
+want "the run waits and passes" "0" "$rc"
 want "it waited twice" "2" "$(waits)"
-want "createdb ran three times for the first half, once for the second" "4" "$(grep -c '^createdb ' "$FIX/pg.log")"
+want "createdb ran three times" "3" "$(grep -c '^createdb ' "$FIX/pg.log")"
 want "both dropped, none left" "$(created | sort -u)|" "$(dropped | sort)|$(left)"
 reset_logs; echo 99 > "$FIX/createdb-flaky"
 rc=0; driver_test_db_create hp_701_1_5 "$REPO" 2>/dev/null || rc=$?
@@ -362,10 +316,10 @@ unset DRIVER_TEST_DB_RETRY_DELAY
 echo "--- with no tests.db, nothing changes ---"
 reset_logs
 cfg_db null
-out=$(driver_prove_red_green "$REPO" feat.db.test.sh "$TS" "$IS" "bash feat.db.test.sh" 2>&1); rc=$?
-want "the skipped db test reads green before the change, as today" "1" "$rc"
+run_db "bash feat.db.test.sh"
+want "the command runs as it is, and the db test skips itself" "0" "$rc"
 want "no database was created" "" "$(cat "$FIX/pg.log")"
-want "the test ran in both halves" "2" "$(wc -l < "$FIX/seen.log" | tr -d ' ')"
+want "the test ran once" "1" "$(wc -l < "$FIX/seen.log" | tr -d ' ')"
 want "and saw no DATABASE_URL" "0" "$(grep -c . "$FIX/seen.log")"
 
 suite_end "$FAILED"

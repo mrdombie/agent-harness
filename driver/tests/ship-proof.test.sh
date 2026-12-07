@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ship-proof.test.sh — ship puts the run's proof on the pull request, and refuses one without it.
-# The body carries the commands the driver ran with their output, and two lines: how it
-# was tested, how to undo it. A body without them is never
+# The body carries each test as its build session reported it, the gates the driver ran
+# with their output, and two lines: how it was tested, how to undo it. A body without them is never
 # opened, rewritten or pushed onto.
 # Run: bash "$0"
 set -uo pipefail
@@ -26,11 +26,11 @@ setup_wt() { # <ticket>
   for st in start plan build self-check review record; do driver_state_done "$t" "$st"; done
   fix_issue "$t" OPEN "status:claimed"
 }
-proved() { # <ticket> — a task the build proved, as build leaves it
-  jq -n '{title: "the widget counts", merged: false,
-          proof: {command: "bash widget.test.sh", testFile: "widget.test.sh",
-                  red: {exit: 1, at: "aaaaaaaa", output: "WIDGET-RED-OUTPUT"},
-                  green: {exit: 0, at: "bbbbbbbb", output: "WIDGET-GREEN-OUTPUT"}}}' \
+proved() { # <ticket> — a task on record, as build leaves it: the session's own report
+  jq -n '{title: "the widget counts", merged: false, proof: null,
+          answer: {testFirst: {test: {file: "widget.test.sh", behaviour: "it counts", redWhen: "the count is deleted"},
+                  command: "bash widget.test.sh", testCommit: "aaaaaaaa1111", implCommit: "bbbbbbbb2222",
+                  failedBefore: true, redOutput: "WIDGET-RED-OUTPUT", passedAfter: true, greenOutput: "WIDGET-GREEN-OUTPUT"}}}' \
     > "$(driver_state_dir "$1")/steps/build-task-1.proved"
   printf '%s\n' '{"gate":"lint","command":"npm run lint","exit":0,"output":"LINT-CLEAN"}' \
     > "$(driver_state_dir "$1")/steps/self-check.gates.jsonl"
@@ -42,7 +42,7 @@ setup_wt 201; proved 201; : > "$GH_LOG"
 out=$(driver_step_ship 201 2>&1); rc=$?
 want "it ships"                               "0" "$rc"
 want_in "the body has a Proof section"        'pr create .*--body .*## Proof' "$(log)"
-want_in "with the test's command"             'pr create .*`bash widget.test.sh`' "$(log)"
+want_in "with the test's command, as the build session reported it" 'pr create .*`bash widget.test.sh`: reported by the build session, not run again by the driver' "$(log)"
 want_in "and its red output"                  'pr create .*WIDGET-RED-OUTPUT' "$(log)"
 want_in "and its green output"                'pr create .*WIDGET-GREEN-OUTPUT' "$(log)"
 want_in "and each gate's"                     'pr create .*`npm run lint`.*LINT-CLEAN' "$(log)"
@@ -61,7 +61,7 @@ echo "--- a body with nothing proved is never opened ---"
 setup_wt 203; : > "$(driver_state_dir 203)/steps/self-check.gates.jsonl"; : > "$GH_LOG"
 out=$(driver_step_ship 203 2>&1); rc=$?
 want "it refuses"                             "24" "$rc"
-want_in "saying what the body lacks"          'no command run' "$out"
+want_in "saying what the body lacks"          'names no command' "$out"
 want_in "on the record for the park"          'proof' "$(driver_state_get 203 park_note)"
 want_not_in "no PR is opened"                 'pr create' "$(log)"
 want "and nothing is pushed"                  "0" "$(git -C "$FIX/origin" rev-parse --verify -q tkt-203/work >/dev/null && echo 1 || echo 0)"

@@ -22,15 +22,15 @@
 # round (its Minors were dropped); a Nit was dropped. Nothing is filed as a ticket: a
 # Minor once left as its own follow-up, and every passing review opened new tickets.
 #
-# AND THE FIX IS PROVED THE SAME WAY THE BUILD IS. Each cleared finding names the
-# commit that added its test and the commit that made it pass, and the driver runs
-# that test at the change's parent and at the change. A fix whose test is green
-# before the fix is a fix nothing pins — the same defect the build step exists to
-# catch, reached one round later.
+# AND THE FIX IS REPORTED THE SAME WAY THE BUILD IS. Each cleared finding names the
+# commit that added its test and the commit that made it pass, and reports its own red
+# and green runs (the contract fixes failedBefore and passedAfter at true). The
+# driver holds that report against the branch by git and runs no test again: the owner
+# retired the re-run on 2026-12-07 (steps/build.sh says why).
 [ -n "${DRIVER_DIR:-}" ] || . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/driver-env.sh" || exit 1
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/ai-step.sh" || exit 1
-# driver_prove_red_green lives with the build step: one proof, read by both, so a
-# second copy cannot start disagreeing with it about what red means.
+# driver_report_red_green lives with the build step: one reading of a report, used by
+# both, so a second copy cannot start disagreeing with it.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/build.sh" || exit 1
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/base-red.sh" || exit 1
 command -v driver_branch_files >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/format.sh" || exit 1
@@ -214,10 +214,11 @@ _driver_fix_pm_allows() { # <answers.json> <blocker> <kind>
   done
 }
 
-# _driver_fix_pm_proof <tree> <answers.json> <review.json> <entry> — proves one
-# pmProofs entry, printing why. Exit as driver_prove_by_break; 3 = not allowed or not
-# checkable. A non-test proof is accepted only when a PM answer names the finding,
-# accepts that kind, and the driver has checked it here.
+# _driver_fix_pm_proof <tree> <answers.json> <review.json> <entry> — checks one
+# pmProofs entry, printing why. 0 accepted · 3 not allowed or not checkable. A non-test
+# proof is accepted only when a PM answer names the finding and accepts that kind. A
+# mutation is the fix session's own run: the driver checks the break names code in
+# that commit (driver_report_by_break) and plants nothing.
 _driver_fix_pm_proof() { # <tree> <answers.json> <review.json> <entry-json>
   local wt="$1" pa="$2" review="$3" e="$4" bid ref kind c body cs named="" tok tf
   bid=$(jq -r '.blockerId // ""' <<<"$e"); ref=$(jq -r '.pmAnswer // ""' <<<"$e")
@@ -235,9 +236,9 @@ _driver_fix_pm_proof() { # <tree> <answers.json> <review.json> <entry-json>
     printf 'commit %s is not on this branch\n' "$(printf '%s' "$c" | cut -c1-10)"; return 3; }
   case "$kind" in
     mutation)
-      driver_prove_by_break "$wt" "$(jq -r '.testFile // ""' <<<"$e")" "$cs" \
+      driver_report_by_break "$wt" "$(jq -r '.testFile // ""' <<<"$e")" "$cs" \
         "$(jq -r '.break.file // ""' <<<"$e")" "$(jq -r '.break.find // ""' <<<"$e")" \
-        "$(jq -r '.break.replace // ""' <<<"$e")" "$(jq -r '.command // ""' <<<"$e")"
+        "$(jq -r '.break.replace // ""' <<<"$e")"
       return $? ;;
     commit)
       for tok in $(printf '%s' "$body" | grep -oE '[0-9a-f]{7,40}'); do
@@ -254,13 +255,14 @@ _driver_fix_pm_proof() { # <tree> <answers.json> <review.json> <entry-json>
   printf 'kind "%s" is neither mutation nor commit\n' "$kind"; return 3
 }
 
-# _driver_fix_auto_proof <tree> <trunk> <review.json> <entry> — proves one autoProofs
-# entry, printing why. Exit as driver_prove_by_break; 3 = the commit is not that kind.
-# A finding no red-then-green pair can show, fixed by a commit that is only docs, only
-# comments, only wording or only tests, had one answer from the PM every time; it is
-# the machine's now. The class is read off the commit's diff by scripts/proof-class.py,
-# never taken from the fixer, and a test-only fix also carries a mutation the driver
-# plants in non-test code: the test must go red, then green once the code is restored.
+# _driver_fix_auto_proof <tree> <trunk> <review.json> <entry> — checks one autoProofs
+# entry, printing why. 0 accepted · 3 the commit is not that kind, or its break names
+# nothing. A finding no red-then-green pair can show, fixed by a commit that is only
+# docs, only comments, only wording or only tests, had one answer from the PM every
+# time; it is the machine's now. The class is read off the commit's diff by
+# scripts/proof-class.py, never taken from the fixer. A test-only fix also names a
+# mutation in non-test code, which the fix session plants and restores itself; the
+# driver checks it names code in that commit and plants nothing.
 _driver_fix_auto_proof() { # <tree> <trunk> <review.json> <entry-json>
   local wt="$1" trunk="$2" review="$3" e="$4" bid kind c cs tf why rc tfile bfile
   bid=$(jq -r '.blockerId // ""' <<<"$e"); kind=$(jq -r '.kind // ""' <<<"$e"); c=$(jq -r '.commit // ""' <<<"$e")
@@ -278,13 +280,13 @@ _driver_fix_auto_proof() { # <tree> <trunk> <review.json> <entry-json>
   if [ "$rc" -ne 0 ]; then printf '%s\n' "$why"; return 3; fi
   [ "$kind" = test-only ] || { printf '%s\n' "$why"; return 0; }
   local by brc=0
-  by=$(driver_prove_by_break "$wt" "$tfile" "$cs" "$bfile" "$(jq -r '.break.find // ""' <<<"$e")" \
-         "$(jq -r '.break.replace // ""' <<<"$e")" "$(jq -r '.command // ""' <<<"$e")") || brc=$?
+  by=$(driver_report_by_break "$wt" "$tfile" "$cs" "$bfile" "$(jq -r '.break.find // ""' <<<"$e")" \
+         "$(jq -r '.break.replace // ""' <<<"$e")") || brc=$?
   printf '%s; %s\n' "$why" "$by"
   return "$brc"
 }
 
-# A park that asks for the proof the driver now checks itself: "no red/green pair is
+# A park that asks for what the driver now accepts itself: "no red/green pair is
 # possible — will you accept a mutation proof / the fixing commit?"
 DRIVER_FIX_AUTO_ASK_RE='mutation proof|commit proof|no red.{0,12}green|red.then.green pair|(wording|comment|docs?|test)[- ]only'
 
@@ -551,7 +553,7 @@ driver_step_fix() { # <ticket>
   local proofnote; proofnote=$(driver_state_get "$t" fix_proof_note)
   [ -z "$proofnote" ] || blockers="$blockers
 
-THE LAST FIX ROUND'S PROOF FAILED, so answer again. For each cleared finding: commit the test alone first (testCommit) so it FAILS at that commit, then commit the fix (implCommit) so it passes, and make sure the change type-checks. The test file is run whole, in the version implCommit holds, at implCommit's parent (it must fail) and at implCommit (it must pass): so implCommit is the commit where every case in that file passes, and each finding's case goes in its own test commit, straight before its own fix, so no other finding's case is red at its change. What failed:
+THE LAST FIX ROUND'S ANSWER WAS SENT BACK, so answer again. For each cleared finding: commit the test alone first (testCommit) so it FAILS at that commit, then commit the fix (implCommit) so it passes, run it both times yourself (failedBefore, passedAfter are your report of those runs). testCommit and implCommit are two commits, and the test file is in both. What did not hold:
 $proofnote"
   local basenote; basenote=$(driver_state_get "$t" fix_base_note)
   [ -z "$basenote" ] || blockers="$blockers
@@ -574,7 +576,7 @@ $basenote"
   if [ "$rc" -eq "$DRIVER_E_QUESTION" ] && [ -z "$proofnote" ] && [ -n "$autokinds" ] \
      && grep -qiE -- "$DRIVER_FIX_AUTO_ASK_RE" <<<"$(jq -r '.question // ""' "$d/steps/fix.json" 2>/dev/null)"; then
     driver_state_set "$t" fix_proof_note "- you asked: $(jq -r '.question' "$d/steps/fix.json" | tr '\n' ' ' | cut -c1-600)
-  That is not a question for a person. A finding no red-then-green pair can show, fixed by a commit that is only $autokinds, goes in autoProofs naming the kind and the commit (test-only also names testFile, command and a break in non-test code). The driver reads the commit's diff itself and, for test-only, plants the break: red, then green once restored."
+  That is not a question for a person. A finding no red-then-green pair can show, fixed by a commit that is only $autokinds, goes in autoProofs naming the kind and the commit (test-only also names testFile, command and a break in non-test code). The driver reads the commit's diff itself; for test-only, plant the break yourself (red, then green once restored) and name it."
     driver_say "↩ fix: asked whether a docs/comment/wording/test-only fix can be accepted without a red-then-green pair — the driver checks that itself; asking the fix step once more, pointed at autoProofs"
     rc=0; driver_step_fix "$t" || rc=$?
     driver_state_set "$t" fix_proof_note ""
@@ -647,7 +649,7 @@ EOB
   if [ -n "$autokinds" ]; then
     for bid in $(jq -r '.deferred[]? | select((.reason // "") | test($re; "i")) | .blockerId' --arg re "$DRIVER_FIX_AUTO_ASK_RE" "$ans" 2>/dev/null); do
       case "$pmdue" in *"- $bid:"*) continue ;; esac
-      pmdue="$pmdue- $bid: deferred as having no red-then-green pair, but a fix that is only $autokinds needs no PM answer — answer it in autoProofs with the kind and the commit; the driver reads the commit's diff (and plants the break for test-only)
+      pmdue="$pmdue- $bid: deferred as having no red-then-green pair, but a fix that is only $autokinds needs no PM answer — answer it in autoProofs with the kind and the commit; the driver reads the commit's diff (for test-only, plant the break yourself and name it)
 "
     done
   fi
@@ -733,21 +735,12 @@ EOB
       bad=1; continue
     fi
     why=""; prc=0
-    why=$(driver_prove_red_green "$wt" "$tfile" "$tsha" "$isha" "$tcmd") || prc=$?
+    why=$(driver_report_red_green "$wt" "$tfile" "$tsha" "$isha") || prc=$?
     case "$prc" in
-      8) driver_say "🛑 fix $bid — $why. Back on the queue, not sent round again."
-         driver_state_set "$t" park_note "$why"
-         return "$DRIVER_E_BUSY" ;;
       0) driver_say "   fix $bid — $why"
-         jq -nc --arg b "$bid" --arg w "$why" '{blockerId:$b, proof:"red-green", pmAnswer:null, why:$w}' >> "$rec" ;;
-      5) driver_say "✋ fix $bid — $why"
-         driver_state_set "$t" park_note "$why"
-         return "$DRIVER_E_REFUSED" ;;
-      4) driver_say "✋ fix $bid — $why"
-         driver_state_set "$t" park_note "$why"
-         return "$DRIVER_E_TIMEOUT" ;;
+         jq -nc --arg b "$bid" --arg w "$why" '{blockerId:$b, proof:"red-green", reportedBy:"fix session", pmAnswer:null, why:$w}' >> "$rec" ;;
       *) if [ "${bid#polish-}" != "$bid" ]; then
-           _driver_fix_polish_back "$t" "$review" "$bid" "its test did not prove it red then green"; continue
+           _driver_fix_polish_back "$t" "$review" "$bid" "its test report did not hold against the branch"; continue
          fi
          driver_say "✋ fix $bid — $why"; bad=1
          fails="$fails- $bid: $(printf '%s' "$why" | cut -c1-1000)
@@ -755,7 +748,7 @@ EOB
     esac
   done
 
-  # A NON-TEST PROOF ONLY WHERE A PM ANSWER ALLOWS IT, AND ONLY ONCE CHECKED HERE.
+  # A NON-TEST PROOF ONLY WHERE A PM ANSWER ALLOWS IT, read against the branch here.
   local npm e kind
   npm=$(jq -r '[.pmProofs[]?] | length' "$ans" 2>/dev/null)
   i=0
@@ -765,24 +758,15 @@ EOB
     why=""; prc=0
     why=$(_driver_fix_pm_proof "$wt" "$pa" "$review" "$e") || prc=$?
     case "$prc" in
-      8) driver_say "🛑 fix $bid — $why. Back on the queue, not sent round again."
-         driver_state_set "$t" park_note "$why"
-         return "$DRIVER_E_BUSY" ;;
       0) driver_say "   fix $bid — $kind proof allowed by PM answer $ref — $why"
          jq -nc --arg b "$bid" --arg k "$kind" --arg r "$ref" --arg w "$why" '{blockerId:$b, proof:$k, pmAnswer:$r, why:$w}' >> "$rec" ;;
-      5) driver_say "✋ fix $bid — $why"
-         driver_state_set "$t" park_note "$why"
-         return "$DRIVER_E_REFUSED" ;;
-      4) driver_say "✋ fix $bid — $why"
-         driver_state_set "$t" park_note "$why"
-         return "$DRIVER_E_TIMEOUT" ;;
       *) driver_say "✋ fix $bid — the $kind proof is not accepted: $why"; bad=1
          fails="$fails- $bid: the $kind proof (PM answer $ref) is not accepted: $(printf '%s' "$why" | cut -c1-1000)
 " ;;
     esac
   done
   # A NON-TEST PROOF THE MACHINE CHECKS: the commit is only docs, comments, wording or
-  # tests, read off its diff; a test-only one also turns its test red with a mutation.
+  # tests, read off its diff; a test-only one also names the mutation its session planted.
   local nauto
   nauto=$(jq -r '[.autoProofs[]?] | length' "$ans" 2>/dev/null)
   i=0
@@ -792,18 +776,9 @@ EOB
     why=""; prc=0
     why=$(_driver_fix_auto_proof "$wt" "$trunk" "$review" "$e") || prc=$?
     case "$prc" in
-      8) driver_say "🛑 fix $bid — $why. Back on the queue, not sent round again."
-         driver_state_set "$t" park_note "$why"
-         return "$DRIVER_E_BUSY" ;;
-      0) driver_say "   fix $bid — $kind, checked by the driver — $why"
+      0) driver_say "   fix $bid — $kind, its commit read by the driver — $why"
          jq -nc --arg b "$bid" --arg k "$kind" --arg c "$(jq -r '.commit' <<<"$e")" --arg w "$why" \
            '{blockerId:$b, proof:(if $k == "test-only" then "mutation" else "commit" end), kind:$k, commit:$c, pmAnswer:null, why:$w}' >> "$rec" ;;
-      5) driver_say "✋ fix $bid — $why"
-         driver_state_set "$t" park_note "$why"
-         return "$DRIVER_E_REFUSED" ;;
-      4) driver_say "✋ fix $bid — $why"
-         driver_state_set "$t" park_note "$why"
-         return "$DRIVER_E_TIMEOUT" ;;
       *) driver_say "✋ fix $bid — the $kind proof is not accepted: $why"; bad=1
          fails="$fails- $bid: the $kind proof is not accepted: $(printf '%s' "$why" | cut -c1-1000)
 " ;;
@@ -833,11 +808,11 @@ EOB
   done
   jq -s . "$rec" > "$d/steps/fix.proofs.json" 2>/dev/null; rm -f "$rec"
 
-  # ONE MORE TRY, TOLD WHY. A typecheck error or a test committed with its fix is
-  # the model's to repair; parking it put a person on a mechanical mistake.
+  # ONE MORE TRY, TOLD WHY. A test committed with its fix is the model's to repair;
+  # parking it put a person on a mechanical mistake.
   if [ "$bad" -ne 0 ] && [ -z "$proofnote" ]; then
     driver_state_set "$t" fix_proof_note "$fails"
-    driver_say "↩ fix: a cleared finding is not proved red-then-green — asking the fix step once more, with why"
+    driver_say "↩ fix: a cleared finding's report does not hold against the branch — asking the fix step once more, with why"
     rc=0; driver_step_fix "$t" || rc=$?
     driver_state_set "$t" fix_proof_note ""
     return "$rc"
@@ -846,13 +821,12 @@ EOB
   if [ "$bad" -ne 0 ]; then
     # NOT A REWORK. A rework rewinds to here, so returning one from here is a loop
     # with this step at both ends; the reviewer's findings have not changed and a
-    # second pass would be handed the same list. It parks with what could not be
-    # proved.
-    driver_say "✋ fix: a cleared finding is not proved by its own test. A fix whose test is green before the fix is a fix nothing pins."
-    driver_state_set "$t" park_note "the fix round cleared $ncleared finding(s) and at least one is not proved red-then-green by the test it names, after one retry told why: $(printf '%s' "$fails" | tr '\n' ' ')"
+    # second pass would be handed the same list. It parks with what did not hold.
+    driver_say "✋ fix: a cleared finding's report does not hold against the branch. A fix with no test of its own is a fix nothing pins."
+    driver_state_set "$t" park_note "the fix round cleared $ncleared finding(s) and at least one names a test, commits or a proof that do not hold against the branch, after one retry told why: $(printf '%s' "$fails" | tr '\n' ' ')"
     return "$DRIVER_E_REFUSED"
   fi
 
-  driver_say "   fix: $((ncleared + ${npm:-0} + ${nauto:-0} + ${nbody:-0})) finding(s) cleared — $ncleared proved red before green, ${npm:-0} by a proof a PM answer allowed and the driver checked, ${nauto:-0} by a docs/comment/wording/test-only proof the driver checked, ${nbody:-0} on the PR description"
+  driver_say "   fix: $((ncleared + ${npm:-0} + ${nauto:-0} + ${nbody:-0})) finding(s) cleared — $ncleared reported red before green by the fix session (the driver ran none again), ${npm:-0} by a proof a PM answer allowed, ${nauto:-0} by a docs/comment/wording/test-only commit the driver read, ${nbody:-0} on the PR description"
   return "$DRIVER_OK"
 }

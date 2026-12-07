@@ -3,21 +3,24 @@
 # how it was tested and how to undo it.
 #
 # WHY
-#   A reviewer should read the evidence, not take the builder's word (the Claude Code
-#   team's review system). The driver already proves every task
-#   red then green and runs every gate by its exit code; those runs are kept on the
-#   ticket's record (build-task-N.proved, self-check.gates.jsonl) and written into the
-#   body here. ship refuses to open or rewrite a pull request whose body fails `check`.
+#   A reviewer should read the evidence (the Claude Code team's review system). Each
+#   build session reports its test red before the change and green with it, and the
+#   driver runs every gate by its exit code; both are kept on the ticket's record
+#   (build-task-N.proved, self-check.gates.jsonl) and written into the body here, each
+#   marked with who ran it: a test run is the build session's own report (the driver
+#   does not run it again), a gate is the driver's. ship refuses to open or rewrite a
+#   pull request whose body fails `check`.
 #
 # USAGE
 #   pr-proof.sh compose --steps <run's steps dir> [--tier <tier>] [--repo <dir> --base <ref>] [--after-merge]
-#       prints `## Proof` (each command, its exit and its output's tail), then the two
+#       prints `## Proof` (each test as its session reported it, each gate with its exit
+#       and its output's tail), then the two
 #       lines `How it was tested:` and `How to undo it:`. --repo/--base name a database
 #       migration the branch adds in the undo line; --after-merge says the PR's
 #       `## After merge` settings are undone by hand.
 #   pr-proof.sh check [--tier screen] --body-file <file>|-
 #       0 when the body has a `## Proof` section naming at least one command with its
-#       exit, a `Screens:` line in it for a screen change, and both lines with text.
+#       exit or as a session's report, a `Screens:` line in it for a screen change, and both lines with text.
 #       1 with each missing part on stdout. Lines in a fenced code block never count.
 #   2 is a usage error.
 set -uo pipefail
@@ -42,7 +45,7 @@ compose() {
   [ -n "$steps" ] || usage
   local f ntests=0 tfiles="" ngates=0 gnames="" nfix=0 nmerges=0 row
   echo "## Proof"
-  echo "The commands this run ran, and what they printed. The driver ran each one itself and read its exit code; none of this is the builder's own report."
+  echo "The commands this run ran, and what they printed. A test run is reported by the build session that wrote the test: the driver did not run it again. A gate was run by the driver, which read its exit code."
   for f in "$steps"/build-task-*.proved; do
     [ -s "$f" ] || continue
     # A task that changed no code has no command: the run the driver read is its record.
@@ -51,7 +54,6 @@ compose() {
       echo "**$(jq -r '.title // "a task"' "$f" | tr '\n' ' ')** — no code changed ($(jq -r '.answer.noCode.reason | gsub("\\s+"; " ")' "$f")): CI run $(jq -r '.answer.noCode.run' "$f") concluded success on $(jq -r '.commits[0] // "?"' "$f" | cut -c1-8), read by the driver"
       continue
     fi
-    jq -e '.proof | type == "object"' "$f" >/dev/null 2>&1 || continue
     # A trunk merge resolved by hand has no red: self-check's gates below are its record.
     if jq -e '.proof.kind == "trunk-merge-resolved"' "$f" >/dev/null 2>&1; then
       nmerges=$((nmerges + 1))
@@ -59,20 +61,38 @@ compose() {
       echo "**$(jq -r '.title // "a task"' "$f" | tr '\n' ' ')** — a trunk merge resolved by hand at $(jq -r '.commits[0] // "?"' "$f" | cut -c1-8) ($(jq -r '.proof.files // [] | join(", ")' "$f")); self-check's gates below ran on the branch head"
       continue
     fi
+    # A task merged into the one reporting the same commits is that task's report, said once.
+    [ "$(jq -r '.merged // false' "$f" 2>/dev/null)" != true ] || continue
+    # The session's own report, as it gave it. Nothing here was run by the driver.
+    local rep title
+    rep=$(jq -c '.answer | (.testFirst // .testDeferred // .testOnly) // empty
+                 | select(type == "object" and ((.command // "") != ""))' "$f" 2>/dev/null)
+    [ -n "$rep" ] || continue
+    title=$(jq -r '.title // "a task"' "$f" | tr '\n' ' ')
     ntests=$((ntests + 1))
-    tfiles="$tfiles${tfiles:+, }$(jq -r '.proof.testFile // "?"' "$f")"
+    tfiles="$tfiles${tfiles:+, }$(jq -r '.test.file // "?"' <<<"$rep")"
     echo
-    echo "**$(jq -r '.title // "a task"' "$f" | tr '\n' ' ')** — \`$(jq -r '.proof.command' "$f")\`: exit $(jq -r '.proof.red.exit' "$f") without the change, exit $(jq -r '.proof.green.exit' "$f") with it"
-    echo "- without the change, at $(jq -r '.proof.red.at // "?"' "$f"): exit $(jq -r '.proof.red.exit' "$f")"
-    echo '```text'; jq -r '.proof.red.output // ""' "$f" | _unfence; echo '```'
-    echo "- with the change, at $(jq -r '.proof.green.at // "?"' "$f"): exit $(jq -r '.proof.green.exit' "$f")"
-    echo '```text'; jq -r '.proof.green.output // ""' "$f" | _unfence; echo '```'
+    if jq -e 'has("break")' <<<"$rep" >/dev/null 2>&1; then
+      echo "**$title** — \`$(jq -r '.command' <<<"$rep")\`: reported by the build session, not run again by the driver. A test of code already there: it reports the test red with $(jq -r '.break.file' <<<"$rep") broken and green with it restored, at $(jq -r '.testCommit' <<<"$rep" | cut -c1-8)"
+      continue
+    fi
+    if jq -e 'has("implCommit")' <<<"$rep" >/dev/null 2>&1; then
+      echo "**$title** — \`$(jq -r '.command' <<<"$rep")\`: reported by the build session, not run again by the driver. Red before the change (test commit $(jq -r '.testCommit' <<<"$rep" | cut -c1-8)), green with it ($(jq -r '.implCommit' <<<"$rep" | cut -c1-8))"
+    else
+      echo "**$title** — \`$(jq -r '.command' <<<"$rep")\`: reported by the build session, not run again by the driver. Red at its own commit $(jq -r '.testCommit' <<<"$rep" | cut -c1-8); a later task of this change turns it green"
+    fi
+    echo "- before the change, as the session reported it:"
+    echo '```text'; jq -r '.redOutput // ""' <<<"$rep" | tail -40 | LC_ALL=C tail -c 2000 | _unfence; echo '```'
+    if jq -e 'has("greenOutput")' <<<"$rep" >/dev/null 2>&1; then
+      echo "- with the change, as the session reported it:"
+      echo '```text'; jq -r '.greenOutput // ""' <<<"$rep" | tail -40 | LC_ALL=C tail -c 2000 | _unfence; echo '```'
+    fi
   done
   if [ -s "$steps/fix.proofs.jsonl" ]; then
     nfix=$(jq -s '[.[] | select(.proof == "red-green")] | length' "$steps/fix.proofs.jsonl" 2>/dev/null || echo 0)
     if [ "${nfix:-0}" -gt 0 ]; then
       echo
-      echo "**Review findings fixed**, each proved red then green:"
+      echo "**Review findings fixed**, each reported red then green by the fix session (not run again by the driver):"
       jq -r 'select(.proof == "red-green") | "- \(.blockerId): \(.why)"' "$steps/fix.proofs.jsonl" 2>/dev/null
     fi
   fi
@@ -95,9 +115,9 @@ compose() {
   fi
 
   local tested=""
-  [ "$ntests" -eq 0 ] || tested="$ntests test$([ "$ntests" -eq 1 ] || echo s) the driver ran red without the change and green with it ($tfiles)"
+  [ "$ntests" -eq 0 ] || tested="$ntests test$([ "$ntests" -eq 1 ] || echo s) the build session reported red without the change and green with it ($tfiles)"
   [ "$nmerges" -eq 0 ] || tested="$tested${tested:+; }$nmerges trunk merge$([ "$nmerges" -eq 1 ] || echo s) resolved by hand, judged by the gates below"
-  [ "${nfix:-0}" -eq 0 ] || tested="$tested${tested:+; }$nfix review finding fix$([ "$nfix" -eq 1 ] || echo es) proved the same way"
+  [ "${nfix:-0}" -eq 0 ] || tested="$tested${tested:+; }$nfix review finding fix$([ "$nfix" -eq 1 ] || echo es) reported the same way by the fix session"
   [ "$ngates" -eq 0 ] || tested="$tested${tested:+; }$ngates gate$([ "$ngates" -eq 1 ] || echo s) green on this branch ($gnames)"
   [ -z "$screens" ] || tested="$tested${tested:+; }$screens"
   echo
@@ -131,14 +151,14 @@ check() {
     fence { next }
     { l = $0; gsub(/\*/, "", l) }
     l ~ /^##[ \t]+/ { inproof = (l ~ /^##[ \t]+Proof[ \t]*$/); if (inproof) proof = 1; next }
-    inproof && l ~ /`[^`]+`.*exit [0-9]+/ { cmd = 1 }
+    inproof && l ~ /`[^`]+`.*(exit [0-9]+|reported by the build session)/ { cmd = 1 }
     inproof && l ~ /^Screens:[ \t]*[^ \t]/ { shots = 1 }
     l ~ /^How it was tested:[ \t]*[^ \t]/ { tested = 1 }
     l ~ /^How to undo it:[ \t]*[^ \t]/ { undo = 1 }
     END {
       bad = 0
       if (!proof) { print "missing: a ## Proof section"; bad = 1 }
-      else if (!cmd) { print "missing: the Proof section names no command run with its exit (`<command>` … exit N)"; bad = 1 }
+      else if (!cmd) { print "missing: the Proof section names no command with its exit or its session'"'"'s report (`<command>` … exit N)"; bad = 1 }
       if (screen && !shots) { print "missing: a Screens: line in the Proof section saying where CI'"'"'s shots are"; bad = 1 }
       if (!tested) { print "missing: a How it was tested: line with text"; bad = 1 }
       if (!undo) { print "missing: a How to undo it: line with text"; bad = 1 }

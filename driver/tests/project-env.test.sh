@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# project-env.test.sh — a project's command (a proof, a gate) is run without the build
+# project-env.test.sh — a project's command (a gate, a setup) is run without the build
 # run's own state in its environment.
 #
-# The driver exports where its run lives for its own scripts. A suite of this kit, proved
-# in a clone, inherited RUNS_DIR, SWARM_DIR and KIT_ROOT from the build: each tick it
-# started walked the build machine's own run records (5,274 of them) and ran the installed
-# kit's code, and the proof did not finish in an hour, twice. By itself it takes minutes.
+# The driver exports where its run lives for its own scripts. A suite of this kit, run by
+# the driver in a clone, inherited RUNS_DIR, SWARM_DIR and KIT_ROOT from the build: each tick
+# it started walked the build machine's own run records (5,274 of them) and ran the installed
+# kit's code, and it did not finish in an hour, twice. By itself it takes minutes.
 #   - the command inherits none of the run's state paths, repo facts, or COORDINATOR_*,
 #     COORD_*, SWARM_*, DRIVER_*, CLAIM_*, LBL_*, GIT_* and HARNESS_* variables
 #   - the driver's own shell still has them afterwards
@@ -20,7 +20,7 @@ driver_fixture; on_exit_keep_status 'rm -rf "$FIX"'
 . "$HERE/../steps/build.sh" || exit 1
 . "$HERE/../../swarm/swarm-env.sh" || exit 1
 
-# What a build run has in its environment when it reaches a proof: the driver's and the
+# What a build run has in its environment when it runs a project's command: the driver's and the
 # swarm's own exports (sourced above), and what the coordinator and git hand a spawned run.
 export COORDINATOR_CAP=2 COORDINATOR_DIR="$FIX/live-coordinator" COORD_QUEUE="$FIX/live-queue.json"
 export CLAIM_RUN_ID=claim-1-live CLAIM_REPO="$REPO" GIT_AUTHOR_NAME="the build"
@@ -43,20 +43,6 @@ want_in "and a variable of the project's own" '^PROJECT_TOKEN=keep-me$' "$seen"
 want_in "and the PATH the stubs are on" "^PATH=$BIN:" "$seen"
 want "the driver's own shell still has every one afterwards" "$NAMES" "$(set_here)"
 want "and still exports them to its own scripts" "$RUNS_DIR" "$(bash -c 'printf %s "$RUNS_DIR"')"
-fi
-
-if suite_case "a proof runs its test without the run's state"; then
-printf 'no\n' > "$REPO/env.txt"
-printf '%s\n' '#!/usr/bin/env bash' '# Fails while it can see where the build run lives.' \
-  '[ -z "${RUNS_DIR:-}${SWARM_DIR:-}${DRIVER_DIR:-}${KIT_ROOT:-}${STATE_DIR:-}${COORDINATOR_CAP:-}${GIT_AUTHOR_NAME:-}" ] || { echo "the run is visible: ${RUNS_DIR:-}${KIT_ROOT:-}"; exit 1; }' \
-  'grep -q yes env.txt' > "$REPO/env.test.sh"
-git -C "$REPO" add -A; git -C "$REPO" commit -qm "test: env"
-E_TEST=$(git -C "$REPO" rev-parse HEAD)
-printf 'yes\n' > "$REPO/env.txt"; git -C "$REPO" add -A; git -C "$REPO" commit -qm "feat: env"
-E_IMPL=$(git -C "$REPO" rev-parse HEAD)
-out=$(driver_prove_red_green "$REPO" env.test.sh "$E_TEST" "$E_IMPL" "bash env.test.sh" 2>&1); rc=$?
-want "red without the change, green with it" "0" "$rc"
-want_not_in "the test never saw the run" 'the run is visible' "$out"
 fi
 
 suite_end "$FAILED"

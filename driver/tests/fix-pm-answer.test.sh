@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # fix-pm-answer.test.sh — a fix round reads the ticket's "## PM answer" comments: a
-# finding one names and accepts a non-test proof for is proved that way, checked by
-# the driver, and the proof record cites the answer. Without the answer, or with an
+# finding one names and accepts a non-test proof for is cleared that way, read against
+# the branch by the driver (which plants no mutation itself), and the proof record cites the answer. Without the answer, or with an
 # answer the proof does not match, it is refused as before.
 #
 # Measured on the origin project, 20 Oct: three tickets (a test-only fix, a type-only
@@ -80,20 +80,20 @@ reset; review_of R2 R3
 fix_ai fix "$(answer "[$(mutation "$URL_M"),$(bycommit "$DOCFIX" "$URL_C")]")" superpowers:receiving-code-review
 rc=0; out=$(driver_step_fix 601 2>&1) || rc=$?
 want "the round passes" "0" "$rc"
-want_in "the mutation was run red then green" 'red .*with price.txt broken, then green' "$out"
+want_in "the mutation is taken as the session's report" 'red .*with price.txt broken, then green' "$out"
 want "the record cites the PM answer for the mutation proof" "$URL_M" "$(proofs | jq -r '.[] | select(.blockerId=="R2" and .proof=="mutation") | .pmAnswer')"
 want "the record cites the PM answer for the commit proof" "$URL_C" "$(proofs | jq -r '.[] | select(.blockerId=="R3" and .proof=="commit") | .pmAnswer')"
 want_in "the fixer was shown the PM answer" 'mutation proof counts as the evidence' "$(cat "$FIX/claude-stdin-fix.txt")"
 want_in "with the ref to cite" "ref: $URL_M" "$(cat "$FIX/claude-stdin-fix.txt")"
 want_not_in "and only PM answers" 'an unrelated comment' "$(cat "$FIX/claude-stdin-fix.txt")"
 
-echo "--- a mutation the named test does not catch is refused, PM answer or not ---"
+echo "--- a mutation whose text is not in the code is refused, PM answer or not ---"
 reset; review_of R2
 fix_ai fix "$(answer "[$(mutation "$URL_M" | jq -c '.break.find="nothing-here"')]")" superpowers:receiving-code-review
 queue_then "$(answer "[$(mutation "$URL_M" | jq -c '.break.find="nothing-here"')]")"
 rc=0; out=$(driver_step_fix 601 2>&1) || rc=$?
 want "a break that breaks nothing is refused" "24" "$rc"
-want_in "and says nothing was broken" 'nothing was broken' "$out"
+want_in "and says nothing would be broken" 'nothing would be broken' "$out"
 
 echo "--- a PM answer naming a commit that does not touch the finding's file is refused ---"
 issue_comments 601 "$(jq -nc --arg cb "$(pm_c "$(printf '%s' "$ELSEWHERE" | cut -c1-10)")" --arg uc "$URL_C" '[{body:$cb, url:$uc}]')"

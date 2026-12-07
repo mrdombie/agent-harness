@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # build-groups.test.sh — neighbouring plan tasks naming one `group` build in one session:
 # the second call resumes the first's. Each task is still its own call, its own answer and
-# its own red-then-green proof. A plan with no group is a fresh session a task, as before.
+# its own test-first report. A plan with no group is a fresh session a task, as before.
 # Run: bash "$0"
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/tests/lib/suite.sh" || exit 1
@@ -50,11 +50,12 @@ plan_of() { # <group of task 1> <2> <3> <4> — four behaviours, one task each; 
            + (if $ARGS.positional[$i] == "-" then {} else {group: $ARGS.positional[$i]} end)]}' "$@"
 }
 COMMITS=0
-commits() { # <test file> [green-before] — a test commit then its change; queues the answer for <title>
+commits() { # <test file> [one-commit] — a test commit then its change, or both in one commit; sets TS and IS
   COMMITS=$((COMMITS+1))
-  if [ -n "${2:-}" ]; then printf '#!/usr/bin/env bash\ntrue\n' > "$REPO/$1"; else printf '#!/usr/bin/env bash\ngrep -q yes c%s.txt\n' "$COMMITS" > "$REPO/$1"; fi
-  git -C "$REPO" add -A; git -C "$REPO" commit -qm "test: $1"; TS=$(git -C "$REPO" rev-parse HEAD)
+  printf '#!/usr/bin/env bash\ngrep -q yes c%s.txt\n' "$COMMITS" > "$REPO/$1"
+  if [ -z "${2:-}" ]; then git -C "$REPO" add -A; git -C "$REPO" commit -qm "test: $1"; TS=$(git -C "$REPO" rev-parse HEAD); fi
   printf 'yes\n' > "$REPO/c$COMMITS.txt"; git -C "$REPO" add -A; git -C "$REPO" commit -qm "feat: $1"; IS=$(git -C "$REPO" rev-parse HEAD)
+  [ -z "${2:-}" ] || TS=$IS
 }
 answer() { # <title> <test-file> — the next build call's answer, from TS and IS
   jq -nc --arg f "$2" --arg t "$TS" --arg i "$IS" --arg k "$1" '{step:"build",skills:["superpowers:test-driven-development"],status:"built",task:$k,
@@ -66,11 +67,11 @@ start() { # <ticket> <plan json> — a fresh ticket planned, four tasks committe
   fix_ai plan "$2" superpowers:writing-plans
   rm -f "$FIX"/nth.* "$FIX"/ctx.* "$FIX/resume-dies" "$FIX/calls.log" "$FIX/answers"
   RC=0; OUT=$(driver_step_plan "$1" 2>&1) || RC=$?
-  local n; for n in 1 2 3 4; do commits "f$n.test.sh" "${GREEN_BEFORE:+$([ "$GREEN_BEFORE" = "$n" ] && echo y)}"; answer "task F$n" "f$n.test.sh"; done
+  local n; for n in 1 2 3 4; do commits "f$n.test.sh" "${ONE_COMMIT:+$([ "$ONE_COMMIT" = "$n" ] && echo y)}"; answer "task F$n" "f$n.test.sh"; done
 }
 build() { export DRIVER_TICKET="$1"; RC=0; : > "$CLAUDE_LOG"; OUT=$(driver_step_build "$1" 2>&1) || RC=$?; }
 calls() { tr '\n' ',' < "$FIX/calls.log" | sed 's/,$//'; }
-proofs() { printf '%s\n' "$OUT" | grep -c 'red (exit [0-9]*) at .*, then green at'; }
+proofs() { printf '%s\n' "$OUT" | grep -c 'reported red at .*, then green at'; }
 passes() { jq -r '[.items[].passes | tostring] | join(" ")' "$(driver_state_dir "$1")/features.json"; }
 
 echo "--- three tasks of one group, then one of none: one session for the three ---"
@@ -80,8 +81,8 @@ build 301
 want "the build finishes"                        "0" "$RC"
 want "four calls, one a task"                    "4" "$(grep -c . "$CLAUDE_LOG")"
 want "the group's second and third resume its first" "fresh s1,resume s1,resume s1,fresh s4" "$(calls)"
-want "every task is proved on its own two commits" "4" "$(proofs)"
-want "  each by its own test file"               "f1.test.sh f2.test.sh f3.test.sh f4.test.sh" "$(printf '%s\n' "$OUT" | grep -o 'f[0-9].test.sh: red' | cut -d: -f1 | tr '\n' ' ' | sed 's/ $//')"
+want "every task is recorded on its own two commits" "4" "$(proofs)"
+want "  each by its own test file"               "f1.test.sh f2.test.sh f3.test.sh f4.test.sh" "$(printf '%s\n' "$OUT" | grep -o 'f[0-9].test.sh: reported red' | cut -d: -f1 | tr '\n' ' ' | sed 's/ $//')"
 want "  and every item passes"                   "true true true true" "$(passes 301)"
 want_in "it says which session a task went on in" "task 2 goes on in the session of its group 'tab-a' .2 of at most 6" "$OUT"
 want_in "a resumed call is given its own task"   'task F3' "$(cat "$FIX/claude-stdin-build.txt" 2>/dev/null; cat "$(driver_state_dir 301)/steps/build-task-3.prompt.cont")"
@@ -93,7 +94,7 @@ start 302 "$(plan_of - - - -)"
 build 302
 want "four fresh sessions"                       "0 fresh s1,fresh s2,fresh s3,fresh s4" "$RC $(calls)"
 want_not_in "  and nothing says a session went on" 'goes on in the session' "$OUT"
-want "  all four proved"                         "4" "$(proofs)"
+want "  all four recorded"                       "4" "$(proofs)"
 
 echo "--- a group is a run of neighbours: the same name later is another session ---"
 start 303 "$(plan_of tab-a tab-b tab-a tab-a)"
@@ -104,7 +105,7 @@ echo "--- a group over the cap is split: a fresh session after that many tasks -
 start 304 "$(plan_of tab-a tab-a tab-a tab-a)"
 DRIVER_BUILD_GROUP_MAX=2 build 304
 want "two tasks a session"                       "0 fresh s1,resume s1,fresh s3,resume s3" "$RC $(calls)"
-want "  all four proved"                         "4" "$(proofs)"
+want "  all four recorded"                       "4" "$(proofs)"
 start 305 "$(plan_of tab-a tab-a tab-a tab-a)"
 DRIVER_BUILD_GROUP_MAX=1 build 305
 want "a cap of 1 is a fresh session a task"      "0 fresh s1,fresh s2,fresh s3,fresh s4" "$RC $(calls)"
@@ -121,13 +122,13 @@ start 307 "$(plan_of tab-a tab-a - -)"
 build 307
 want "the task is built in a session of its own" "0 fresh s1,resume s1 died,fresh s3,fresh s4,fresh s5" "$RC $(calls)"
 want_in "  and it says so"                       'could not be resumed' "$OUT"
-want "  all four proved"                         "4 true true true true" "$(proofs) $(passes 307)"
+want "  all four recorded"                       "4 true true true true" "$(proofs) $(passes 307)"
 
-echo "--- a grouped task whose test was green before its change is refused, alone ---"
-GREEN_BEFORE=2 start 308 "$(plan_of tab-a tab-a tab-a -)"
+echo "--- a grouped task whose test and change are one commit is refused, alone ---"
+ONE_COMMIT=2 start 308 "$(plan_of tab-a tab-a tab-a -)"
 build 308
 want "the build is sent back"                    "$DRIVER_E_REWORK" "$RC"
-want "  the other three are proved"              "3" "$(proofs)"
+want "  the other three are recorded"            "3" "$(proofs)"
 want "  and only that item fails"                "true false true true" "$(passes 308)"
 want "  its task carries the reason"             "1" "$(ls "$(driver_state_dir 308)"/steps/build-task-*.refused 2>/dev/null | grep -c 'build-task-2.refused')"
 

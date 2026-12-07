@@ -22,7 +22,7 @@ weighed and how the cycle runs; this brief owns what the driver needs back.
 **Evidence owed is a task, not a note.** A missing shot (a region, an opened state, dark, the phone width) is answered by an edit to the capture plan, committed — a code change alone leaves it open, and the critic fails the PR again.
 - The change as it stands: {{DIFF}}
 - The round: {{ROUND}}
-- Proof limits: {{PROOF_LIMITS}}
+- Test limits: {{PROOF_LIMITS}}
 
 ## Trace the failure path before you land a fix
 
@@ -54,7 +54,7 @@ a red one. A red gate you believe this change did not cause goes in
 
 A gate killed, or red only on a test outside this change, is load, never a
 question: re-run it; green, answer it in `gateFixes` with the head commit.
-Red on the trunk too is never a question: proof limits.
+Red on the trunk too is never a question: test limits.
 
 A ratchet whose baseline sits ABOVE actual, or names entries that no longer
 exist, means the change made things better: run the lowering command it prints (never
@@ -76,7 +76,8 @@ the driver checks it and runs it after your answer.
 
 A blocking finding one of these names and accepts a non-test proof for (a
 mutation, or the fixing commit) goes in `pmProofs` citing its ref, never in
-`deferred`. The driver checks it. No such answer, no `pmProofs`.
+`deferred`. A mutation is one you planted yourself; the driver checks the answer
+and plants nothing. No such answer, no `pmProofs`.
 
 ## Cleared by editing the PR description
 
@@ -162,10 +163,11 @@ Conditional:
 One `cleared` entry per review finding: the change, the test that goes red when
 it returns, and the red and green runs.
 
-`testCommit` and `implCommit` must be two commits: the driver runs `command`
-verbatim from the worktree root at the change's parent and at the change. Give
-the exact command, no placeholders: where the project has a test database,
-`DATABASE_URL` is already set to a fresh migrated one, here and in the proof.
+`testCommit` and `implCommit` must be two commits, with the test file in both.
+Run the test at each: `failedBefore` and `passedAfter` report those runs, and the
+driver does not run it again. `command` is the exact command you ran from the
+worktree root, no placeholders: where the project has a test database,
+`DATABASE_URL` is already set to a fresh migrated one.
 
 A finding you are not clearing goes in `deferred` with its reason and where it
 went. A deferral with no follow-up is a finding dropped — and a Critical or a

@@ -113,25 +113,6 @@ driver_refresh_install() {
   bash "$KIT_ROOT/scripts/builder-install.sh" --if-stale "$1" >&2
 }
 
-# driver_reinstall_if_behind <tree> — a tree whose install is missing a package its
-# lockfile declares, or holds one at another version, is installed again before
-# anything reads it: the machine's setup, never the change's. Narration on stderr.
-# 0 not behind, or reinstalled and no longer behind · 1 still behind (DRIVER_BEHIND_WHY says how).
-driver_reinstall_if_behind() {
-  DRIVER_BEHIND_WHY=""
-  [ -n "${1:-}" ] && [ -d "$1" ] || return 0
-  local behind
-  behind=$(bash "$KIT_ROOT/scripts/builder-install.sh" --behind "$1" 2>/dev/null) || return 0
-  driver_say "   install: $behind — installing it again before anything reads it (machine setup, not the change)" >&2
-  driver_own_install "$1" || true
-  if DRIVER_BEHIND_WHY=$(bash "$KIT_ROOT/scripts/builder-install.sh" --behind "$1" 2>/dev/null); then
-    driver_say "   install: still behind after installing again — $DRIVER_BEHIND_WHY" >&2
-    return 1
-  fi
-  DRIVER_BEHIND_WHY=""
-  return 0
-}
-
 # driver_dev_start <tree> — the tree's dev server, started by the driver in a process
 # group of its own (scripts/builder-dev.sh); prints its URL. 1 when the project has none.
 driver_dev_start() { bash "$KIT_ROOT/scripts/builder-dev.sh" start "$1" 2>/dev/null; }
@@ -416,10 +397,8 @@ driver_run_project() { # <seconds> <command>
 # generates, so the project says: `worktree.prepare` in harness.json, a list of
 # commands. Absent is normal and skipped.
 #
-# It runs in the START step's tree AND in the build step's two proof trees. A test
-# command resolving through a generated artifact exits 127 in both halves of the
-# red/green proof, and 127 in the second half reads as "the change does not do the
-# job" — so the ticket parks blaming a change that works.
+# It runs in the START step's tree, the one the build session runs its tests in. A test
+# command resolving through a generated artifact that was never made exits 127 there.
 DRIVER_PREPARE_WHY=""
 # driver_signoff_refusal <ticket> <output> — 0, with the owner's park note set, when
 # the sign-off guard refused: the owner signed these screens and the change moves them.
@@ -812,7 +791,7 @@ driver_prepare_worktree() { # <tree>
   # into /dev/null, and this returned 0 having prepared nothing. Measured: 19 for a
   # 19-character string. That is the defect self-check.sh refuses one file over, and
   # its consequence here is worse: an unprepared tree that reports as prepared fails
-  # at the push, or 127s in both halves of the build step's proof.
+  # at the push, or 127s in the build session's own test run.
   ptype=$(jq -r '(.worktree.prepare // null) | type' "$HARNESS_CFG" 2>/dev/null)
   case "$ptype" in
     null)  return 0 ;;
@@ -1011,7 +990,7 @@ driver_regenerate() {
   while IFS= read -r l; do [ -n "$l" ] && driver_say "   $2: ${l%%$'\t'*} — ${l#*$'\t'} from the merged tree"; done <<<"$out"
   [ -z "$(git -C "$1" diff --name-only --diff-filter=U 2>/dev/null)" ] && ! git -C "$1" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1
 }
-# A throwaway, migrated database for a proof or a step, when tests.db is configured.
+# A throwaway, migrated database for a step, when tests.db is configured.
 . "$DRIVER_HOME/test-db.sh"
 
 # driver_open_prs_for <ticket> — the open pull requests that are this ticket's, one
