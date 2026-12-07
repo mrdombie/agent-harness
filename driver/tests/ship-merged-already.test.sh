@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ship-merged-already.test.sh — a fix round for a clash ran while the PM merged the
 # trunk in by hand. The PM's push merged first; the run then shipped and opened a
-# second, empty pull request for the ticket (maktura #22512, 7 Dec). A branch whose
+# second, empty pull request for the ticket (origin project, 7 Dec). A branch whose
 # pull request already merged, and whose tree equals the trunk's, opens no PR.
 # Work beyond the trunk still does.
 # Run: bash "$0"

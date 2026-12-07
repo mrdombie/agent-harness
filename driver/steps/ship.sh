@@ -1068,7 +1068,7 @@ PRBODY
   # A BRANCH WHOSE PULL REQUEST ALREADY MERGED, AND THAT ADDS NOTHING TO THE TRUNK, IS DONE.
   # A fix round for a clash ran while the PM merged the trunk in by hand; the PM's push
   # merged first, and this run then opened a second, empty pull request for the ticket
-  # (maktura #22512, 7 Dec: an hour of a builder place, and a duplicate to close).
+  # (on the origin project, 7 Dec: an hour of a builder place, and a duplicate to close).
   # Only when the tree equals the trunk's: work beyond it still gets its pull request.
   if [ -z "$open_pr" ]; then
     local merged_pr=""
