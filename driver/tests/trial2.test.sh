@@ -432,6 +432,16 @@ fix_ai fix "$(jq -nc '{step:"fix", skills:["superpowers:receiving-code-review"],
     cleared:[], deferred:[{blockerId:"F7", reason:"step 3 of the programme; this change does not touch the file",
                followUp:"step 3"}]}')" \
   superpowers:receiving-code-review
+# With no PM answer, an untouched file alone is not enough: still refused.
+rc=0; out=$(driver_step_fix 408 2>&1) || rc=$?
+want "no PM answer: still refused" "24" "$rc"
+driver_state_set 408 park_cause ""
+# A PM answer names it as standing.
+jq '.comments = [{url:"https://example.invalid/c/1", createdAt:"2026-12-08T10:00:00Z",
+     body:"## PM answer\nF7 is standing: the change log is step 3 of the programme; this change does not touch it."}]' \
+  "$FIX/gh/issue-408.json" > "$FIX/gh/issue-408.t" && mv "$FIX/gh/issue-408.t" "$FIX/gh/issue-408.json"
+printf '%s\n' '{"step":"review","skills":[],"status":"reviewed","round":1,"verdict":"BLOCKED","findings":[{"id":"F7","file":"apps/api/change-log.ts:0","line":0,"grade":"critical","summary":"the log names the wrong actor","reason":"standing before this change","fix":"name the actor"}]}' \
+  > "$(driver_state_dir 408)/steps/review.json"
 rc=0; out=$(driver_step_fix 408 2>&1) || rc=$?
 want_not_in "it is not refused as a deferred blocker" 'not deferrable' "$out"
 want_in "it says the finding is standing" 'F7 names apps/api/change-log.ts, which this change does not touch' "$out"

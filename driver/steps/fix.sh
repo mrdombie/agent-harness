@@ -419,9 +419,28 @@ _driver_fix_polish_back() {
 # dropped, noted for the PR — never filed as a ticket (the owner, 2026-11-02). Prints the
 # deferrals left: the Criticals, and any whose grade the review did not record.
 # _driver_fix_standing_deferred <ticket> <review.json> <left json> <round> <changed files> —
-# prints the deferrals still owed. One whose finding names a file the change does not touch
-# is standing: recorded in review.deferred.jsonl on the sweep list, said, and dropped from
-# the review, whatever its grade. A finding naming no file, or a file the change touches, stays.
+# prints the deferrals still owed. One whose finding names a file the change does not touch,
+# and that a `## PM answer` on the ticket names as standing, is standing: recorded in
+# review.deferred.jsonl on the sweep list, said, and dropped from the review, whatever its
+# grade. Anything else stays: no file, a touched file, or no PM answer.
+# _driver_fix_pm_standing <ticket> <blocker> — 0 when a `## PM answer` comment on the ticket
+# names the finding as a word and calls it standing. A file the change does not touch is not
+# proof on its own that a finding is old: a change to shared code can break a screen it never
+# edits. A person has to have said so, in the same answers the fix step already reads.
+_driver_fix_pm_standing() {
+  local t="$1" bid="$2" pa n i body
+  pa=$(mktemp); _driver_fix_pm_answers "$t" "$pa"
+  n=$(jq 'length' "$pa" 2>/dev/null); i=0
+  while [ "$i" -lt "${n:-0}" ]; do
+    body=$(jq -r --argjson i "$i" '.[$i].body' "$pa")
+    if printf '%s' "$body" | grep -qwF -- "$bid" && printf '%s' "$body" | grep -qiw -- 'standing'; then
+      rm -f "$pa"; return 0
+    fi
+    i=$((i+1))
+  done
+  rm -f "$pa"; return 1
+}
+
 _driver_fix_standing_deferred() {
   local t="$1" review="$2" left="$3" round="$4" changed="$5" x bid f file keep="[]" done_ids=""
   while IFS= read -r x; do
@@ -429,7 +448,8 @@ _driver_fix_standing_deferred() {
     bid=$(jq -r '.blockerId // ""' <<<"$x")
     f=$(jq -c --arg b "$bid" '[.findings[]? | select(.id == $b)] | first // {}' "$review" 2>/dev/null)
     file=$(jq -r '.file // "" | sub(":[0-9]+$"; "")' <<<"$f")
-    if [ -z "$file" ] || printf '%s\n' "$changed" | grep -qxF -- "$file"; then
+    if [ -z "$file" ] || printf '%s\n' "$changed" | grep -qxF -- "$file" \
+       || ! _driver_fix_pm_standing "$t" "$bid"; then
       keep=$(jq -c --argjson x "$x" '. + [$x]' <<<"$keep"); continue
     fi
     jq -c --argjson r "$round" --arg why "$(jq -r '.reason // ""' <<<"$x")" '{id, grade, file, line, summary: (.summary + " — standing: this change does not touch the file. " + $why), round: $r, list: "sweep"}' <<<"$f" \
