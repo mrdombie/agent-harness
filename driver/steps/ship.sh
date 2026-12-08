@@ -715,7 +715,15 @@ _driver_ship_person_stop() {
             return "$DRIVER_E_UNREAD" ;;
          3) return "$DRIVER_E_REFUSED" ;;
        esac
-       driver_state_set "$t" park_note "Needs the person who stopped it: $(printf '%s' "$out" | tr '\n' ' ')— fix what they named and have them clear it (a '## PM answer' or a comment starting 'Cleared:'), take the label off, or ready the PR themselves."
+       # Name only the ways out that lift THIS stop (person-stop.sh). A draft a person
+       # made is lifted by readying the PR, never by a comment: on 8 Dec two PM windows
+       # posted "Cleared:" three times on #22466 because this note said a comment would do.
+       local ways=""
+       case "$out" in *"put this back to draft"*) ways="${ways}ready PR #$pr yourself (gh pr ready $pr), since no comment lifts a draft a person made; " ;; esac
+       case "$out" in *"named a blocking finding"*) ways="${ways}fix what they named, or have them post a comment starting 'Cleared:'; " ;; esac
+       case "$out" in *"label: nothing merges it"*) ways="${ways}take the label off; " ;; esac
+       [ -n "$ways" ] || ways="fix what they named and have them clear it; "
+       driver_state_set "$t" park_note "Needs the person who stopped it: $(printf '%s' "$out" | tr '\n' ' ')— to go on: ${ways%; }."
        driver_state_set "$t" park_cause pm
        return "$DRIVER_E_REFUSED" ;;
     *) driver_say "✋ ship: a person's stop on #$t${pr:+ / PR #$pr} could not be read ($(printf '%s' "$out" | tail -1)). Nothing is readied or armed."
