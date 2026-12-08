@@ -140,6 +140,6 @@ plant "the guard reads the trunk" scripts/release-checks.sh \
   '  local cfg; cfg=$(_release_cfg)
 ' case_guard "off"
 plant "the step is told" driver/ai-step.sh \
-  '  if driver_merge_first; then printf '"'"'\n---\n%s\n'"'"' "$DRIVER_MERGE_FIRST_SIGNOFF" >> "$prompt"; fi' case_prompt "0"
+  '  if driver_merge_first; then printf '"'"'\n---\n%s\n'"'"' "$DRIVER_MERGE_FIRST_SIGNOFF" >> "$tail"; fi' case_prompt "0"
 
 suite_end "$FAILED"
