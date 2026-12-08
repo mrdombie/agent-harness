@@ -986,6 +986,8 @@ want_not_in "never readied, never armed"          'pr ready|pr merge' "$(cat "$G
 want_in "the stop was read for the ticket"        '^check 731 ' "$(cat "$FIX/person-stop.log")"
 want_in "the park names the person and their words" 'put this back to draft on 2026-10-22: Back to draft' "$(driver_state_get 731 park_note)"
 want "and parks for the person, not the machine"  "pm" "$(driver_state_get 731 park_cause)"
+want_in "and names the one way out of a draft: ready it" 'gh pr ready' "$(driver_state_get 731 park_note)"
+want_not_in "never a comment, which cannot lift a draft"  "Cleared:" "$(driver_state_get 731 park_note)"
 rm -f "$FIX/person-stop.out" "$FIX/person-stop.rc"; printf '[]\n' > "$FIX/gh/prs.json"
 
 echo "--- a person's Critical newer than the review stops the hand-off, and goes to fix ---"
