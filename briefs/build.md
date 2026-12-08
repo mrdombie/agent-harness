@@ -2,13 +2,15 @@
 
 # Step 3 · Build, test first
 
-You are building **one** task from the plan. Not the next one, not the ticket.
+This session builds the whole plan, a task at a time. Read the ticket
+and the plan, build the task named below and answer for it alone: later tasks
+are sent into this session.
 
 ## Invoke the skill — do not work from this file
 
-Run **`superpowers:test-driven-development`** to build the task. It owns the
+Run **`superpowers:test-driven-development`** to build each task. It owns the
 cycle; this brief owns this project's facts and what the driver needs back. Start
-no helper agents: each task already has its own session.
+no helper agents.
 
 Run your new test before your change and see it fail; run it after and see it
 pass. Your answer reports both runs, and that report is the record: the driver
@@ -19,15 +21,18 @@ the ones a passing test can still get wrong.
 
 ## What you are given
 
+- The ticket: {{TICKET}}
+- The plan: {{PLAN}}
+- Where it stands: {{BUILT}}
 - The task: {{PLAN_TASK}}
 - This project: {{PROJECT_FACTS}}
 - The standard a change is held to: {{STANDARDS}}
-- The screen rules, when this task touches a screen: {{SURFACE_RULES}}
-- Why the last try at this task was sent back: {{LAST_TRY}}
+- The screen rules, when it touches a screen: {{SURFACE_RULES}}
+- Why its last try was sent back: {{LAST_TRY}}
 - Its own polish list, if any: {{POLISH_LIST}}
 - Test limits: {{PROOF_LIMITS}}
 
-Read {{STANDARDS}} once for the ticket, not once per file.
+Read {{STANDARDS}} once.
 
 ## A test that cannot fail is not a test
 
@@ -136,9 +141,8 @@ Conditional:
 - otherwise: requires `question`
 <!-- fields:end -->
 
-`testFirst` carries the command and both outputs, as you ran them. `failedBefore`
-and `passedAfter` are fixed at true: a code change that cannot produce a red run is
-a question, not a build.
+`failedBefore` and `passedAfter` are fixed at true: a code change that cannot
+produce a red run is a question, not a build.
 
 `testCommit` and `implCommit` must be two commits, with the test file in both:
 one squashed commit cannot show which came first. `command` is the exact command
@@ -160,11 +164,11 @@ is refused.
 Only marker-free edits to conflicted files are accepted.
 
 `changelog` carries exactly one key — the entry file you wrote, or the reason
-this change has none. {{PROJECT_FACTS}} names this project's convention. Both
+this change has none. The project facts above name this project's convention. Both
 keys, or neither, is refused.
 
-`task` is the title of the plan task you were given, copied as it is written there.
-The driver refuses an answer whose title belongs to a DIFFERENT task in the plan.
+`task` is the title of the task you were given, copied as written. A title that
+belongs to a DIFFERENT task of the plan is refused.
 
 `surfaces` lists every other place that shows the state you changed, and what you
 changed there.

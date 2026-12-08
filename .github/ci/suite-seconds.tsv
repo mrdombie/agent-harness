@@ -4,6 +4,7 @@
 84	briefs/tests/schemas.test.sh
 58	driver/tests/ai-step.test.sh
 0	driver/tests/blocking-grades.test.sh
+120	driver/tests/build-one-session.test.sh
 91	driver/tests/build-ticket.test.sh
 34	driver/tests/build.test.sh
 6	driver/tests/park.test.sh

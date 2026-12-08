@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
-# steps/build.sh — the build step: one call per plan task, and the record of what each
-# call reported.
+# steps/build.sh — the build step: one session builds the whole plan, a task at a time,
+# and the record of what it reported for each.
 #
 #   driver_step_build <ticket>
+#
+# ONE SESSION, EVERY TASK. The first task starts the session with the ticket, the whole
+# plan and the project's facts; each later task is sent into that same session, so the
+# one mind that wrote task 1 writes task 5. Each task is still its own call and its own
+# answer, read against the branch before the next is sent, and its own record
+# (build-task-<n>.json, .proved). It was a new session a task, each with no memory of the
+# others: measured on the origin project over 7 days, 692 build sessions over 205 shipped
+# tickets (about 3.4 a ticket), and 168 of 191 tickets came back from review with
+# findings, among them things the ticket asked for that no task built and the same logic
+# written twice. The owner, 2026-12-07: one session builds the whole ticket. A second
+# session starts only when the first one's own context says it is full
+# (_driver_build_session_full) or it cannot be resumed, and it is told what is built.
 #
 # TEST-FIRST, REPORTED. The build session writes its test first, sees it fail, makes it
 # pass, and says so in its answer: `testFirst` carries the test file, the command, the
@@ -327,8 +339,7 @@ driver_step_build() { # <ticket>
   driver_state_bump "$t" build
   tries=$(driver_state_count "$t" build)
 
-  # ONE CALL PER PLAN TASK, because that is what the brief and the contract say:
-  # build.md opens "You are building **one** task from the plan", and
+  # ONE ANSWER PER PLAN TASK, because that is what the contract says:
   # briefs/schemas/build.json carries ONE `task` string and ONE `testFirst` object.
   # This step used to read `.items[]` with `test_file` / `test_commit` / `impl_commit`
   # — four names the contract does not have and `additionalProperties: false`
@@ -336,9 +347,8 @@ driver_step_build() { # <ticket>
   # could read was refused by the validator. The same defect as the plan step's, in
   # the step the trial never reached.
   #
-  # Sequential, never parallel: each task is a call of its own, in a fresh session unless
-  # it goes on in its group's (_driver_build_group_goes_on), followed by the
-  # review step. The driver never starts several agents on one ticket.
+  # Sequential, never parallel, and in one session: each task is a call into the session
+  # the first task started. The driver never starts several agents on one ticket.
   ntasks=$(jq -r '[.tasks[]?] | length' "$(driver_state_dir "$t")/steps/plan.json" 2>/dev/null)
   if [ "${ntasks:-0}" -eq 0 ]; then
     driver_say "✋ build: the plan carries no task to build. A build that changed nothing is not a build that passed."
@@ -352,8 +362,20 @@ driver_step_build() { # <ticket>
   # a usage stop rebuilt five already proved. A task recorded on an earlier pass, whose
   # plan entry is unchanged and whose commits are still on the branch, is kept.
   local keep kept=0
-  local grp cont g_name="" g_slot="" g_n=0
+  local cont next sess plan_key full
   keep=$(_driver_build_keepable "$t" "$repo" "$ntasks")
+  # The session this plan is being built in: the slot of its last call, kept on the record
+  # so a later pass or a later run goes on in it. A plan written again is another plan,
+  # and the session that built the old one is not sent it.
+  plan_key=$(jq -cS '.tasks' "$(driver_state_dir "$t")/steps/plan.json" 2>/dev/null | git hash-object --stdin 2>/dev/null)
+  sess=$(driver_state_get "$t" build_session)
+  [ "$(driver_state_get "$t" build_session_plan)" = "$plan_key" ] || sess=""
+  # Nor is a session sent on to a branch that no longer holds what it built (cut again
+  # from the trunk, or its commits dropped): what it remembers is not what is there.
+  if [ -n "$sess" ]; then
+    local sess_head; sess_head=$(driver_state_get "$t" build_session_head)
+    [ -n "$sess_head" ] && git -C "$repo" merge-base --is-ancestor "$sess_head" HEAD 2>/dev/null || sess=""
+  fi
   if [ -n "$keep" ]; then
     driver_say "   build: $(printf '%s' "$keep" | wc -w | tr -d ' ') of $ntasks task(s) kept from an earlier pass (reported then, commits still on the branch); building the rest again"
   fi
@@ -381,7 +403,10 @@ driver_step_build() { # <ticket>
     fi
     rm -f "$proved"
 
-    # The one task this call builds, as the brief's own placeholder.
+    # The whole plan and where it stands, then the one task this call builds, as the
+    # brief's own placeholders.
+    driver_fact_put "$t" "$slot" PLAN "$(_driver_build_plan_fact "$t")"
+    driver_fact_put "$t" "$slot" BUILT "$(_driver_build_stands "$t" "$ntasks" "$i" "$keep")"
     driver_fact_put "$t" "$slot" PLAN_TASK "$(_driver_build_task_fact "$t" "$task" "$whole" "$i")"
     # What the driver said about the last try at this task, so a retry is not blind.
     if [ -s "$(driver_state_dir "$t")/steps/$slot.refused" ]; then
@@ -391,17 +416,30 @@ driver_step_build() { # <ticket>
     fi
     # The head this task started from: what a noCode or trunkMerge answer is measured against.
     before=$(_driver_build_task_start "$(driver_state_dir "$t")/steps/$slot.started" "$task" "$repo")
-    # A task of the group the last call built goes on in that session.
-    grp=$(jq -r '.group // "" | strings' <<<"$task")
-    cont=""
-    if _driver_build_group_goes_on "$t" "$grp" "$g_name" "$g_slot" "$g_n"; then
-      cont="$(driver_state_dir "$t")/steps/$g_slot.log"; g_n=$((g_n+1))
-      driver_say "   build: task $i goes on in the session of its group '$grp' ($g_n of at most $DRIVER_BUILD_GROUP_MAX)"
-    else
-      g_n=1
+    # THE TASK GOES ON IN THE SESSION THAT BUILT THE LAST ONE, sent only what is new: the
+    # task, why its last try was sent back, and where the plan stands. A session whose own
+    # context says it is full is not sent another task: the next starts a second session
+    # on the whole brief, which carries the same three things and the ticket and the plan.
+    cont=""; next="$(driver_state_dir "$t")/steps/$slot.next"; rm -f "$next"
+    if [ -n "$sess" ] && [ -s "$(driver_state_dir "$t")/steps/$sess.log" ]; then
+      if full=$(_driver_build_session_full "$t" "$sess"); then
+        driver_say "   build: task $i starts a new session: $full. It is given the ticket, the plan and what is built."
+      else
+        cont="$(driver_state_dir "$t")/steps/$sess.log"
+        _driver_build_next_message "$t" "$slot" > "$next"
+        driver_say "   build: task $i goes on in the same session as task ${sess#build-task-}"
+      fi
     fi
-    g_name="$grp"; g_slot="$slot"
-    rc=0; driver_ai_step "$t" build --as "$slot" --continue "$cont" || rc=$?
+    rc=0; driver_ai_step "$t" build --as "$slot" ${cont:+--continue "$cont" --next "$next"} || rc=$?
+    # The session this call ran in is the one the next task goes on in, whatever it
+    # answered: a question a person answers is answered into the session that asked it.
+    if [ -n "$(driver_log_events "$(driver_state_dir "$t")/steps/$slot.log" | jq -r 'select(.type == "result" and .session_id? != null) | .session_id' 2>/dev/null | tail -1)" ]; then
+      sess="$slot"
+      driver_state_set "$t" build_session "$sess"; driver_state_set "$t" build_session_plan "$plan_key"
+      driver_state_set "$t" build_session_head "$(git -C "$repo" rev-parse --verify -q HEAD 2>/dev/null)"
+    elif [ -z "$cont" ]; then
+      sess=""
+    fi
     if [ "$rc" -ne 0 ]; then
       # A question, a skipped Skill or a broken answer is not a rework loop: those
       # park, and they park with their OWN reason. Running them through the ceiling
@@ -419,6 +457,8 @@ driver_step_build() { # <ticket>
     # Formatted with the task, so a format check can never be the thing self-check
     # sends back. After the answer is read: the report names its own two commits.
     driver_format_changed "$t" "$repo" "build $slot" || true
+    # The head the session's work now sits at, after the driver's own git actions and formatting.
+    [ "$sess" != "$slot" ] || driver_state_set "$t" build_session_head "$(git -C "$repo" rev-parse --verify -q HEAD 2>/dev/null)"
     # The tests this task reworded or removed, on the run's one ledger: the commits
     # stay on the branch across build tries and restarts, so their reports must too.
     jq -c '(.replacedTests // [])[]' "$ans" >> "$(driver_state_dir "$t")/steps/replaced.jsonl" 2>/dev/null || true
@@ -645,22 +685,87 @@ _driver_build_defers_to() {
     | if $to == null then empty else (([.tasks[]?.title] | index($to)) // -1) + 1 end' "$1" 2>/dev/null
 }
 
-# _driver_build_group_goes_on <ticket> <group> <last group> <last slot> <tasks in its session>
-# 0 when this task resumes the last call's session: the same named group, under
-# DRIVER_BUILD_GROUP_MAX tasks, and that call's context under DRIVER_BUILD_GROUP_CTX.
-# A context nobody measured is a fresh session.
-_driver_build_group_goes_on() {
-  local ctx
-  [ -n "$2" ] && [ "$2" = "$3" ] && [ -n "$4" ] || return 1
-  [ "$5" -lt "$DRIVER_BUILD_GROUP_MAX" ] || return 1
-  [ -s "$(driver_state_dir "$1")/steps/$4.log" ] || return 1
-  ctx=$(jq -r --arg s "$4" '.usage[$s] | last | .ctxMax // 0' "$(_driver_state_file "$1")" 2>/dev/null)
-  case "$ctx" in ''|*[!0-9]*|0) return 1 ;; esac
-  [ "$ctx" -lt "$DRIVER_BUILD_GROUP_CTX" ]
+# _driver_build_session_full <ticket> <slot> — 0, printing why, when the session that
+# slot's call ran in has no room for another task, read off what the session itself
+# reported in that call (driver_record_usage). Two readings, and never a count of tasks,
+# files or lines:
+#
+#   - its harness compacted the context during the call and freed less than it kept: the
+#     compacted context is itself most of what the session can hold, so the next
+#     compaction comes sooner and drops what the task after needs;
+#   - it did not compact, and less of the context window its model reports is left than
+#     the task it just built took.
+#
+# A call that compacted and made room goes on: that is the session's own harness keeping
+# it inside its context. A size with nothing to hold it against (no window reported, no
+# compaction) goes on too; a session that then cannot be resumed is a fresh one
+# (driver_ai_step), told what is built.
+_driver_build_session_full() {
+  local u pre post win first max last
+  u=$(jq -r --arg s "$2" '.usage[$s] | last | objects
+      | [.compactPre, .compactPost, .window, .ctxFirst, .ctxMax, .ctxLast] | map((. // 0) | floor) | @tsv' \
+      "$(_driver_state_file "$1")" 2>/dev/null)
+  [ -n "$u" ] || return 1
+  IFS=$'\t' read -r pre post win first max last <<<"$u"
+  case "$pre$post$win$first$max$last" in ''|*[!0-9]*) return 1 ;; esac
+  if [ "$pre" -gt 0 ]; then
+    [ $((pre - post)) -lt "$post" ] || return 1
+    printf 'the context of the session before was compacted at %s tokens and still held %s, so compacting it freed less than it kept' "$pre" "$post"
+    return 0
+  fi
+  [ "$win" -gt 0 ] && [ "$last" -gt 0 ] || return 1
+  [ $((win - last)) -lt $((max - first)) ] || return 1
+  printf 'the session before has used %s of its %s tokens of context, and the task it just built took %s' "$last" "$win" "$((max - first))"
+  return 0
+}
+
+# _driver_build_plan_fact <ticket> — the whole plan as the session reads it once, at its
+# start: every task and behaviour, and what the plan said of the structure and of what it
+# leaves out. Not the plan answer's own bookkeeping.
+_driver_build_plan_fact() {
+  jq 'del(.step, .skills, .status)' "$(driver_state_dir "$1")/steps/plan.json" 2>/dev/null \
+    || _driver_fact_none "the plan could not be read"
+}
+
+# _driver_build_stands <ticket> <ntasks> <this task> <kept> — where the plan stands as task
+# <this task> is sent, a line a task: built, with the commits that hold it; sent back,
+# with why; this task; or not built yet. It is what a second session, or a session a later
+# run starts, is told of the work already on the branch.
+_driver_build_stands() {
+  local d j=0 title m why
+  d="$(driver_state_dir "$1")/steps"
+  while [ "$j" -lt "$2" ]; do
+    title=$(jq -r --argjson j "$j" '.tasks[$j].title // "untitled"' "$d/plan.json" 2>/dev/null)
+    j=$((j+1)); m="$d/build-task-$j.proved"
+    if [ "$j" -eq "$3" ]; then
+      printf '%s. %s: this task\n' "$j" "$title"
+    elif [ -s "$m" ] && { [ "$j" -lt "$3" ] || _driver_build_in "$j" "$4"; }; then
+      printf '%s. %s: built (commits %s)\n' "$j" "$title" \
+        "$(jq -r '[.commits[] | .[0:8]] | join(", ")' "$m" 2>/dev/null)"
+    elif [ -s "$d/build-task-$j.refused" ]; then
+      why=$(tr '\n' ' ' < "$d/build-task-$j.refused" | sed 's/  */ /g; s/ $//')
+      printf '%s. %s: sent back (%s); it is given again after the others\n' "$j" "$title" "$why"
+    else
+      printf '%s. %s: not built yet\n' "$j" "$title"
+    fi
+  done
+}
+
+# _driver_build_next_message <ticket> <slot> — what a session that goes on is sent for its
+# next task, from the facts just gathered for <slot>: the task, why its last try was sent
+# back, and where the plan stands. The ticket, the plan and the project's facts it was
+# given when it started.
+_driver_build_next_message() {
+  local f; f=$(driver_fact_dir "$1" "$2")
+  printf 'The driver has read your last answer against the branch. This session goes on to another task of the same plan. What you read stays true except where a commit since changed it.\n\n'
+  printf 'Where the plan stands:\n\n%s\n\n' "$(cat "$f/BUILT" 2>/dev/null)"
+  printf 'The task to build now:\n\n%s\n\n' "$(cat "$f/PLAN_TASK" 2>/dev/null)"
+  printf 'Why the last try at this task was sent back: %s\n\n' "$(cat "$f/LAST_TRY" 2>/dev/null)"
+  printf 'Build this one task as you built the last: its test first, as a commit of its own, then the change. Answer for this task alone: JSON only, valid against `schemas/build.json`, with `task` its title as written above.\n'
 }
 
 # _driver_build_task_fact <ticket> <task> <whole> — the task as the brief reads it. A task of
-# a ticket building its whole list carries its item: the session sees no ticket and no list.
+# a ticket building its whole list carries its item, with the rule that passes it.
 # A task that defers its tests (`provenBy`), and the task they are deferred to, are each told
 # so here, in the driver's words: what to commit, what to answer, and what to run.
 _driver_build_task_fact() {

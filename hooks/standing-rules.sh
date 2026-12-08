@@ -34,8 +34,17 @@
 #   project's own .claude/harness.json only: an override path could name a file
 #   an agent wrote.
 #
+#   A DRIVER STEP THAT RESUMES ITS SESSION is given nothing: the rules went into the
+#   conversation when the session started, and after a compaction this hook fires again
+#   (source `compact`) and puts them back. One build session takes every task of a plan as
+#   a resumed call, and each one carried the whole file again (read on the origin project:
+#   24,835 bytes on `SessionStart:resume`). A person's resumed session is not changed.
+#
 # Self-test: hooks/standing-rules.test.sh
 set -u
+if [ -n "${HARNESS_DRIVER_RUN:-}" ] && [ ! -t 0 ]; then
+  [ "$(jq -r '.source? // empty' 2>/dev/null)" != resume ] || exit 0
+fi
 KIT="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 F="$KIT/rules/standing-rules.md"
 [ -f "$F" ] || exit 0

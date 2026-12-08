@@ -36,7 +36,10 @@
       "schema": "schemas/build.json",
       "skills": ["superpowers:test-driven-development"],
       "facts": {
-        "PLAN_TASK": "one task from the plan step's answer: its title, files, tests and risks",
+        "TICKET": "the ticket body, verbatim, including its acceptance criteria and its type labels",
+        "PLAN": "the plan step's whole answer, less its own bookkeeping: every task and behaviour, the structure it names and what it leaves out. One session builds all of it, so it is given once, when the session starts",
+        "BUILT": "where the plan stands, a line a task: built, with the commits that hold it; sent back, with why; this task; or not built yet. A session that starts part-way through a plan reads the work already on the branch from it",
+        "PLAN_TASK": "the one task of the plan to build now: its title, files, tests and risks",
         "PROJECT_FACTS": "the consuming project's facts from .claude/harness.json: gate commands, changelog convention, the component kit",
         "STANDARDS": "the coding-standards document this project holds a change to",
         "SURFACE_RULES": "the project's rules for a screen — empty when this task touches none",

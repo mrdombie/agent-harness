@@ -58,6 +58,16 @@ driver_brief_skill() { sed -n '1,20{/^skill:[[:space:]]*/s///p;}' "$1" | head -1
 # added to .spend. These are the shadow run's measurements (words per step, spend).
 # The log may carry non-JSON lines, so it
 # is read line by line; a step that left no result line records a cost of 0.
+# THE COST IS WHAT THIS CALL ADDED. The CLI's total_cost_usd is the session's running
+# total, kept across --resume: read on the origin project, 3.02 after a session's first
+# task and 5.11 after its second, which added 2.09. Recorded as it was, every call into a
+# session after the first counted the ones before it again. Each result also says what it
+# added since the result before it (model_usage_since_last_result), so the call's cost is
+# the sum of those; a CLI that does not say so is read by its total, as before.
+# And what the session itself said of its context, which the build step's hand-over
+# reads: `window`, the context window the result reports for the session's model (0 when
+# it reports none), and `compactPre` / `compactPost`, the size its harness last compacted
+# the context at during this call and the size it kept (0 when it did not compact).
 driver_record_usage() {
   local u words
   [ -s "$3" ] || return 0
@@ -66,8 +76,17 @@ driver_record_usage() {
     | [ $ev[] | select(.type == "assistant") | .message.usage // empty
         | ((.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0)) ] as $ctx
     | ([ $ev[] | select(.type == "result") ] | last) as $r
-    | { cost: ($r.total_cost_usd // 0), turns: ($r.num_turns // 0),
-        ctxFirst: ($ctx | first // 0), ctxMax: ($ctx | max // 0), ctxLast: ($ctx | last // 0) }' "$3" 2>/dev/null)
+    | ([ $ev[] | select(.type == "system" and .subtype == "init") | .model | strings ] | last) as $m
+    | ([ $ev[] | select(.type == "system" and .subtype == "compact_boundary") | .compact_metadata | objects ] | last) as $c
+    | (($r.modelUsage? // {}) | if type == "object" then . else {} end) as $mu
+    | [ $ev[] | select(.type == "result") | .model_usage_since_last_result | objects ] as $since
+    | { cost: (if ($since | length) > 0 then ([ $since[] | .[] | objects | .costUSD | numbers ] | add // 0)
+               else ($r.total_cost_usd // 0) end),
+        turns: ($r.num_turns // 0),
+        ctxFirst: ($ctx | first // 0), ctxMax: ($ctx | max // 0), ctxLast: ($ctx | last // 0),
+        window: ((if $m != null then ($mu[$m] | objects | .contextWindow | numbers) else null end)
+                 // ([ $mu[] | objects | .contextWindow | numbers ] | max) // 0),
+        compactPre: (($c.pre_tokens? | numbers) // 0), compactPost: (($c.post_tokens? | numbers) // 0) }' "$3" 2>/dev/null)
   [ -n "$u" ] || return 0
   words=$(wc -w < "$4" 2>/dev/null | tr -d ' ')
   _driver_state_edit "$1" --arg s "$2" --argjson u "$u" --argjson w "${words:-0}" \
@@ -361,7 +380,7 @@ driver_step_scratch_sweep() {
   return 0
 }
 
-driver_ai_step() { # <ticket> <step> [--as <slot>] [--continue <log>] [context-file…]
+driver_ai_step() { # <ticket> <step> [--as <slot>] [--continue <log> --next <message-file>] [context-file…]
   local _driver_step_scratch rc=0
   driver_step_scratch_sweep
   _driver_step_scratch=$(driver_step_scratch_make "${DRIVER_TICKET:-${1:-}}" 2>/dev/null) \
@@ -373,11 +392,12 @@ driver_ai_step() { # <ticket> <step> [--as <slot>] [--continue <log>] [context-f
 
 _driver_ai_step() { # driver_ai_step's arguments; _driver_step_scratch is the caller's
   local t="${1:?driver_ai_step: need a ticket}" step="${2:?driver_ai_step: need a step}"; shift 2
-  local slot="$step" cont_log=""
+  local slot="$step" cont_log="" cont_msg=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --as) slot="${2:?--as needs a name}"; shift 2 ;;
       --continue) cont_log="${2:-}"; shift 2 ;;
+      --next) cont_msg="${2:-}"; shift 2 ;;
       *) break ;;
     esac
   done
@@ -402,22 +422,27 @@ _driver_ai_step() { # driver_ai_step's arguments; _driver_step_scratch is the ca
     return "$DRIVER_E_REFUSED"
   }
   local c; for c in "$@"; do [ -f "$c" ] && { printf '\n---\n'; cat "$c"; } >> "$prompt"; done
+  # What follows the brief is kept as a file of its own ($prompt.tail): a message sent
+  # into a session that goes on (--next) is followed by the same, since a run's brief or a
+  # person's answer can arrive between two tasks.
+  local tail="$prompt.tail"; : > "$tail"
   # THE RUN'S BRIEF, when a caller handed one (an owner's answer, a resume after a
   # cut). Every step is given it verbatim, because a step that never saw it builds as
   # if it had never been sent.
   local rb; rb=$(driver_state_get "$t" run_brief)
   if [ -n "$rb" ] && [ -s "$rb" ]; then
-    { printf '\n---\nA brief came with this run, from whoever started it. %s Read it before anything else, and act on it where it bears on this step:\n\n' "$DRIVER_BRIEF_PREFACE"; cat "$rb"; } >> "$prompt"
+    { printf '\n---\nA brief came with this run, from whoever started it. %s Read it before anything else, and act on it where it bears on this step:\n\n' "$DRIVER_BRIEF_PREFACE"; cat "$rb"; } >> "$tail"
   fi
   # THE ANSWERS ALREADY GIVEN, to every step: binding, newest last.
   local answers="$d/steps/$slot.answers.md"
   driver_ticket_answers "$t" "$answers" \
     || driver_say "⚠ $step: the ticket's comments could not be read, so a person's answers on it are not in this brief"
   if [ -s "$answers" ]; then
-    { printf '\n---\n## Answers already given on this ticket — BINDING\n\nA person answered these questions on the ticket, oldest first, newest last; where two disagree the newest wins. Build on them. Never ask a question one of them answers.\n\n'; cat "$answers"; } >> "$prompt"
+    { printf '\n---\n## Answers already given on this ticket — BINDING\n\nA person answered these questions on the ticket, oldest first, newest last; where two disagree the newest wins. Build on them. Never ask a question one of them answers.\n\n'; cat "$answers"; } >> "$tail"
   fi
   # The brief's sign-off lines are the off case; merge first replaces them for every step.
-  if driver_merge_first; then printf '\n---\n%s\n' "$DRIVER_MERGE_FIRST_SIGNOFF" >> "$prompt"; fi
+  if driver_merge_first; then printf '\n---\n%s\n' "$DRIVER_MERGE_FIRST_SIGNOFF" >> "$tail"; fi
+  cat "$tail" >> "$prompt"
   # THE REVIEW JUDGES THE DIFF AGAINST WHAT WAS ASKED, in its own session before the PR opens.
   [ "$step" != review ] || _driver_review_asked "$t" "$slot" >> "$prompt"
   if [ "$step" = plan ] && ! driver_ticket_is_bug "$t"; then
@@ -510,15 +535,23 @@ SHIM
   fi
 
   local crc=0
-  # --continue <log>: the session that log ended in is resumed, so this call starts with
-  # what it already read. Both transcripts are judged, in order: the skills ran in the
-  # first. A resume that left no answer, whatever the cause, is a fresh call with the
-  # usual retries: never a lost task.
+  # --continue <log> --next <message>: the session that log ended in is resumed and sent
+  # the message, never the whole brief again: it already holds what it read. <log> may be
+  # this slot's own (a task sent back into its session). What the judge reads off a
+  # transcript besides the answer is the session's Skill calls, and those were made in an
+  # earlier call: they are carried into this call's log, a line each, never the earlier
+  # transcript whole (a megabyte a task, each log holding all the ones before it).
+  # A resume that left no answer, whatever the cause, is a fresh call on the whole brief
+  # with the usual retries: never a lost task.
   local csid_prev=""
-  [ -z "$cont_log" ] || [ ! -s "$cont_log" ] || [ "$cont_log" -ef "$log" ] \
+  [ -z "$cont_log" ] || [ ! -s "$cont_log" ] || [ ! -s "$cont_msg" ] \
     || csid_prev=$(driver_log_events "$cont_log" | jq -r 'select(.session_id? != null) | .session_id' 2>/dev/null | tail -1)
   if [ -n "$csid_prev" ]; then
-    { printf 'This session goes on to the next task of the same plan. What you read stays true except where a commit since changed it. The brief below is the whole brief of this task:\n\n---\n'; cat "$prompt"; } > "$prompt.cont"
+    driver_log_events "$cont_log" | jq -c 'select(.type == "assistant")
+        | select(any(.message.content[]?; .type == "tool_use" and .name == "Skill"))
+        | {type, session_id, message: {content: [.message.content[] | select(.type == "tool_use" and .name == "Skill")]}}' \
+      > "$log.carry" 2>/dev/null || : > "$log.carry"
+    cat "$cont_msg" "$tail" > "$prompt.cont"
     _driver_ai_run "$prompt.cont" "$log.cont" "$csid_prev"
     driver_record_usage "$t" "$slot" "$log.cont" "$prompt.cont"
     if driver_model_wall "$t" "$step" "$log.cont"; then
@@ -526,14 +559,16 @@ SHIM
       driver_record_usage "$t" "$slot" "$log.cont" "$prompt.cont"
     fi
     if driver_usage_wall "$t" "$step" "$log.cont" || driver_auth_lost "$t" "$step" "$log.cont"; then
-      cp "$log.cont" "$log" 2>/dev/null; return "$DRIVER_E_USAGE"
+      cat "$log.carry" "$log.cont" > "$log.joined" 2>/dev/null && mv -f "$log.joined" "$log"; rm -f "$log.carry"
+      return "$DRIVER_E_USAGE"
     fi
     if [ -n "$(driver_log_events "$log.cont" | jq -c 'select(.type == "result" and .is_error != true)' 2>/dev/null | head -1)" ]; then
-      cat "$cont_log" "$log.cont" > "$log.joined" && mv -f "$log.joined" "$log"
+      cat "$log.carry" "$log.cont" > "$log.joined" && mv -f "$log.joined" "$log"
     else
-      driver_say "   $step: the session before could not be resumed — a fresh one for this task"
+      driver_say "   $step: the session before could not be resumed — a fresh one, given the whole brief"
       csid_prev=""
     fi
+    rm -f "$log.carry"
   fi
   [ -n "$csid_prev" ] || _driver_ai_call "$prompt" "$log" || return $?
 

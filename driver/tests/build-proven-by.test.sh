@@ -98,7 +98,7 @@ if suite_case "three removals and a whole-part test proven by the last build wit
   want "the answer that defers is one the shipped contract takes" "0" "$VRC"
   build 301
   want "the build finishes: no rework, no park, no question"  "0" "$RC"
-  want "one session per task"                                 "4" "$(grep -c . "$CLAUDE_LOG")"
+  want "one call per task"                                    "4" "$(grep -c . "$CLAUDE_LOG")"
   want "nothing is left on the park note"                     "" "$(driver_state_get 301 park_note)"
   want_in "the test is taken as reported red at its own commit" "whole\.test\.sh: reported red at its own commit $(printf '%s' "$W" | cut -c1-8) .*the driver did not run it again\), to be turned green by task 4" "$OUT"
   want_not_in "the driver measures nothing of its own"        'red \(exit|deferred test green' "$OUT"
