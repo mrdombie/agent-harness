@@ -46,19 +46,18 @@ change.
 
 A `gate-` finding is not a review finding: one of this project's
 self-check gates went red, and its output is the finding. Repair what the output
-names, run that gate's command yourself until it exits 0, commit, and answer each
-in `gateFixes` with the commit. There is no red/green test for a compile or lint
-error; the driver re-runs every gate after this step and pushes nothing past
-a red one. A red gate you believe this change did not cause goes in
+names, commit, and answer each in `gateFixes` with the commit. Run a test file it
+names by itself; the gate's own command is the driver's, which runs every gate
+again after this step and pushes nothing past a red one. A red gate you believe this change did not cause goes in
 `deferred` with the proof — that parks the ticket for a person.
 
 A gate killed, or red only on a test outside this change, is load, never a
-question: re-run it; green, answer it in `gateFixes` with the head commit.
+question: answer it in `gateFixes` with the head commit.
 Red on the trunk too is never a question: test limits.
 
 A ratchet whose baseline sits ABOVE actual, or names entries that no longer
-exist, means the change made things better: run the lowering command it prints (never
-under `gates.localOnly`), commit the lowered baseline and keep the improvement. Only a number that ROSE wants a code fix.
+exist, means the change made things better: run the lowering command `gates.ratchets`
+names (never under `gates.localOnly`) or lower the baseline by hand, commit it and keep the improvement. Only a number that ROSE wants a code fix.
 
 ## A test you reword or remove is accounted for
 

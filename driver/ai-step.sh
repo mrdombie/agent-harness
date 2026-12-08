@@ -795,6 +795,9 @@ _driver_ai_run() {
     # The Stop hook stands down for a driver step: the sign-off banner is an
     # instruction to a person's terminal, and here it rewrites a machine's answer.
     export HARNESS_DRIVER_RUN="${DRIVER_TICKET:-$t}:$step"
+    # The config this run reads, for hooks/whole-set-once.sh: the gate commands a writing
+    # session may not run are the ones the driver will run, not the tree's own copy.
+    [ -z "${HARNESS_CFG:-}" ] || [ ! -f "$HARNESS_CFG" ] || export HARNESS_STEP_CFG="$HARNESS_CFG"
     # The step's own scratch directory (driver_ai_step); hooks/scratch-dir-only.sh reads it.
     local sdir=()
     if [ -n "${_driver_step_scratch:-}" ] && [ -d "$_driver_step_scratch" ]; then

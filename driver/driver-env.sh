@@ -65,7 +65,14 @@ mkdir -p "$DRIVER_DIR" 2>/dev/null || true
 # edit is never linted, typechecked or tested, and the change ships behind gates
 # that ran on the code before it. A render run on a branch whose gates then go red
 # is the cheaper mistake.
-DRIVER_STEPS="${DRIVER_STEPS:-start size plan build fix compare self-check review record ship}"
+#
+# `self-check` sits AFTER the review, so the project's whole set runs ONCE, on the
+# finished branch (the owner, 2026-12-07). It used to sit before it, so the set ran
+# after the build and again after every review fix round: a median 2 runs a ticket,
+# 3 or more on 92 of 191, each a median 5.7 minutes on the origin project, with CI
+# running it once more. A red there goes to fix and the set runs again, which is the
+# only second run. A writing session cannot run it at all (hooks/whole-set-once.sh).
+DRIVER_STEPS="${DRIVER_STEPS:-start size plan build fix compare review self-check record ship}"
 # THE QUICK ROUTE (steps/size.sh): a ticket sized quick walks this order instead, once
 # size has said so. One agent session edits, commits and runs the gates; one review;
 # ship opens the PR. A diff bigger than its size goes back to the full order from plan.

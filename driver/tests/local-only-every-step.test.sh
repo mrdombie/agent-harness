@@ -102,7 +102,7 @@ case_tighten() { # a ratchet's headroom on a gate's output: R is "<rc> <leaks>"
 }
 
 case_facts() { # what every model step is told: R is "proof=<0|1> project=<0|1>"
-  local p f want='Run only the fast local checks; CI is the one gate.*never a ratchet or check script \(check:clone-ratchet\), never verify:push'
+  local p f want='CI is the one gate\. The driver runs gates\.local .*never a gates\.local command.*never a ratchet or check script \(check:clone-ratchet\), never verify:push'
   p=$(k driver_fact_proof_limits 2>/dev/null); f=$(k driver_fact_project 2>/dev/null)
   R="proof=$(printf '%s' "$p" | grep -cE "$want") project=$(printf '%s' "$f" | grep -cE "$want")"
 }
@@ -128,7 +128,10 @@ want "proof limits and the project facts say it"  "proof=1 project=1" "$R"
 has() { grep -cF -- "$2" "$ROOT/briefs/$1.md" | sed 's/^[1-9][0-9]*$/yes/'; }
 for b in build fix; do want "the $b brief carries the proof limits" yes "$(has "$b" '{{PROOF_LIMITS}}')"; done
 want "the quick brief carries the project facts" yes "$(has quick '{{PROJECT_FACTS}}')"
-for b in fix quick; do want "the $b brief says the fast local checks only" yes "$(has "$b" 'gates.localOnly')"; done
+want "the fix brief keeps a ratchet's lowering command out under the setting" yes "$(has fix 'gates.localOnly')"
+want "the build brief says the gates are the driver's" yes "$(has build "are the driver's, run once on the finished branch")"
+want "the fix brief says the gate's command is the driver's" yes "$(has fix "the gate's own command is the driver's")"
+want "the quick brief says the driver runs the gates after it" yes "$(has quick 'the driver runs those after you')"
 
 echo "--- plants: each line out of a copy of the kit, its case fails ---"
 KIT="$FIX/kit"
@@ -147,7 +150,7 @@ plant "no ratchet lowered here" driver/steps/self-check.sh '  if driver_gates_lo
     return 1
   fi
 ' && { case_tighten; want_in "planted (no ratchet lowered here): the ratchet runs" 'clone-ratchet -- --update' "$R"; }
-plant "the facts say it" driver/facts.sh ' Run only the fast local checks; CI is the one gate.' \
+plant "the facts say it" driver/facts.sh ' CI is the one gate. The driver runs gates.local (%s) once, on the finished branch;' \
   && { case_facts; want "planted (the facts say it): neither says it" "proof=0 project=0" "$R"; }
 unset SUT_KIT
 

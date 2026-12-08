@@ -41,24 +41,26 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/base-red.sh" || exit 1
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/ticket-parts.sh" || exit 1
 
-# _driver_ticket_parts <ticket> <tree> <findings> — what the ticket names as its own, held to
+# _driver_ticket_parts <ticket> <tree> <findings> [step] — what the ticket names as its own, held to
 # the branch with no model: each file it names as created or changed is on the branch or in
 # its diff, and each numbered change item and acceptance item maps to a feature list item
 # that passes. The first miss goes to fix named; a second parks named.
+# Read by git, so it runs where it is cheapest: before the first review is paid for
+# (steps/review.sh), and again here on the finished branch.
 _driver_ticket_parts() {
-  local t="$1" wt="$2" findings="$3" bf out rc=0 misses
+  local t="$1" wt="$2" findings="$3" who="${4:-self-check}" bf out rc=0 misses
   bf="$(driver_state_dir "$t")/steps/self-check.ticket-body.md"
   if ! driver_ticket_view "$t" body '.body // ""' > "$bf" 2>/dev/null; then
-    driver_say "   self-check: #$t could not be read, so the files and items it names were not held to the branch"
+    driver_say "   $who: #$t could not be read, so the files and items it names were not held to the branch"
     return "$DRIVER_OK"
   fi
   out=$(ticket_parts_check "$wt" "$bf" "$t" "$(driver_state_dir "$t")/features.json") || rc=$?
   if [ "$rc" -eq 0 ]; then
-    driver_say "   self-check: every file and item #$t names is on the branch"
+    driver_say "   $who: every file and item #$t names is on the branch"
     return "$DRIVER_OK"
   fi
   misses=$(printf '%s\n' "$out" | cut -f3 | paste -sd';' - | sed 's/;/; /g')
-  driver_say "✋ self-check: the branch misses what #$t names — $misses"
+  driver_say "✋ $who: the branch misses what #$t names — $misses"
   if [ "$(driver_state_count "$t" ticket_miss)" -ge 1 ]; then
     driver_state_set "$t" park_note "the branch still misses what #$t names, after one round back: $misses"
     return "$DRIVER_E_REFUSED"
@@ -76,7 +78,7 @@ _driver_ticket_parts() {
         command: ("#" + $t + " names " + $r[1]), exit: 1,
         output: ($r[2] + ". Deliver it in this change, as the ticket says.")}]' > "$findings" || return "$DRIVER_E_REFUSED"
   git -C "$wt" rev-parse HEAD > "$findings.head" 2>/dev/null
-  driver_say "↩ self-check: back once with what is missing named"
+  driver_say "↩ $who: back once with what is missing named"
   return "$DRIVER_E_REWORK"
 }
 
@@ -503,8 +505,9 @@ _driver_prepush() {
 }
 
 # _driver_prepush_owed <ticket> <tree> — the review.attest rows still owed on this
-# diff, space-separated. The review step records them after self-check, so a push
-# verification run before then is red on them whatever the change.
+# diff, space-separated. The review step records them before self-check; one still
+# owed here (a commit since moved the diff) makes a push verification red whatever
+# the change, and ship records it again before the push.
 _driver_prepush_owed() {
   local t="$1" wt="$2" trunk="" r name owed list=""
   for r in "origin/$INTEGRATION_BRANCH" "$INTEGRATION_BRANCH"; do
@@ -533,7 +536,7 @@ _driver_prepush_gate() {
   owed=$(_driver_prepush_owed "$t" "$wt")
   if [ -n "$owed" ]; then
     if [ "$(jq -r '.gates.prePushOwed | type' "$HARNESS_CFG" 2>/dev/null)" != string ]; then
-      driver_say "   self-check: pre-push waits for the push — $owed is owed on this diff, the review records it after this step, and harness.json names no gates.prePushOwed to run without it"
+      driver_say "   self-check: pre-push waits for the push — $owed is owed on this diff, ship records it before the push, and harness.json names no gates.prePushOwed to run without it"
       return 0
     fi
     key=prePushOwed

@@ -41,9 +41,9 @@ thinking inside one step.
 | 2 | `plan` | model | a plan the driver can enforce, or a question; a schema change names its approved data model, and when the project owes one (`design.runtime`: a ticket label and a path the plan touches, never the model's say-so) the plan names the doc or ticket whose "Runtime design" section it builds to (`driver/runtime-design.sh`; report-only until `mode` is `block`) |
 | 3 | `build` | model | commits, each with the session's report of its test red then green |
 | 4 | `fix` | model | the review's Criticals and Majors cleared, each reported the same way; a self-check red is handed on only at the head it was read on, never a command `gates.localOnly` keeps for CI, and never one red on the merged trunk commit too (base-red: noted for the one develop-red ticket) |
-| 5 | `self-check` | driver | first, with no model, what the ticket names (`driver/ticket-parts.sh`): each file it names in backticks under its change or acceptance headings (or on a split part's `**Files:**` line) is on the branch or in its diff, and each numbered change item and acceptance item is in a passing feature's `covers` or named by its id in the list's `outside` (a `note` there names no item); a miss goes to fix once, named, and a second parks named. Then every gate run as its own command, read by exit code. When `gates.local` holds every `gates.changed` command (or there is none) it is the local set: that list alone, and CI runs the rest once. Otherwise the project's `gates.changed` list when it has one (what the change touches; CI runs the rest), else `gates.local` — then the push's own checks: `gates.prePush`, or the tree's pre-push hook run as `git push` runs it. A red also red on the trunk commit the branch merged (`driver/base-red.sh`, run there once per check and commit) is base-red: not counted, never parked, one develop-red ticket. A database or transaction timeout in test files the branch did not change is run again once, file by file alone: all green, the red was the load's, not counted |
-| 6 | `compare` | model | this run's renders held beside the approved design |
-| 7 | `review` | model | `SHIP`, or findings with a file, a line, a grade, a tag and the panel's votes, from Claude Code's own `code-review` (finders in parallel, a verifier vote on each). Only agreed findings are kept; a pre-existing one goes to the sweep queue. Once per change: a later pass calls the model only when the fix round touched a file the first review never saw, graded Critical and Major only, and never past `review.maxRounds` |
+| 5 | `compare` | model | this run's renders held beside the approved design |
+| 6 | `review` | model | first, by git and before the model is called, what the ticket names is held to the branch (as self-check does; a miss goes to fix once). Then `SHIP`, or findings with a file, a line, a grade, a tag and the panel's votes, from Claude Code's own `code-review` (finders in parallel, a verifier vote on each). Only agreed findings are kept; a pre-existing one goes to the sweep queue. Once per change: a later pass calls the model only when the fix round touched a file the first review never saw, graded Critical and Major only, and never past `review.maxRounds` |
+| 7 | `self-check` | driver | once, on the finished branch, after the review and its fix round (the owner, 2026-12-07; it sat before the review and ran after the build and again after every fix round). First, with no model, what the ticket names (`driver/ticket-parts.sh`): each file it names in backticks under its change or acceptance headings (or on a split part's `**Files:**` line) is on the branch or in its diff, and each numbered change item and acceptance item is in a passing feature's `covers` or named by its id in the list's `outside` (a `note` there names no item); a miss goes to fix once, named, and a second parks named. Then every gate run as its own command, read by exit code. When `gates.local` holds every `gates.changed` command (or there is none) it is the local set: that list alone, and CI runs the rest once. Otherwise the project's `gates.changed` list when it has one (what the change touches; CI runs the rest), else `gates.local` — then the push's own checks: `gates.prePush`, or the tree's pre-push hook run as `git push` runs it. A red also red on the trunk commit the branch merged (`driver/base-red.sh`, run there once per check and commit) is base-red: not counted, never parked, one develop-red ticket. A database or transaction timeout in test files the branch did not change is run again once, file by file alone: all green, the red was the load's, not counted. A red goes to `fix` with its output and the gates run once more after it |
 | 8 | `record` | driver | the verdict, off the reviewer's own file |
 | 9 | `ship` | driver | push, draft pull request carrying its proof, ready, auto-merge, hand off |
 
@@ -85,7 +85,7 @@ route=… size=…`).
 
 A **quick** ticket walks `DRIVER_QUICK_STEPS`. The `quick` step is one agent session
 (`briefs/quick.md`): it edits and commits, and cannot push. The driver then reads the
-real diff (a fix may touch `driver.quick.fixMaxFiles`, 5) and runs the same gates `self-check` runs (`gates.local` under
+real diff (a fix may touch `driver.quick.fixMaxFiles`, 5) and runs the same gates `self-check` runs, once (`gates.local` under
 `gates.localOnly`, else the changed list, plus the changelog skip line). `review`
 runs once: only Critical and Major block, and a Minor is dropped. Then
 the unchanged `ship` step pushes, opens the PR, readies it and arms auto-merge. No
@@ -334,10 +334,14 @@ even when inherited. A push still refused falls back to a bundle under
   never batched — a gate batched with anything else reports on the shell reaching
   that line. Nothing configured is a refusal, not a pass. Gates run as
   CI runs them, with the kit's `HARNESS_*` pins stripped from their environment.
+- **The whole set runs once.** A build, fix or quick session cannot run one of the
+  project's gate commands, or a test runner with no test file named
+  (`hooks/whole-set-once.sh`): it runs the test file its own task names. Self-check
+  runs every gate once, after the review and its fix round, and CI runs them once more.
 - **A red gate gets one fix round.** The first red self-check on a run goes back
   to `fix` with each red gate's output as the finding, inside the two-round fix
-  ceiling; the fixer answers it in `gateFixes`, and self-check re-running every gate
-  is the proof. A second red, a gate that could not run at all (126/127), or no fix
+  ceiling; the fixer answers it in `gateFixes` without running the gate, and self-check
+  running every gate again is the proof. A second red, a gate that could not run at all (126/127), or no fix
   round left parks — with the red gates' names, exit codes and lines in the park
   comment. Nothing is pushed past a red gate.
 - **The push is a formality.** Self-check's last gate is the push verification
@@ -490,6 +494,7 @@ layer's are: eight scripts that shelled out inline could not be tested at all.
 | `DRIVER_ALWAYS_STEPS` | steps that re-run on every pass (`start`, the re-entry check) |
 | `HARNESS_DRIVER_RUN` | exported per step; the kit's Stop hooks stand down on it |
 | `HARNESS_SCRATCH_DIR` | exported per step with `TMPDIR`, both the step's own scratch directory (`hscratch-<ticket>-<run pid>.XXXXXX` under the driver's temp dir), removed when the step returns. `hooks/scratch-dir-only.sh` refuses a write or a script run in `/tmp`, `/private/tmp` or `/var/tmp` from a session that carries it |
+| `HARNESS_STEP_CFG` | exported per step: the config file this run reads. `hooks/whole-set-once.sh` reads the gate commands a build, fix or quick session may not run from it |
 | `SWARM_GH` · `SWARM_NOW` | inherited: the GitHub CLI and the clock |
 
 This layer sits **on** `swarm/swarm-env.sh` rather than beside it. The swarm

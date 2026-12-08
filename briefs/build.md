@@ -12,10 +12,10 @@ no helper agents: each task already has its own session.
 
 Run your new test before your change and see it fail; run it after and see it
 pass. Your answer reports both runs, and that report is the record: the driver
-does not run the test again, and refuses an answer with no red run. A runner
-that strips types passes a test the compiler rejects, so run the typecheck
-among the `gates` in the project facts below before you answer. The rules
-below are the ones a passing test can still get wrong.
+does not run the test again, and refuses an answer with no red run. Run that
+one test file by itself and nothing wider: the `gates` in the project facts
+below are the driver's, run once on the finished branch. The rules below are
+the ones a passing test can still get wrong.
 
 ## What you are given
 
