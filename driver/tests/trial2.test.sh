@@ -401,6 +401,10 @@ echo "--- T2-3 · a deferred blocker is a person's call, not the driver's ---"
 # driver's to settle: parked as the driver's own the ticket resumes unattended and
 # the next round is free to defer it again.
 driver_state_set 408 park_cause ""
+# The finding is on a file this change touches, so it is this change's own.
+mkdir -p "$WT8/apps/web"; printf 'export const save = () => {}\n' > "$WT8/apps/web/save.tsx"
+git -C "$WT8" add apps/web/save.tsx
+git -C "$WT8" -c user.email=t@e.invalid -c user.name=T commit -qm "feat: the save button"
 fix_ai fix "$(jq -nc --arg ts "$TS8" --arg is "$IS8" \
   '{step:"fix", skills:["superpowers:receiving-code-review"], status:"fixed", round:1,
     cleared:[{blockerId:"F9",
@@ -416,6 +420,23 @@ rc=0; out=$(driver_step_fix 408 2>&1) || rc=$?
 want "a deferred blocker refuses"  "24" "$rc"
 want_in "saying a blocker is not deferrable" 'not deferrable' "$out"
 want "and it is a park only a person can answer" "person" "$(driver_state_get 408 park_cause)"
+
+echo "--- T2-3b · a blocker on a file the change does not touch is standing: sent to the sweep, not parked ---"
+# The owner's rule: a finding in the change is fixed in the change, an old one goes to the
+# nightly sweep. A Critical on an untouched file parked a change twice (origin project, 8 Dec).
+driver_state_set 408 park_cause ""
+printf '%s\n' '{"step":"review","skills":[],"status":"reviewed","round":1,"verdict":"BLOCKED","findings":[{"id":"F7","file":"apps/api/change-log.ts:0","line":0,"grade":"critical","summary":"the log names the wrong actor","reason":"standing before this change","fix":"name the actor"}]}' \
+  > "$(driver_state_dir 408)/steps/review.json"
+: > "$(driver_state_dir 408)/steps/review.deferred.jsonl"
+fix_ai fix "$(jq -nc '{step:"fix", skills:["superpowers:receiving-code-review"], status:"fixed", round:1,
+    cleared:[], deferred:[{blockerId:"F7", reason:"step 3 of the programme; this change does not touch the file",
+               followUp:"step 3"}]}')" \
+  superpowers:receiving-code-review
+rc=0; out=$(driver_step_fix 408 2>&1) || rc=$?
+want_not_in "it is not refused as a deferred blocker" 'not deferrable' "$out"
+want_in "it says the finding is standing" 'F7 names apps/api/change-log.ts, which this change does not touch' "$out"
+want "and records it for the sweep" "sweep" "$(jq -r 'select(.id=="F7") | .list' "$(driver_state_dir 408)/steps/review.deferred.jsonl" 2>/dev/null)"
+want "and parks nobody" "" "$(driver_state_get 408 park_cause)"
 
 echo "--- a red self-check is a fix round: the gate output is the finding, the gates are the proof ---"
 # 2026-10-17: #13143 and #13262 parked on a type error in a test file — a repair the

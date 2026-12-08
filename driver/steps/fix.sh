@@ -418,6 +418,32 @@ _driver_fix_polish_back() {
 # each deferred finding the review graded below Critical leaves the review's findings and is
 # dropped, noted for the PR — never filed as a ticket (the owner, 2026-11-02). Prints the
 # deferrals left: the Criticals, and any whose grade the review did not record.
+# _driver_fix_standing_deferred <ticket> <review.json> <left json> <round> <changed files> —
+# prints the deferrals still owed. One whose finding names a file the change does not touch
+# is standing: recorded in review.deferred.jsonl on the sweep list, said, and dropped from
+# the review, whatever its grade. A finding naming no file, or a file the change touches, stays.
+_driver_fix_standing_deferred() {
+  local t="$1" review="$2" left="$3" round="$4" changed="$5" x bid f file keep="[]" done_ids=""
+  while IFS= read -r x; do
+    [ -n "$x" ] || continue
+    bid=$(jq -r '.blockerId // ""' <<<"$x")
+    f=$(jq -c --arg b "$bid" '[.findings[]? | select(.id == $b)] | first // {}' "$review" 2>/dev/null)
+    file=$(jq -r '.file // "" | sub(":[0-9]+$"; "")' <<<"$f")
+    if [ -z "$file" ] || printf '%s\n' "$changed" | grep -qxF -- "$file"; then
+      keep=$(jq -c --argjson x "$x" '. + [$x]' <<<"$keep"); continue
+    fi
+    jq -c --argjson r "$round" --arg why "$(jq -r '.reason // ""' <<<"$x")" '{id, grade, file, line, summary: (.summary + " — standing: this change does not touch the file. " + $why), round: $r, list: "sweep"}' <<<"$f" \
+      >> "$(driver_state_dir "$t")/steps/review.deferred.jsonl"
+    done_ids="$done_ids $bid"
+    driver_say "   fix: $bid names $file, which this change does not touch — standing, sent to the sweep, and the change goes on" >&2
+  done < <(jq -c '.[]' <<<"$left")
+  if [ -n "$done_ids" ]; then
+    jq --arg ids "$done_ids" '($ids | split(" ") | map(select(length > 0))) as $d
+        | .findings = [(.findings // [])[] | select((.id // "") as $i | $d | index($i) | not)]' "$review" > "$review.t" && mv "$review.t" "$review"
+  fi
+  printf '%s' "$keep"
+}
+
 _driver_fix_mf_file_deferred() {
   local t="$1" review="$2" left="$3" round="$4" x bid g f keep="[]" done_ids="" list=dropped
   while IFS= read -r x; do
@@ -696,6 +722,13 @@ EOB
     # THE PM'S, NOT THE OWNER'S. Whether commits cover a finding is not a product call.
     driver_state_set "$t" park_cause pm
     return "$DRIVER_E_REFUSED"
+  fi
+  # A FINDING ON A FILE THIS CHANGE DOES NOT TOUCH IS STANDING, NOT THIS CHANGE'S. The owner's
+  # rule: a finding in the change is fixed in the change, an old one goes to the nightly sweep.
+  # A review that graded a standing fault Critical parked a change twice for a file it never
+  # touched (origin project, 8 Dec), and a PM answer could not clear it. Whatever its grade.
+  if [ "${left:-[]}" != "[]" ] && [ -n "$changed" ]; then
+    left=$(_driver_fix_standing_deferred "$t" "$review" "$left" "$fround" "$changed")
   fi
   # MERGE FIRST: ONLY A CRITICAL PARKS. A Major the fix round could not fix here (it needs a
   # schema change the spec rules out, say) is filed as a fix-after-merge follow-up, or dropped
