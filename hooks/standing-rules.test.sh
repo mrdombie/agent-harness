@@ -46,6 +46,23 @@ ctx=$(context "$KIT")
 has_rule "$ctx" && ok "a session receives the refused-command rule" ||
   bad "the refused-command rule does not reach a session"
 
+# 1b. A driver step that resumes its session is not given the rules a second time: the
+# session's start put them in the conversation, and a compaction since put them back. One
+# build session takes every task of a plan as a resumed call, so each one carried them again.
+from_source(){ # <source> [driver run] — the context the hook gives a session started that way
+  printf '{"hook_event_name":"SessionStart","source":"%s"}' "$1" |
+    HARNESS_DRIVER_RUN="${2:-}" CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="$KIT" bash "$H" |
+    jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null; }
+place ""
+[ -z "$(from_source resume 77:build)" ] && ok "a driver step resuming its session is given nothing again" ||
+  bad "a driver step resuming its session was given the rules again"
+has_rule "$(from_source startup 77:build)" && ok "a driver step starting a session receives the rules" ||
+  bad "a driver step starting a session did not receive the rules"
+has_rule "$(from_source compact 77:build)" && ok "a driver step whose session was compacted receives them again" ||
+  bad "a driver step whose session was compacted did not receive the rules"
+has_rule "$(from_source resume)" && ok "a person's resumed session receives the rules, as before" ||
+  bad "a person's resumed session did not receive the rules"
+
 # 2. Death plant: the rule deleted from a copy of the kit.
 mkdir -p "$TDIR/kit/rules"
 awk '/^## A refused command, and one that may have run$/{skip=1; next} /^## /{skip=0} !skip' \

@@ -39,7 +39,7 @@ thinking inside one step.
 | 1 | `start` | driver | the claim, the worktree, the refusal gates |
 | 1b | `size` | driver | the ticket's size and route (below); one short model call only when its rules cannot tell |
 | 2 | `plan` | model | a plan the driver can enforce, or a question; a schema change names its approved data model, and when the project owes one (`design.runtime`: a ticket label and a path the plan touches, never the model's say-so) the plan names the doc or ticket whose "Runtime design" section it builds to (`driver/runtime-design.sh`; report-only until `mode` is `block`) |
-| 3 | `build` | model | commits, each with the session's report of its test red then green |
+| 3 | `build` | model | one session builds every task of the plan, in order; commits, each task with the session's report of its test red then green |
 | 4 | `fix` | model | the review's Criticals and Majors cleared, each reported the same way; a self-check red is handed on only at the head it was read on, never a command `gates.localOnly` keeps for CI, and never one red on the merged trunk commit too (base-red: noted for the one develop-red ticket) |
 | 5 | `compare` | model | this run's renders held beside the approved design |
 | 6 | `review` | model | first, by git and before the model is called, what the ticket names is held to the branch (as self-check does; a miss goes to fix once). Then `SHIP`, or findings with a file, a line, a grade, a tag and the panel's votes, from Claude Code's own `code-review` (finders in parallel, a verifier vote on each). Only agreed findings are kept; a pre-existing one goes to the sweep queue. Once per change: a later pass calls the model only when the fix round touched a file the first review never saw, graded Critical and Major only, and never past `review.maxRounds` |
@@ -130,8 +130,8 @@ then a later plan replaces it, the old list kept as `features.prev.json`. A tick
 (default `type:feature`) with no list is sent back once, then refused.
 
 The ticket builds here as one change. The plan's tasks run foundation, F1, F2…, clean-up,
-one session and one test-first report each, and the session is given its item's behaviour,
-steps and test. The list is posted on the ticket. An item passes once every task of it is
+in one session with one test-first report each, and each task is sent with its item's
+behaviour, steps and test. The list is posted on the ticket. An item passes once every task of it is
 on record and one reported its test file; the same commits naming another item's test are
 recorded again rather than merged. An item whose test never ran sends its last task back on the build's
 own tries. The list is posted again when every item passes. `refactor` and `hidden-backend`
@@ -292,6 +292,21 @@ even when inherited. A push still refused falls back to a bundle under
 
 ## What the driver guarantees with its own hands
 
+- **One session builds the whole plan.** The build step starts one session with the
+  ticket, the whole plan and the project's facts, and sends each later task into it
+  (`driver_ai_step --continue <log> --next <message>`): the task, why its last try was
+  sent back, and where the plan stands, never the whole brief again. Each task is still
+  one call and one answer, read against the branch before the next is sent, with its own
+  record (`build-task-<n>.json`, `.proved`); a task sent back is sent back into the same
+  session, on this pass or a later run. The session is kept on the run record
+  (`build_session`, with the plan it was started for and the branch head it left: a plan
+  written again, or a branch that no longer holds that head, starts another). A second session starts only on the first one's own reading of its context
+  (`_driver_build_session_full`: compacted and freed less than it kept, or less of the
+  reported window left than the last task took), or when it cannot be resumed, and its
+  brief names every task already built with its commits. No count of tasks, files or
+  lines decides it. It was a new session a task with no memory of the others (about 3.4
+  a ticket on the origin project, 692 over 205 tickets in 7 days), and the owner
+  replaced it on 2026-12-07.
 - **Test-first is reported, and the report is required.** The build session writes
   its test first, sees it fail, makes it pass, and answers with `testFirst`: the test
   file, the command, the commit that added the test, the commit that made it pass,

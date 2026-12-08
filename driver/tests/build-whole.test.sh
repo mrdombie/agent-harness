@@ -55,7 +55,7 @@ want "every item starts failing"                 "false false false" "$(passes 2
 for n in 1 2 3; do commits "f$n.test.sh"; answer "$n" "task F$n" "f$n.test.sh" "$TS" "$IS"; done
 : > "$GH_LOG"; build 201
 want "the build finishes"                        "0" "$RC"
-want "one session per task, in order"            "3" "$(grep -c . "$CLAUDE_LOG")"
+want "one call per task, in order"               "3" "$(grep -c . "$CLAUDE_LOG")"
 want "every item's passes ends true"             "true true true" "$(passes 201)"
 want_in "  and it says so"                       'all 3 feature list item' "$OUT"
 want_in "the list goes back on the ticket, passing" 'issue comment 201 .*F3\*\* behaviour 3 \(passes\)' "$(tr '\n' ' ' < "$GH_LOG")"
