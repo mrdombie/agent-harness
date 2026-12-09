@@ -135,6 +135,12 @@ judge_stranded_parks() { # <repo>
       case ",$lab," in *",$l,"*) asked=1; break ;; esac
     done
     [ -z "$asked" ] || continue
+    # A second status beside the park (an answer that set it ready without taking the park
+    # off) is not stranded: putting it back would undo that answer and judge it again.
+    for l in $(tr ',' ' ' <<< "$lab"); do
+      [ "$l" != "$LBL_PARKED" ] && issue_status_is_lifecycle "$l" && { asked=1; break; }
+    done
+    [ -z "$asked" ] || continue
     if ISSUE_STATUS_CURRENT="$(tr ',' '\n' <<< "$lab")" issue_status_set "$n" "$LBL_PARKED" --also "$LBL_PM_DECISION" --repo "$repo" >/dev/null 2>&1; then
       echo "judge: #$n was parked with no question on it — put back to the PM"
     else

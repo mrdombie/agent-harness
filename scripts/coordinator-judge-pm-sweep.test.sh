@@ -111,13 +111,16 @@ fresh
 fix_issue 705 OPEN "status:parked,area:posts"
 fix_issue 706 OPEN "status:parked,needs:owner-decision"
 fix_issue 707 OPEN "status:parked,status:pm-decision"
-parked_on "705:status:parked,area:posts" "706:status:parked,needs:owner-decision" "707:status:parked,status:pm-decision"
+# #709: answered by hand, set ready with the park left on. Its answer stands.
+fix_issue 709 OPEN "status:parked,status:ready,P0"
+parked_on "705:status:parked,area:posts" "706:status:parked,needs:owner-decision" "707:status:parked,status:pm-decision" "709:status:parked,status:ready,P0"
 out=$(SWARM_GH="$BIN/gh-labels" judge)
 want "the stranded one wears the PM label again"  "1" "$(jq '[.labels[].name] | index("status:pm-decision") != null | if . then 1 else 0 end' "$FIX/gh/issue-705.json")"
 want "and stays parked"                           "1" "$(jq '[.labels[].name] | index("status:parked") != null | if . then 1 else 0 end' "$FIX/gh/issue-705.json")"
 want_in "the tick says it"                        "#705 was parked with no question on it" "$out"
 want "the owner's park is left alone"             "0" "$(grep -c 'issue edit 706' "$GH_LOG")"
 want "the PM's park is left alone"                "0" "$(grep -c 'issue edit 707' "$GH_LOG")"
+want "an answered one set ready is left alone"    "0" "$(grep -c 'issue edit 709' "$GH_LOG")"
 pm_on 705; : > "$FIX/claude.log"
 SWARM_GH="$BIN/gh-labels" judge >/dev/null
 want "next tick the sweep judges it"              "1" "$(grep -c 'judge-pm-question_705_' "$FIX/claude.log")"
