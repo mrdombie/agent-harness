@@ -35,8 +35,17 @@ pm_on() { # <ticket…> — the forge's open tickets wearing the PM label
   for n in "$@"; do out=$(jq -c --argjson n "$n" '. + [{number:$n, labels:[{name:"status:pm-decision"}]}]' <<<"$out"); done
   printf '%s\n' "$out" > "$PM_LIST"
 }
+PARKED_LIST="$FIX/gh/api-repos_acme_widgets_issues_labels_status%3Aparked_state_open_per_page_100.json"
+parked_on() { # <ticket:labels…> — the forge's open tickets wearing the parked status
+  local a out='[]'
+  for a in "$@"; do
+    out=$(jq -c --argjson n "${a%%:*}" --arg l "${a#*:}" '. + [{number:$n, labels:($l | split(",") | map({name:.}))}]' <<<"$out")
+  done
+  printf '%s\n' "$out" > "$PARKED_LIST"
+}
 fresh() {
   rm -rf "$C" "$STATE/runs"/* "$STATE/swarm/prs.json" "$FIX"/gh/issue-*.json "$PM_LIST"; mkdir -p "$C/judges"
+  printf '[]\n' > "$PARKED_LIST"
   : > "$FIX/claude.log"; : > "$GH_LOG"; printf '[]\n' > "$FIX/gh/prs-all.json"
 }
 judge() { COORDINATOR_SHADOW=0 bash "$J" 2>&1; for _ in $(seq 1 30); do [ -s "$FIX/claude.log" ] && break; sleep 0.1; done; sleep 0.2; }
@@ -94,5 +103,31 @@ want "no judge starts"                          "0" "$(grep -c ^ARGV "$FIX/claud
 want_in "and it says why"                       "could not be read" "$out"
 judge >/dev/null
 want "the park it already judged stays judged"  "0" "$(grep -c ^ARGV "$FIX/claude.log")"
+
+echo "--- a park with no question left on it goes back to the PM, then is judged ---"
+fresh
+# #705: parked, its PM label taken off by hand when the answer was written as a comment.
+# #706: parked on the owner, which is a question already. #707: parked on the PM already.
+fix_issue 705 OPEN "status:parked,area:posts"
+fix_issue 706 OPEN "status:parked,needs:owner-decision"
+fix_issue 707 OPEN "status:parked,status:pm-decision"
+parked_on "705:status:parked,area:posts" "706:status:parked,needs:owner-decision" "707:status:parked,status:pm-decision"
+out=$(SWARM_GH="$BIN/gh-labels" judge)
+want "the stranded one wears the PM label again"  "1" "$(jq '[.labels[].name] | index("status:pm-decision") != null | if . then 1 else 0 end' "$FIX/gh/issue-705.json")"
+want "and stays parked"                           "1" "$(jq '[.labels[].name] | index("status:parked") != null | if . then 1 else 0 end' "$FIX/gh/issue-705.json")"
+want_in "the tick says it"                        "#705 was parked with no question on it" "$out"
+want "the owner's park is left alone"             "0" "$(grep -c 'issue edit 706' "$GH_LOG")"
+want "the PM's park is left alone"                "0" "$(grep -c 'issue edit 707' "$GH_LOG")"
+pm_on 705; : > "$FIX/claude.log"
+SWARM_GH="$BIN/gh-labels" judge >/dev/null
+want "next tick the sweep judges it"              "1" "$(grep -c 'judge-pm-question_705_' "$FIX/claude.log")"
+
+echo "--- the parked list unreadable: nothing is changed and the tick says so ---"
+fresh
+fix_issue 708 OPEN "status:parked"
+rm -f "$PARKED_LIST"
+out=$(judge)
+want "no label goes on"                           "0" "$(grep -c 'issue edit 708' "$GH_LOG")"
+want_in "and it says why"                         "swept next tick" "$out"
 
 suite_end "$FAILED"

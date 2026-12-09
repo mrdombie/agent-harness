@@ -113,11 +113,41 @@ trap 'rm -rf "$LOCK"' EXIT
 # judges each park no event here covers, once while the label stays.
 PM_SEEN="$COORD_DIR/pm-sweep.$(coord_mode).seen"   # <ticket> \t <event id, or own:>
 PM_OWN_MIN="${COORDINATOR_PM_SWEEP_OWN_MIN:-60}"
+# A STRANDED PARK: a ticket wearing the parked status with no question label left on it
+# (the PM label taken off by hand while the answer was written as a comment). Nothing
+# builds a parked ticket and nobody is asked, so it sits for good: three on 9 Dec, idle
+# up to 1.5 h after a PM had approved their repair round. There is no holding pen, so
+# each one goes back to the PM as a question, which the sweep below then judges; the
+# judge carries out an answer already on the ticket through pm-answer.sh.
+judge_stranded_parks() { # <repo>
+  local repo="$1" q got n lab l asked
+  [ -n "${LBL_PARKED:-}" ] || return 0
+  q=$(jq -rn --arg l "$LBL_PARKED" '$l | @uri')
+  got=$(gh_read "the open parked tickets" api "repos/$repo/issues?labels=$q&state=open&per_page=100" \
+        --jq '.[] | select(.pull_request | not) | "\(.number)\t\([.labels[].name] | join(","))"' 2>&1) \
+    || { echo "judge: ${got:-the parked tickets could not be read} — swept next tick"; return 0; }
+  while IFS=$'\t' read -r n lab; do
+    case "$n" in ''|*[!0-9]*) continue ;; esac
+    asked=""
+    for l in "$LBL_PM_DECISION" "${LBL_PM_TRACK:-}" "${LBL_NEEDS_HUMAN:-}" "${LBL_OWNER_DECISION:-}" \
+             "${HOLD_LABEL:-}" ${DECISION_LABELS:-}; do
+      [ -n "$l" ] || continue
+      case ",$lab," in *",$l,"*) asked=1; break ;; esac
+    done
+    [ -z "$asked" ] || continue
+    if ISSUE_STATUS_CURRENT="$(tr ',' '\n' <<< "$lab")" issue_status_set "$n" "$LBL_PARKED" --also "$LBL_PM_DECISION" --repo "$repo" >/dev/null 2>&1; then
+      echo "judge: #$n was parked with no question on it — put back to the PM"
+    else
+      echo "judge: #$n is parked with no question on it and $LBL_PM_DECISION could not go on — swept next tick"
+    fi
+  done <<< "$got"
+}
 judge_pm_sweep() {
   [ -n "${LBL_PM_DECISION:-}" ] || return 0
   . "$SELF_DIR/coordinator-sheet.sh" || return 0
   case "$(coord_sheet_role)" in owner|off) ;; *) return 0 ;; esac
   local repo="${ISSUE_REF:-$REPO_SLUG}" q got n now seen tmp id
+  judge_stranded_parks "$repo"
   q=$(jq -rn --arg l "$LBL_PM_DECISION" '$l | @uri')
   got=$(gh_read "the open tickets waiting on the PM" api "repos/$repo/issues?labels=$q&state=open&per_page=100" \
         --jq '.[] | select(.pull_request | not) | .number' 2>&1) \
