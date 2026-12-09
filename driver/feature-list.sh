@@ -93,6 +93,25 @@ feature_list_kept() { # <plan.json> <built.json>
     | select(($b[0][$i.test].state // "") == "passes") | "\(.id)\t\(.test)"' "$1" 2>/dev/null
 }
 
+# feature_list_renumber <plan.json> — the ids are names, and their order is the list's order.
+# A plan that wrote unique F<n> ids out of order (F1, F2, F4, F3) has them renamed in place by
+# position, with every task's item following its own item, so a mechanical slip never parks a
+# build: 13 builds in 48 h stopped on it (9 Dec). Prints one line when it renamed anything.
+feature_list_renumber() {
+  local plan="$1" tmp
+  jq -e '(.features // []) as $f | ([$f[].id]) as $ids
+    | ($f | length) > 0
+      and ($ids | all(type == "string" and test("^F[0-9]+$")))
+      and (($ids | unique | length) == ($ids | length))
+      and ($ids != [range($f | length) | "F\(. + 1)"])' "$plan" >/dev/null 2>&1 || return 0
+  tmp="$plan.renumber.$$"
+  jq '(.features | to_entries | map({key: .value.id, value: "F\(.key + 1)"}) | from_entries) as $to
+    | .features |= (to_entries | map(.value.id = "F\(.key + 1)" | .value))
+    | .tasks |= ((. // []) | map(if (.item // "") as $i | $to | has($i) then .item = $to[.item] else . end))' \
+    "$plan" > "$tmp" && mv "$tmp" "$plan" || { rm -f "$tmp"; return 0; }
+  printf "renumbered the plan's items in list order\n"
+}
+
 feature_list_problems() { # <plan.json> [built.json]
   local out built='{}' known=false
   if [ -n "${2:-}" ] && [ -s "$2" ] && jq -e 'type == "object"' "$2" >/dev/null 2>&1; then built=$(cat "$2"); known=true; fi

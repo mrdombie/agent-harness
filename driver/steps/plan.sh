@@ -405,6 +405,7 @@ _driver_plan_shape() {
     return "$DRIVER_E_UNREAD"; }
   title=$(jq -r '.title // ""' <<<"$meta"); body=$(jq -r '.body // ""' <<<"$meta")
   labels=$(jq -r '[.labels[]?.name] | join(",")' <<<"$meta")
+  feature_list_renumber "$ans" >/dev/null
   probs=$(_driver_plan_list_problems "$t" "$ans" "$labels" "$title" "$body")
   if [ -n "$probs" ]; then
     rc=0; _driver_plan_resend "$t" "the plan does not build its list by behaviour" "$probs" "$(_driver_plan_kept "$t" "$ans")" || rc=$?
