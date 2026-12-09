@@ -280,7 +280,7 @@ world
 queue_on mac 501; queue_on box 502
 out=$(OWNER= tick_on box 1)
 want "the machine works its own queue"              "502" "$(by box)"
-want "and asks GitHub nothing about a sheet"        "0" "$(grep 'repos/acme/widgets/issues' "$GH_LOG" | grep -vc 'labels=status%3Apm-decision' | tr -d ' ')"
+want "and asks GitHub nothing about a sheet"        "0" "$(grep 'repos/acme/widgets/issues' "$GH_LOG" | grep -vEc 'labels=status%3A(pm-decision|parked)' | tr -d ' ')"
 want_not_in "and says nothing of one"               'sheet:' "$out"
 
 echo "--- the host names compare without case ---"
