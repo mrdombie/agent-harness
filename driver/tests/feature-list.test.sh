@@ -22,6 +22,14 @@ want_in "a task naming no item: which part builds it?"    'task 2 .* names no it
 want_in "an item no task builds"                          'F2 has no task' "$(problems "$(plan_with 'del(.tasks[2])')")"
 want_in "a task naming an item the list does not have"    'task 2 .* names F9' "$(problems "$(plan_with '.tasks[1].item = "F9"')")"
 want_in "the ids run F1, F2, … in order"                  'ids run F1, F2' "$(problems "$(plan_with '.features[1].id = "F3" | .tasks[2].item = "F3"')")"
+# Unique ids written out of order are renamed by position, the tasks following (9 Dec).
+SWAP=$(plan_with '.features[0].id = "F2" | .features[1].id = "F1" | (.tasks[] | select(.item == "F1")).item = "Fx" | (.tasks[] | select(.item == "F2")).item = "F1" | (.tasks[] | select(.item == "Fx")).item = "F2"')
+want "  ids out of order are refused before renumbering" "1" "$(problems "$SWAP" | grep -c 'ids run F1, F2')"
+want "  renumbering says so" "renumbered the plan's items in list order" "$(feature_list_renumber "$SWAP")"
+want "  and the list is then clean" "" "$(problems "$SWAP")"
+want "  each task still builds its own item" "$(jq -c '[.tasks[].item]' "$EX")" "$(jq -c '[.tasks[].item]' "$SWAP")"
+want "  an in-order list is left alone" "" "$(feature_list_renumber "$(plan_with '.')")"
+want "  a duplicate id is not guessed at" "" "$(feature_list_renumber "$(plan_with '.features[1].id = "F1"')")"
 want_in "a browser check is not a test step"              'F1 .*browser' "$(problems "$(plan_with '.features[0].test = "e2e/saved.spec.ts" | .tasks[1].tests[0].file = "e2e/saved.spec.ts"')")"
 want_in "  playwright too"                                'F2 .*browser' "$(problems "$(plan_with '.features[1].test = "tests/playwright/list.test.ts" | .tasks[2].tests[0].file = "tests/playwright/list.test.ts"')")"
 # A project that keeps unit tests under e2e/ names its browser checks itself (2026-11-28).
