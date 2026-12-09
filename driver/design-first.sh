@@ -56,7 +56,7 @@ driver_design_first_split() {
     _driver_df_block "$t" "$pr"; return 0
   fi
   trunk="origin/$INTEGRATION_BRANCH"
-  git -C "$wt" fetch -q origin "+refs/heads/$INTEGRATION_BRANCH:refs/remotes/$trunk" 2>/dev/null || true
+  GIT_TERMINAL_PROMPT=0 driver_bounded 60 "$(printf 'git -C %q fetch -q origin %q' "$wt" "+refs/heads/$INTEGRATION_BRANCH:refs/remotes/$trunk")" >/dev/null 2>&1 || true
   files=$(_driver_df_files "$wt" "$trunk"); [ -n "$files" ] || return 1
   # The design commit is the trunk plus the tree's design files, built in a scratch index:
   # the ticket's own tree and index are never touched.
@@ -96,7 +96,7 @@ driver_design_first_resume() {
   [ "$(swarm_gh api "repos/$REPO_SLUG/pulls/$pr" -q '.merged' 2>/dev/null)" = true ] || return 0
   wt=$(driver_state_get "$t" worktree); [ -n "$wt" ] && [ -d "$wt" ] || return 0
   trunk="origin/$INTEGRATION_BRANCH"
-  git -C "$wt" fetch -q origin "+refs/heads/$INTEGRATION_BRANCH:refs/remotes/$trunk" 2>/dev/null || true
+  GIT_TERMINAL_PROMPT=0 driver_bounded 60 "$(printf 'git -C %q fetch -q origin %q' "$wt" "+refs/heads/$INTEGRATION_BRANCH:refs/remotes/$trunk")" >/dev/null 2>&1 || true
   while IFS= read -r f; do [ -z "$f" ] || paths+=("$f"); done <<<"$(_driver_df_cfg paths)"
   [ "${#paths[@]}" -gt 0 ] || paths=(.)
   # Uncommitted design files now on the trunk as they are here come back with the merge.
