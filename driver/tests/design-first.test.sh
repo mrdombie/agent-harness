@@ -39,11 +39,10 @@ fake_steps() {
 #!/usr/bin/env bash
 driver_step_build() {
   printf 'build\n' >> "$RAN"
-  local wt; wt=$(driver_state_get "$1" worktree)
   if [ -f "$FIX/build-refuses" ]; then
     driver_state_set "$1" park_note "$REFUSAL"; return 24
   fi
-  git -C "$wt" status --porcelain > "$FIX/build-saw.status"
+  git -C "$FIX/wt-$1" status --porcelain > "$FIX/build-saw.status"   # the tree ticket_tree cut
   return 0
 }
 SH
