@@ -327,6 +327,7 @@ driver_question_names_held_claim() {
 command -v driver_park >/dev/null 2>&1 || die "$DRIVER_STEPS_DIR/park.sh defines no driver_park"
 # The step-question readers (a silent subagent is the machine's) live beside the model call.
 . "$DRIVER_HOME_SELF/ai-step.sh" || die "could not load $DRIVER_HOME_SELF/ai-step.sh"
+. "$DRIVER_HOME_SELF/design-first.sh" || die "could not load $DRIVER_HOME_SELF/design-first.sh"
 
 for s in $DRIVER_STEPS; do
   f="$DRIVER_STEPS_DIR/$s.sh"
@@ -601,6 +602,9 @@ while [ "$i" -lt "$N" ]; do
   [ "$step" != "plan" ] || plan_hash=$(ticket_body_hash "$TICKET")
   RUN_LOG_FROM=$(( $( { wc -l < "$(driver_state_dir "$TICKET")/log"; } 2>/dev/null || echo 0) + 1 ))
   step_t0=$(date +%s)
+  # A design PR this ticket was blocked on has merged: the trunk comes in before the next step.
+  [ "$step" = start ] || driver_design_first_resume "$TICKET"
+  step_t0=$(date +%s)
   "$(step_fn "$step")" "$TICKET" || rc=$?
   # A REVIEW THAT SENDS A QUICK CHANGE BACK takes it to the full route's fix step: the
   # quick order has none, and one more review round there is the only way to clear it.
@@ -804,6 +808,13 @@ while [ "$i" -lt "$N" ]; do
       [ -n "$park_question" ] || park_question="$step left no reason on the record. Its own lines are in the run log on $PARK_HOST at $PARK_LOG"
       ;;
   esac
+
+  # DESIGN FIRST: the project's check wants the design on the trunk before the change, so
+  # the design goes there as its own PR and the ticket waits for it (design-first.sh).
+  if [ -n "$park_reason" ] && [ "$machine" -eq 0 ] \
+     && driver_design_first_split "$TICKET" "$park_reason: $park_question $note"; then
+    exit "$DRIVER_OK"
+  fi
 
   # MERGE FIRST: a park a standing rule answers is no park (standard-answer.sh). A model's
   # carry-on question was already asked again with it (ai-step.sh), so here only a step's
