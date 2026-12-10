@@ -39,8 +39,10 @@ LINE=$(printf '%s' "$LINE" | tr '\n\t' '  ')
 # claim pushes keep failing (only the owner repairs its clone), and a host paused for
 # its lost Claude login (only the owner logs in there), and a CI lane with every runner
 # offline past coordinator.runnerOfflineMin (only the owner restarts that machine).
+# A Critical the whole architecture review confirmed in what goes out next (only the
+# owner releases, so only the owner decides whether to release it; whole-review.sh).
 # A kind a `--class owner` caller sends must be here (owner-kinds.test.sh).
-OWNER_KINDS="signoff-batch blind disk-low login-lost decision host-tools red-2h claim-push-fails auth-hold runners-offline"
+OWNER_KINDS="signoff-batch blind disk-low login-lost decision host-tools red-2h claim-push-fails auth-hold runners-offline arch-critical"
 KIND="${KEY%%:*}"
 case " $OWNER_KINDS " in *" $KIND "*) ;; *) CLASS=agent ;; esac
 AGENT_WORK="$COORD_DIR/agent-work.log"

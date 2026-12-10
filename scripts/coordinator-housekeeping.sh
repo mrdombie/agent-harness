@@ -62,6 +62,16 @@ elif why=$(bash "$CRITIC" paused 2>/dev/null) && [ -n "$why" ]; then say "$why"
 elif coord_shadow; then bash "$CRITIC" sweep --dry-run >> "$COORD_LOG" 2>&1 || say "design critic sweep (dry) exited $?"
 else bash "$CRITIC" sweep >> "$COORD_LOG" 2>&1 || say "design critic sweep exited $?"; fi
 
+# ---- 5d. the whole-system architecture review -------------------------------------
+# Owed by rule, never by a model: an open release PR with no review recorded, or a change to
+# a watched path on the integration branch (whole-review.sh). Off unless the project sets
+# architecture.wholeReview.enabled. One run at a time; about 3M tokens a run, per release.
+WHOLE="${COORDINATOR_WHOLE_REVIEW:-$SELF_DIR/whole-review.sh}"
+if [ "$WHOLE" = off ]; then :
+elif [ -n "$GH_WAIT" ]; then say "whole review: $GH_WAIT — next pass"
+elif coord_shadow; then bash "$WHOLE" sweep --dry-run >> "$COORD_LOG" 2>&1 || say "whole review (dry) exited $?"
+else bash "$WHOLE" sweep >> "$COORD_LOG" 2>&1 || say "whole review exited $?"; fi
+
 free_gb() {
   if [ -n "${COORDINATOR_DF:-}" ]; then "$COORDINATOR_DF"
   elif [ -n "${COORDINATOR_FREE_GB:-}" ]; then printf '%s\n' "$COORDINATOR_FREE_GB"
