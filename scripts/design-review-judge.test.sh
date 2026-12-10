@@ -126,4 +126,26 @@ want_in "the workflow listens through workflow_call" 'workflow_call' "$W"
 want_in "and takes the event's values through env, never into the script text" 'LABEL: \$\{\{ github.event.label.name \}\}' "$W"
 want_not_in "no event value is written into a run line" 'run:.*\$\{\{ *github\.event' "$W"
 
+echo "--- the planning skill answers for the architecture before a spec is posted ---"
+SK="$HERE/../skills/file/SKILL.md"
+F=$(cat "$SK")
+want_in "the step is there, before the post" '^2b\. \*\*Answer for the architecture before the spec is posted' "$F"
+at() { grep -nE -- "$1" "$SK" | head -1 | cut -d: -f1; }
+[ "$(at '^2b\. ')" -lt "$(at '^3\. \*\*Post it as the issue')" ] 2>/dev/null \
+  && ok "it comes before the spec is posted" || bad "the architecture step does not come before the post"
+want_in "it reads the skill from the project's config" 'toolkit_cfg architecture\.skill' "$F"
+want_in "and the index and reviewers, when the project names them" 'toolkit_cfg architecture\.index' "$F"
+want_in "reviewers file from config" 'toolkit_cfg architecture\.reviewers' "$F"
+want_in "question 1: what already does this, by file" 'what already does this, or part of it, named by file' "$F"
+want_in "question 2: which module owns it" 'which module[[:space:]]+owns the thing being changed' "$(tr '\n' ' ' < "$SK")"
+want_in "question 3: which layer" 'which layer each new piece belongs in' "$F"
+want_in "question 4: what it removes" 'what this[[:space:]]+change removes' "$(tr '\n' ' ' < "$SK")"
+want_in "today's code is stated from a command, with file:line" 'comes from a command run in this[[:space:]]+session' "$(tr '\n' ' ' < "$SK")"
+want_in "a design is reviewed blind" 'blind' "$F"
+want_in "the review line is named as the gate reads it" '\*\*Reviewed:\*\* <each reviewer> on <date>' "$F"
+want_in "and the touches line" '\*\*Touches:\*\*' "$F"
+want_in "the cost is stated: once per design" 'once per design, never per[[:space:]]+ticket' "$(tr '\n' ' ' < "$SK")"
+want_in "the spec links the reviewed design" "spec's \`Design:\` line links the reviewed design" "$F"
+want_in "a project with no architecture skill skips it and says so" 'skip this step and say so' "$F"
+
 suite_end "$FAILED"
