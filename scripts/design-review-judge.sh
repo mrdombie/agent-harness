@@ -146,7 +146,8 @@ design_review_enforce() {
   claimed=$(design_review_base_cfg '.labels.claimed // ""'); inreview=$(design_review_base_cfg '.labels.inReview // ""')
   [ -n "$ready" ] || { echo "design-review: the project names no ready label — nothing to do"; return 0; }
   [ "$label" = "$ready" ] || { echo "design-review: '$label' is not the ready label — nothing to do"; return 0; }
-  if [ -n "$sender" ] && design_review_cfg '(.handLogins // []) | .[]' | grep -qxF -- "$sender"; then
+  local hands; hands=$(design_review_cfg '(.handLogins // []) | .[]')
+  if [ -n "$sender" ] && grep -qxF -- "$sender" <<<"$hands"; then
     echo "design-review: $sender may add ready by hand — nothing to do"; return 0
   fi
   current=$(design_review_gh issue view "$n" --repo "$repo" --json labels -q '.labels[].name' 2>/dev/null) \
