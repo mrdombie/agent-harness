@@ -30,9 +30,12 @@ export COORDINATOR_CLAUDE="$BIN/claude" COORDINATOR_JUDGES=5
 export COORDINATOR_HOST=mac COORDINATOR_SHEET_OWNER=mac
 
 PM_LIST="$FIX/gh/api-repos_acme_widgets_issues_labels_status%3Apm-decision_state_open_per_page_100.json"
-pm_on() { # <ticket…> — the forge's open tickets wearing the PM label
-  local n out='[]'
-  for n in "$@"; do out=$(jq -c --argjson n "$n" '. + [{number:$n, labels:[{name:"status:pm-decision"}]}]' <<<"$out"); done
+pm_on() { # <ticket[:labels]…> — the forge's open tickets wearing the PM label
+  local a n l out='[]'
+  for a in "$@"; do
+    n=${a%%:*}; l="status:pm-decision"; [ "$a" = "$n" ] || l="${a#*:}"
+    out=$(jq -c --argjson n "$n" --arg l "$l" '. + [{number:$n, labels:($l | split(",") | map({name:.}))}]' <<<"$out")
+  done
   printf '%s\n' "$out" > "$PM_LIST"
 }
 PARKED_LIST="$FIX/gh/api-repos_acme_widgets_issues_labels_status%3Aparked_state_open_per_page_100.json"
@@ -132,5 +135,18 @@ rm -f "$PARKED_LIST"
 out=$(judge)
 want "no label goes on"                           "0" "$(grep -c 'issue edit 708' "$GH_LOG")"
 want_in "and it says why"                         "swept next tick" "$out"
+
+echo "--- the PM label left beside another status comes off, and is not judged ---"
+fresh
+# #710: answered by hand, set ready, the PM label left on. #711: a real park on the PM.
+fix_issue 710 OPEN "status:ready,status:pm-decision,P0"
+fix_issue 711 OPEN "status:parked,status:pm-decision"
+pm_on "710:status:ready,status:pm-decision,P0" "711:status:parked,status:pm-decision"
+out=$(SWARM_GH="$BIN/gh-labels" judge)
+want "the leftover label is off"                  "0" "$(jq '[.labels[].name] | index("status:pm-decision") != null | if . then 1 else 0 end' "$FIX/gh/issue-710.json")"
+want "and it stays ready"                         "1" "$(jq '[.labels[].name] | index("status:ready") != null | if . then 1 else 0 end' "$FIX/gh/issue-710.json")"
+want_in "the tick says it"                        "#710 is status:ready with the PM label left on" "$out"
+want "it is not judged"                           "0" "$(grep -c 'judge-pm-question_710_' "$FIX/claude.log")"
+want "the real park is still judged"              "1" "$(grep -c 'judge-pm-question_711_' "$FIX/claude.log")"
 
 suite_end "$FAILED"
