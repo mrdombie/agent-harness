@@ -83,7 +83,7 @@ while IFS= read -r seg; do
           *) [ -z "$endpoint" ] && endpoint=${w[$i]}; i=$((i + 1)) ;;
         esac
       done
-      printf '%s' "$endpoint" | grep -qE '(^|/)issues/[0-9]+(/labels)?/?$' || continue
+      grep -qE '(^|/)issues/[0-9]+(/labels)?/?$' <<<"$endpoint" || continue
       case "$(printf '%s' "$method" | tr 'a-z' 'A-Z')" in GET | DELETE) continue ;; esac
       while IFS= read -r f; do
         case "$f" in labels*=*) [ "${f#*=}" = "$READY" ] && refuse ;; esac
