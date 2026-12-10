@@ -148,6 +148,28 @@ judge_stranded_parks() { # <repo>
     fi
   done <<< "$got"
 }
+# A LEFTOVER PM LABEL: code puts the PM label on only beside the parked status, so a
+# ticket wearing it beside another status (ready, say) had its answer written by hand
+# and the label left on. The tick stops on that label, so the answer never ran: on
+# 10 Dec a ticket set ready for a builder sat an hour that way. The label comes off;
+# the ticket keeps the status its answer gave it. Reads "<n>\t<labels>" lines on stdin
+# and prints the numbers still waiting on the PM.
+judge_answered_markers() { # <repo>
+  local repo="$1" n lab l status
+  while IFS=$'\t' read -r n lab; do
+    case "$n" in ''|*[!0-9]*) continue ;; esac
+    status=""
+    for l in $(tr ',' ' ' <<< "$lab"); do
+      [ "$l" != "${LBL_PARKED:-}" ] && issue_status_is_lifecycle "$l" && { status="$l"; break; }
+    done
+    if [ -z "$status" ]; then printf '%s\n' "$n"; continue; fi
+    if ISSUE_STATUS_CURRENT="$(tr ',' '\n' <<< "$lab")" issue_status_set "$n" "$status" --drop "$LBL_PM_DECISION" --repo "$repo" >/dev/null 2>&1; then
+      echo "judge: #$n is $status with the PM label left on — the label is off, its answer stands" >&2
+    else
+      echo "judge: #$n is $status with the PM label left on and it could not come off — swept next tick" >&2
+    fi
+  done
+}
 judge_pm_sweep() {
   [ -n "${LBL_PM_DECISION:-}" ] || return 0
   . "$SELF_DIR/coordinator-sheet.sh" || return 0
@@ -156,9 +178,9 @@ judge_pm_sweep() {
   judge_stranded_parks "$repo"
   q=$(jq -rn --arg l "$LBL_PM_DECISION" '$l | @uri')
   got=$(gh_read "the open tickets waiting on the PM" api "repos/$repo/issues?labels=$q&state=open&per_page=100" \
-        --jq '.[] | select(.pull_request | not) | .number' 2>&1) \
+        --jq '.[] | select(.pull_request | not) | "\(.number)\t\([.labels[].name] | join(","))"' 2>&1) \
     || { echo "judge: ${got:-the PM questions could not be read} — swept next tick"; return 0; }
-  got=$(printf '%s\n' "$got" | grep -E '^[0-9]+$' | sort -un)
+  got=$(judge_answered_markers "$repo" <<< "$got" | grep -E '^[0-9]+$' | sort -un)
   now=$(swarm_now); touch "$PM_SEEN"
   tmp=$(mktemp "$PM_SEEN.XXXXXX") || return 0
   for n in $got; do
