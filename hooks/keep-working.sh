@@ -33,7 +33,7 @@ say() { echo "$(date -u +%FT%TZ) $*" >> "$LOG"; }
 # project is worse than no nag.
 _cfg="${HARNESS_CFG_PATH:-${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}/.claude/harness.json}"
 if [ -f "$_cfg" ]; then
-  eval "$(jq -r '"_cs=\(.stateDir // "" | @sh) _cr=\(.repo // "" | @sh)"' "$_cfg" 2>/dev/null)"
+  eval "$(jq -r '"_cs=\(.stateDir // "" | @sh) _cr=\(.repo // "" | @sh) _ci=\(.issueRepo // "" | @sh)"' "$_cfg" 2>/dev/null)"
 fi
 TDIR="${HARNESS_STATE_DIR:-${_cs:-}}"
 [ -n "$TDIR" ] || TDIR=$(cat "$HOME/.claude/.harness-last-state-dir" 2>/dev/null || true)
@@ -41,6 +41,8 @@ TDIR="${TDIR/#\~/$HOME}"
 REPO="${HARNESS_REPO_SLUG:-${_cr:-}}"
 [ -n "$REPO" ] || REPO=$(cat "$HOME/.claude/.harness-last-repo-slug" 2>/dev/null || true)
 [ -n "$TDIR" ] && [ -n "$REPO" ] || { say "exit0 unconfigured"; exit 0; }
+# The board lives in issueRepo when the project files its tickets in another repo's queue.
+TICKET_REPO="${_ci:-$REPO}"
 LOOP_FILE="$TDIR/.loop-active"      # written by the loop flows when the loop starts
 STOP_FILE="$TDIR/.stop-reason"      # written by the flow when a stop condition fires
 LABEL_FILE="$TDIR/.session-label"
@@ -129,7 +131,7 @@ if [ -f "$CACHE" ]; then
   [ "$CAGE" -lt 15 ] && READY=$(cat "$CACHE" 2>/dev/null)
 fi
 if [ -z "$READY" ]; then
-  READY=$(gh issue list --repo "$REPO" --state open \
+  READY=$(gh issue list --repo "$TICKET_REPO" --state open \
             "${LABEL_ARGS[@]}" --label status:ready --limit 100 \
             --json number -q 'length' 2>/dev/null) || READY=""
   [ -n "$READY" ] && printf '%s' "$READY" > "$CACHE"

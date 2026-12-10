@@ -40,6 +40,9 @@ T="${1:-}"; REF="${2:-}"; TREE="${3:-}"
 case "$T" in ''|*[!0-9]*) die 2 "usage: picture-fetch.sh <ticket> <ref> <tree>" ;; esac
 [ -d "$TREE" ] || die 2 "'$TREE' is not a tree"
 REPO="${GH_REPO:-$REPO_SLUG}"
+# The ticket lives in issueRepo when the project files its tickets in another repo's
+# queue (toolkit-env.sh ISSUE_REF); pull requests stay in REPO.
+TICKET_REPO="${ISSUE_REF:-$REPO}"
 
 # The picture path inside the ref: its first token that names a picture file and is
 # not a URL. A ref with none (a URL, prose) has nothing on disk to look for.
@@ -81,7 +84,7 @@ HEAD_LINE="**Picture for any machine**"
 if [ "$fetch" -eq 1 ]; then why="the picture $tok is not on this machine, and #$T's comments could not be read to find its published copy"
 else why="#$T's comments could not be read to check its approved pictures against $dir/"; fi
 [ -n "$REPO" ] || die 1 "no repo: harness.json names none, so #$T's comments cannot be read"
-comments=$(gh issue view "$T" --repo "$REPO" --json comments,body 2>/dev/null) \
+comments=$(gh issue view "$T" --repo "$TICKET_REPO" --json comments,body 2>/dev/null) \
   && jq -e '.comments | type == "array"' >/dev/null 2>&1 <<<"$comments" \
   || die 1 "$why"
 # The approval is a COMMENT, never a body: text in a ticket's body proves nothing.
@@ -97,7 +100,7 @@ parent=$(jq -r '.body // ""' <<<"$comments" | grep -oiE 'split from #[0-9]+' | h
 pc=""
 read_parent() { # <why> — the parent's comments, read once
   [ -z "$pc" ] || return 0
-  pc=$(gh issue view "$parent" --repo "$REPO" --json comments,body 2>/dev/null) \
+  pc=$(gh issue view "$parent" --repo "$TICKET_REPO" --json comments,body 2>/dev/null) \
     && jq -e '.comments | type == "array"' >/dev/null 2>&1 <<<"$pc" \
     || die 1 "$1, and the comments of #$parent (#$T was split from it) could not be read"
 }

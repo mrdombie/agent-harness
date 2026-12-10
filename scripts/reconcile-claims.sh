@@ -87,6 +87,9 @@ RECOVERED_DIR="$CLAIMS_DIR/.recovered"
 STALE_HOURS="${STALE_HOURS:-4}"
 NOTIFY="${NOTIFY:-1}"
 GH_REPO="${GH_REPO:-$REPO_SLUG}"
+# Tickets live in issueRepo when the project files them in another repo's queue
+# (toolkit-env.sh ISSUE_REF); pull requests stay in GH_REPO.
+TICKET_REPO="${ISSUE_REF:-$GH_REPO}"
 NS="refs/claims"
 
 # #8091 — this value reaches an integer comparison, and `[` FAILS OPEN: a
@@ -336,7 +339,7 @@ if [ "$gh_ok" -eq 1 ]; then
   # no one, offered to no one. 24 accumulated this way by 2026-08-11.
   # Labels come with each list, so a listed ticket is never asked about again.
   for lbl in "$LBL_CLAIMED" "$LBL_IN_REVIEW" "$LBL_PARTIAL"; do
-    rows=$(gh issue list --repo "$GH_REPO" --label "$lbl" --state open \
+    rows=$(gh issue list --repo "$TICKET_REPO" --label "$lbl" --state open \
       --json number,labels --limit 300 2>/dev/null) || rows=""
     LIST_LABELS=$(jq -c --argjson acc "$LIST_LABELS" '$acc + ([.[]? | select(.number != null and (.labels | type == "array"))
       | {key: (.number | tostring), value: {number, labels: [.labels[].name]}}] | from_entries)' <<<"${rows:-[]}" 2>/dev/null) || LIST_LABELS="{}"
@@ -517,7 +520,7 @@ for n in $tickets; do
       issue="$n"
       gh_call issue comment "$issue" --repo "$GH_REPO" --body \
         "**Shipped.** PR #$pr_num merged, but the claim was still held and the ticket still open — \`/finish\`'s bookkeeping runs locally and dies with its session, while \`--auto\` merges server-side without it. Closing against the merged PR." >/dev/null 2>&1
-      gh issue close "$issue" --repo "$GH_REPO" --reason completed >/dev/null 2>&1
+      gh issue close "$issue" --repo "$TICKET_REPO" --reason completed >/dev/null 2>&1
     fi
     shipped=$((shipped + 1)); continue
   fi
@@ -557,7 +560,7 @@ for n in $tickets; do
   if printf '%s\n' "$held_labels" | grep -qE "^(${LBL_PARKED}|needs:.*)\$"; then
     say "  RELEASED   #$n — no live claim, no branch, no PR; parked or waiting on a person, so not back to ready"
     if [ "$DRY_RUN" -eq 0 ] && printf '%s\n' "$held_labels" | grep -qxF -- "$LBL_CLAIMED"; then
-      gh issue edit "$n" --repo "$GH_REPO" --remove-label "$LBL_CLAIMED" >/dev/null 2>&1
+      gh issue edit "$n" --repo "$TICKET_REPO" --remove-label "$LBL_CLAIMED" >/dev/null 2>&1
     fi
     released=$((released + 1)); continue
   fi

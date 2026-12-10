@@ -57,6 +57,9 @@ release_merge_first && exit 0
 KEPT="$SELF_DIR/approval-kept.sh"
 NOTIFY="$SELF_DIR/coordinator-notify.sh"
 REPO="${GH_REPO:-$REPO_SLUG}"
+# The ticket lives in issueRepo when the project files its tickets in another repo's
+# queue (toolkit-env.sh ISSUE_REF); pull requests stay in REPO.
+TICKET_REPO="${ISSUE_REF:-$REPO}"
 REMOTE="${1:-origin}"
 TRAILER="pixel-change-after-signoff"
 TRUNK="refs/remotes/$REMOTE/$INTEGRATION_BRANCH"
@@ -162,7 +165,7 @@ while read -r _lref lsha rref rsha; do
     refused=1; continue
   fi
   issue=$(printf '%s\n' "$branch" | branch_tickets | cut -f1)
-  [ -z "$issue" ] || gh_call issue edit "$issue" --repo "$REPO" --add-label "$HOLD_LABEL" >/dev/null 2>&1 || true
+  [ -z "$issue" ] || gh_call issue edit "$issue" --repo "$TICKET_REPO" --add-label "$HOLD_LABEL" >/dev/null 2>&1 || true
   cmp="https://github.com/$REPO/compare/$signed...$lsha"
   gh_call pr comment "$pr" --repo "$REPO" --body "\`$HOLD_LABEL\` is back on: a pixel change after sign-off, pending its push (if the push does not land, the hold stays on until it is signed again).
 

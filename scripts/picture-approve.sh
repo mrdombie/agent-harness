@@ -29,6 +29,9 @@ T="${1:-}"; F="${2:-}"
 case "$T" in ''|*[!0-9]*) die 2 "usage: picture-approve.sh <ticket> <picture.html>" ;; esac
 [ -f "$F" ] && [ -s "$F" ] || die 2 "'$F' is not a picture file — nothing published"
 REPO="${GH_REPO:-$REPO_SLUG}"
+# The ticket lives in issueRepo when the project files its tickets in another repo's
+# queue (toolkit-env.sh ISSUE_REF); pull requests stay in REPO.
+TICKET_REPO="${ISSUE_REF:-$REPO}"
 [ -n "$REPO" ] || die 1 "no repo: harness.json names none — nothing published"
 
 NAME=$(basename "$F")
@@ -41,7 +44,7 @@ if [ -z "$PROJECT" ]; then
 fi
 HEAD_LINE="**Picture for any machine**"
 
-comments=$(gh issue view "$T" --repo "$REPO" --json comments 2>/dev/null) \
+comments=$(gh issue view "$T" --repo "$TICKET_REPO" --json comments 2>/dev/null) \
   && jq -e '.comments | type == "array"' >/dev/null 2>&1 <<<"$comments" \
   || die 1 "#$T's comments could not be read — nothing published"
 prior=$(jq -r --arg h "$HEAD_LINE" --arg sha "$SHA" '
@@ -68,7 +71,7 @@ esac
 
 body=$(printf '%s — `%s`, approved for #%s\n\n- Gist (secret): %s\n- Raw: %s\n- sha256: `%s`\n\nAny machine reads it with `gh gist view %s --raw --filename %s` or `curl -fsSL %s`.\n\n<!-- picture-approve: sha256=%s file=%s gist=%s -->\n' \
   "$HEAD_LINE" "$NAME" "$T" "$url" "$raw" "$SHA" "$id" "$NAME" "$raw" "$SHA" "$NAME" "$id")
-gh issue comment "$T" --repo "$REPO" --body "$body" >/dev/null 2>&1 \
+gh issue comment "$T" --repo "$TICKET_REPO" --body "$body" >/dev/null 2>&1 \
   || die 1 "the gist is made ($url) but the comment on #$T was refused — post the comment by hand (a rerun makes a second gist)"
 echo "published: #$T's $NAME (sha256 ${SHA:0:12})"
 echo "gist: $url"

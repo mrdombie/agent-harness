@@ -9,6 +9,12 @@
 #      git fetch, npm, npx, docker) carries a timeout or runs inside a bounded
 #      wrapper (`timeout`, `--max-time`, a function whose name says bounded or
 #      timeout). A deliberate exception says `# unbounded-ok: <why>` on the line.
+#   3. no line the change ADDS asks for a ticket in the code repo: a plain `gh issue <verb>`
+#      whose --repo is $REPO_SLUG, $REPO or $GH_REPO. A project may file its tickets in
+#      another repo's queue (issueRepo; toolkit-env.sh ISSUE_SLUG and ISSUE_REF), and the
+#      code repo then answers 404: a build read no approved picture three runs in a row and
+#      parked. Use $ISSUE_SLUG, a TICKET_REPO set from ISSUE_REF, or gh_call (which routes
+#      it). A line that truly means the code repo ends `# ticket-repo-ok: <why>`.
 #
 #   check-changed-shell.sh [--base <ref>]     the files changed since <ref>'s merge-base
 #   check-changed-shell.sh --files <file>…     these files, every line counted as added
@@ -126,6 +132,11 @@ while IFS=$'\t' read -r f r; do
     }
     $doc = $1 if $s =~ /<<-?\s*Q?/ && $s !~ /<<</ && $l =~ /<<-?\s*[\x27"]?([A-Za-z_][A-Za-z0-9_]*)[\x27"]?/;
     next unless $all || $want{$.};
+    if ($l =~ /(?:^|[\s(;|&`])gh\s+issue\s+[a-z-]+\b.*--repo[ =]"?\$\{?(?:REPO_SLUG|REPO|GH_REPO)\}?(?![A-Za-z_])/
+        && $l !~ /#\s*ticket-repo-ok\b/) {
+      print "$ARGV:$.: ticket-repo: a ticket asked for in the code repo — use \$ISSUE_SLUG, a TICKET_REPO from \$ISSUE_REF, or gh_call (or end the line `# ticket-repo-ok: <why>`)\n";
+      $bad = 1;
+    }
     next if $l =~ /#\s*unbounded-ok\b/;
     next unless $s =~ /(?:^|[;&|(`{!]|\$\(|\b(?:if|elif|while|until|then|do|else|exec|command|sudo|xargs|env|time)\s)\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(curl|wget|npx|npm|docker|gh\s+api|git(?:\s+-[Cc]\s+\S+)*\s+fetch)(?=\s|$|;)/;
     my $cmd = $1; $cmd =~ s/\s+/ /g; $cmd =~ s/^git .*fetch$/git fetch/;

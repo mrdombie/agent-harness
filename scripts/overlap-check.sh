@@ -29,6 +29,9 @@ while [ $# -gt 0 ]; do
     *) echo "unknown flag: $1" >&2; exit 2 ;;
   esac
 done
+# The ticket lives in issueRepo when the project files tickets in another repo's queue
+# (toolkit-env.sh ISSUE_REF); a --repo given here names the pull requests' repo.
+TICKET_REPO="${ISSUE_REF:-$REPO}"
 
 # --- the candidate's paths, as named in its own body -------------------------
 # Tickets name files both ways — "apps/api/src/lib/jobs/queue.ts" and a bare
@@ -42,7 +45,7 @@ done
 # fires is one nobody reads.
 EXT='ts|tsx|js|jsx|yml|yaml|sh|prisma|sql|css'
 candidate_paths() {
-  gh issue view "$ISSUE" --repo "$REPO" --json body,title -q '.title + "\n" + (.body // "")' 2>/dev/null \
+  gh issue view "$ISSUE" --repo "$TICKET_REPO" --json body,title -q '.title + "\n" + (.body // "")' 2>/dev/null \
     | grep -oE "([a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]+\.($EXT)\b" \
     | grep -vE '^(https?://|www\.)' \
     | sort -u

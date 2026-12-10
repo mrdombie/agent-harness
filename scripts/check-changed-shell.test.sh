@@ -134,6 +134,26 @@ rc=$( ( cd "$T/r" && CHECK_SHELL_SHELLCHECK=/nonexistent/shellcheck bash "$C" --
 [ "$rc" = 1 ] && grep -q '^late.sh:2: unbounded-network' "$T/out" && ok "an uncommitted new script is checked, and the network half runs without shellcheck" || bad "untracked rc=$rc: $(cat "$T/out")"
 rm -f "$T/r/late.sh"
 
+# A ticket asked for in the code repo is refused; the ticket repo, gh_call, a pull
+# request and a reasoned exception are not.
+cat > "$T/r/tickets.sh" <<'X'
+#!/usr/bin/env bash
+c=$(gh issue view "$T" --repo "$REPO" --json comments)
+gh issue close "$n" --repo "$REPO_SLUG" --reason completed
+gh issue edit "$n" --repo=${GH_REPO} --remove-label x
+c=$(gh issue view "$T" --repo "$TICKET_REPO" --json comments)
+gh issue close "$n" --repo "$ISSUE_SLUG" --reason completed
+gh_call issue edit "$n" --repo "$REPO_SLUG" --remove-label x
+gh pr view "$n" --repo "$REPO_SLUG"
+gh issue list --repo "$REPO" --state open # ticket-repo-ok: this board is the code repo's own
+X
+rc=$( ( cd "$T/r" && CHECK_SHELL_SHELLCHECK=/nonexistent/shellcheck bash "$C" --files tickets.sh ) > "$T/out" 2> "$T/err"; echo $?)
+[ "$rc" = 1 ] && ok "a ticket asked for in the code repo is refused" || bad "ticket-repo rc=$rc: $(cat "$T/out" "$T/err")"
+want_lines=$(grep -c ': ticket-repo:' "$T/out" | tr -d ' ')
+[ "$want_lines" = 3 ] && grep -q '^tickets.sh:2: ticket-repo' "$T/out" && grep -q '^tickets.sh:3: ticket-repo' "$T/out" && grep -q '^tickets.sh:4: ticket-repo' "$T/out" \
+  && ok "exactly the three code-repo ticket calls are named (lines 2-4)" || bad "ticket-repo lines: $(cat "$T/out")"
+rm -f "$T/r/tickets.sh"
+
 # No base to diff against is a refusal, never a quiet pass.
 rc=$( ( cd "$T/r" && bash "$C" ) > "$T/out" 2> "$T/err"; echo $?)
 [ "$rc" = 2 ] && grep -q 'no base' "$T/err" && ok "no base found refuses (exit 2) rather than checking nothing" || bad "no-base rc=$rc: $(cat "$T/err")"
