@@ -42,6 +42,16 @@ want "the second run is green"           "0" "$rc"
 want_in "naming the test outside it"     'src/other.test.ts.*outside this change' "$out"
 want "nothing went to fix"               "0" "$(driver_state_count 2 selfcheck_red)"
 
+echo "--- an assertion failing in a test outside the change is the change's: it goes to fix ---"
+# 2026-12-10: an eval file the branch never touched failed on assertions (it runs the code
+# the branch changed) and passed on the trunk; called load twice, the change went unfixed.
+driver_state_init 5 --worktree "$WT"
+rm -f "$FIX/ran"
+cfg ".gates = {\"tests\": $(jq -Rn --arg c "$(gate 'printf " FAIL  src/other.test.ts > drafts for the network named\nAssertionError: expected [ 1 ] to deeply equal []\n- Expected\n+ Received\n"; exit 1')" '$c'), \"prePush\": false}"
+rc=0; out=$(driver_step_self_check 5 2>&1) || rc=$?
+want "it is sent to fix"                 "30" "$rc"
+want_not_in "and not called the machine's" 'on the machine, not the change' "$out"
+
 echo "--- a failing test the change touched is the change's: it goes to fix ---"
 driver_state_init 3 --worktree "$WT"
 rm -f "$FIX/ran"

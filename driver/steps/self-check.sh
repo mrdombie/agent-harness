@@ -269,6 +269,15 @@ _driver_gate_load_fault() {
 $failing
 EOF
   [ "$inside" -eq 0 ] && [ "$n" -gt 0 ] || return 1
+  # OUTSIDE THE DIFF IS NOT PROOF OF LOAD. A test the branch never touched still runs the
+  # code the branch changed (2026-12-10: an eval file outside a change failed on assertions
+  # and passed on the trunk; called load twice, the change went unfixed). An assertion is
+  # what the code did, never what the machine did: that red is the change's.
+  local plain
+  plain=$(perl -pe 's/\e\[[0-9;]*[A-Za-z]//g' "$out" 2>/dev/null)
+  if grep -Eq 'AssertionError|expected .+ to (deeply )?(equal|be|match|contain|have|include)|^[[:space:]]*- Expected' <<<"$plain"; then
+    return 1
+  fi
   DRIVER_LOAD_WHY="every failing test ($(printf '%s' "$failing" | tr '\n' ' ' | sed 's/ $//' | cut -c1-200)) is outside this change"
   return 0
 }
