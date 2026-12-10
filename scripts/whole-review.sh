@@ -73,7 +73,7 @@ REPORT_ISSUE=$(cfg '.architecture.wholeReview.reportIssue'); REPORT_ISSUE="${REP
 TIMEOUT_MIN=$(cfg '.architecture.wholeReview.timeoutMin'); case "$TIMEOUT_MIN" in ''|*[!0-9]*|0) TIMEOUT_MIN=180 ;; esac
 TURNS=$(cfg '.architecture.wholeReview.turns'); case "$TURNS" in ''|*[!0-9]*|0) TURNS=600 ;; esac
 
-recorded_commit() { awk -F'\t' -v c="$1" '$1 == c' "$RUNS" 2>/dev/null | grep -q .; }
+recorded_commit() { [ -f "$RUNS" ] && awk -F'\t' -v c="$1" '$1 == c { f = 1 } END { exit !f }' "$RUNS"; }
 tries() { awk -F'\t' -v k="$1" '$1 == k' "$TRIED" 2>/dev/null | grep -c . || true; }
 key_of() { [ "$1" = release ] && printf 'release:%s' "$3" || printf 'commit:%s' "$2"; } # <reason> <commit> <mark>
 last_mark() { awk -F'\t' '$4 == "release" { m = $5 } END { print m }' "$RUNS" 2>/dev/null; }
