@@ -107,4 +107,21 @@ REFUSAL="the pre-commit hook refused the commit: check:lint — 3 errors in src/
 want "the run parks"                            "20" "$(run 803)"
 want_not_in "  and opens no PR"                 'pr create' "$(cat "$GH_LOG")"
 
+echo "--- the check refused, but the step left no design in the tree: it says why, then parks ---"
+# Seen 10 Dec 2026: a fix round deferred the red after writing the design on a branch of its own,
+# so the tree held none and the split returned 1 with no word in the run log.
+df_on; ticket_tree 804; git -C "$FIX/wt-804" checkout -q origin/develop -- docs/architecture/   # the trunk's design, unchanged
+REFUSAL="the fix round says a red gate is not this change's to repair: gate-local-16: check:schema-design reads the design at the merge base as well as at head, so the approved model has to be on develop before this branch's schema can pass."
+: > "$FIX/build-refuses"
+want "the run parks"                            "20" "$(run 804)"
+want_in "  the run log says the tree had no design" 'design first: check:schema-design refused, but the tree holds no design file under docs/architecture/' "$(cat "$FIX/run.out")"
+want_not_in "  and opens no PR"                 'pr create' "$(cat "$GH_LOG")"
+
+echo "--- every build and fix step is told to write the design here, never to ask or branch off ---"
+df_on
+want_in "  the fact names the check and the paths" 'A red from check:schema-design is never a question and never a deferral: write the approved design the ticket names into docs/architecture/ in this tree' "$(driver_fact_proof_limits)"
+want_in "  and says not on a branch or PR of its own" 'never on a branch or pull request of your own' "$(driver_fact_proof_limits)"
+df_off
+want_not_in "  with no gates.designFirst, no such fact" 'A red from' "$(driver_fact_proof_limits)"
+
 suite_end "$FAILED"
