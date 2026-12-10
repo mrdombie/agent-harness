@@ -51,8 +51,10 @@ names by itself; the gate's own command is the driver's, which runs every gate
 again after this step and pushes nothing past a red one. A red gate you believe this change did not cause goes in
 `deferred` with the proof — that parks the ticket for a person.
 
-A gate killed, or red only on a test outside this change, is load, never a
-question: answer it in `gateFixes` with the head commit.
+A gate killed, or red only on a test outside this change by a timeout or crash, is
+load, never a question: answer it in `gateFixes` with the head commit. An assertion
+failure is never load, even in a test file this change does not touch: that test runs
+the code this change edited, so find what the change broke and fix it.
 Red on the trunk too is never a question: test limits.
 
 A ratchet whose baseline sits ABOVE actual, or names entries that no longer
