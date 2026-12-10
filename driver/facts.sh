@@ -563,7 +563,23 @@ driver_fact_proof_limits() {
   fi
   # Every step a model runs commands in reads this; the project facts reach only some.
   _driver_fact_base_red_limits
+  _driver_fact_design_first_limits
   ! driver_gates_local_only || _driver_fact_local_only_limits
+}
+
+# _driver_fact_design_first_limits — with gates.designFirst set, a red from that check is the
+# design's, written here: the driver ships the tree's design files as their own pull request
+# (design-first.sh), so a step that asks, defers or opens its own pull request instead leaves
+# the tree without them and the split has nothing to send (seen twice on one ticket, 10 Dec 2026).
+_driver_fact_design_first_limits() {
+  local cfg="${HARNESS_CFG:-}" check paths
+  [ -n "$cfg" ] && [ -f "$cfg" ] || return 0
+  check=$(jq -r '.gates.designFirst.check // empty | strings' "$cfg" 2>/dev/null)
+  [ -n "$check" ] || return 0
+  paths=$(jq -r '[.gates.designFirst.paths // [] | .[] | strings | select(length > 0)] | join(", ")' "$cfg" 2>/dev/null)
+  [ -n "$paths" ] || return 0
+  printf ' A red from %s is never a question and never a deferral: write the approved design the ticket names into %s in this tree and commit it here, on this branch, never on a branch or pull request of your own. The driver sends those files to %s as their own pull request first and the build waits for it to merge.' \
+    "$check" "$paths" "${INTEGRATION_BRANCH:-the integration branch}"
 }
 
 # _driver_fact_base_red_limits — a red the trunk has too is never the step's question.

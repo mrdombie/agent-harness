@@ -57,7 +57,11 @@ driver_design_first_split() {
   fi
   trunk="origin/$INTEGRATION_BRANCH"
   GIT_TERMINAL_PROMPT=0 driver_bounded 60 "$(printf 'git -C %q fetch -q origin %q' "$wt" "+refs/heads/$INTEGRATION_BRANCH:refs/remotes/$trunk")" >/dev/null 2>&1 || true
-  files=$(_driver_df_files "$wt" "$trunk"); [ -n "$files" ] || return 1
+  files=$(_driver_df_files "$wt" "$trunk")
+  if [ -z "$files" ]; then
+    driver_say "   design first: $check refused, but the tree holds no design file under $(_driver_df_cfg paths | paste -sd ' ' -) — nothing to send ahead, so it parks"
+    return 1
+  fi
   # The design commit is the trunk plus the tree's design files, built in a scratch index:
   # the ticket's own tree and index are never touched.
   idx=$(mktemp "${TMPDIR:-/tmp}/design-first.XXXXXX") || return 1
