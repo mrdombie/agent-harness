@@ -9,6 +9,9 @@ instruction files. Nothing here names a project.
 
 ## Design is approved before it is built
 
+**A design is reviewed cold before any step built on it goes ready.** Independent reviewers read it against the code, without the author's findings, and the author corrects it.
+The line `**Reviewed:** <reviewers> on <date>` on the design is what the ready gate reads (`design.reviewGate`, `scripts/issue-status.sh`); a step whose design has none is not moved to ready.
+
 **Picture first.** A ticket that changes what a user sees does not start
 building until the owner has approved a picture of the target. The check at the
 end is then "does it match what was approved", which is answerable. Measured on

@@ -27,7 +27,24 @@
 # ISSUE_STATUS_LABELS holds the labels it now wears, one a line. ISSUE_STATUS_CURRENT,
 # when set, is the caller's own read of the labels this moment, and `set` reads none.
 # Exit: 0 done (or nothing to do), 1 the labels could not be read or the edit failed,
-# 2 a usage error (a marker given to `set`, a lifecycle status given to --also/`mark`).
+# 2 a usage error (a marker given to `set`, a lifecycle status given to --also/`mark`),
+# 3 the design-review gate refused the move to ready.
+#
+# The design-review gate (design.reviewGate.enabled in the project config, off by
+# default). A ticket built on a design goes to labels.ready only when that design was
+# reviewed cold. Built on a design = its body has a `Design:` / `Designs:` line naming
+# an issue-comment URL or a docs/architecture/*.md path, or it wears a label listed in
+# design.reviewGate.labels. Reviewed = the design itself, or a later comment on the
+# same ticket as the design that says it corrects it (corrects, supersedes, wins),
+# has a line `**Reviewed:** <roles> on <YYYY-MM-DD>` naming every role in
+# design.reviewGate.roles (default: senior architect principal patterns) and, for
+# each thing its `**Touches:**` line names, the role design.reviewGate.touches maps
+# it to (default: acts-for-someone security, personal-data privacy, background
+# operations). Only the move to ready from before the build is judged: a ticket that
+# is already ready, claimed or in review is past it. A design that cannot be read
+# refuses (exit 1). HARNESS_DESIGN_REVIEW_WAIVED=1 lets one through and says so; it
+# is set in the environment by a person. Nothing in the kit sets it, and an agent
+# never sets it for itself.
 
 # Sourced into zsh (an agent's Bash tool is the operator's login shell): run the
 # bash body as a command, since zsh does not split the flag list below.
@@ -62,6 +79,10 @@ issue_status_is_hold() {
   [ -n "$1" ] && { [ "$1" = "${LBL_BLOCKED:-}" ] || [ "$1" = "${LBL_NEEDS_HUMAN:-}" ] || [ "$1" = "${LBL_EXTERNAL_BLOCKED:-}" ]; }
 }
 
+# The design-review judgement lives in design-review-judge.sh: one implementation, also
+# run server-side by .github/workflows/ready-review.yml for the routes this script never sees.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/design-review-judge.sh" || return 1 2>/dev/null || exit 1
+
 issue_status_set() {
   ISSUE_STATUS_ADDED=0; ISSUE_STATUS_LABELS=""
   local n="${1:-}" want="${2:-}" repo="${REPO_SLUG:-}" also="" dropx="" l current
@@ -85,6 +106,12 @@ issue_status_set() {
   else
     current=$(issue_status_gh issue view "$n" --repo "$repo" --json labels -q '.labels[].name' 2>/dev/null) \
       || { echo "issue-status: could not read #$n's labels — status not changed" >&2; return 1; }
+  fi
+
+  # A ticket built on a design goes ready only once that design was reviewed cold.
+  if [ "$want" = "${LBL_READY:-}" ] && ! grep -qxF -- "$want" <<<"$current" \
+     && ! grep -qxF -- "${LBL_CLAIMED:-$want}" <<<"$current" && ! grep -qxF -- "${LBL_IN_REVIEW:-$want}" <<<"$current"; then
+    design_review_judge "$n" "$repo" "$current" || return $?
   fi
 
   # Flat strings, not arrays: macOS bash 3.2 errors expanding an empty array under set -u.

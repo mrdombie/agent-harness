@@ -26,6 +26,44 @@ other and with `/agent-harness:claim`'s own gate.
    worktree, at Step 11. Filing a ticket for next month cannot know those paths.
    This is the one deliberate divergence from the skill.
 
+2b. **Answer for the architecture before the spec is posted.** A spec written from
+   memory of the code is where a wrong structure starts: on the estate this came
+   from, 14 of 47 statements about today's code in one programme's designs were
+   wrong, found only by a review asked for after its steps were ready.
+
+   ```bash
+   KIT_ROOT="${CLAUDE_PLUGIN_ROOT}"; . "$KIT_ROOT/scripts/toolkit-env.sh" || exit 1
+   ARCH_SKILL=$(toolkit_cfg architecture.skill 2>/dev/null) || ARCH_SKILL=""
+   ARCH_INDEX=$(toolkit_cfg architecture.index 2>/dev/null) || ARCH_INDEX=""
+   ARCH_REVIEWERS=$(toolkit_cfg architecture.reviewers 2>/dev/null) || ARCH_REVIEWERS=""
+   echo "architecture skill: ${ARCH_SKILL:-none} | index: ${ARCH_INDEX:-none} | reviewers: ${ARCH_REVIEWERS:-none}"
+   ```
+
+   No `architecture.skill`: skip this step and say so in one line ("this project
+   names no architecture skill, so the spec carries no Architecture section").
+   Otherwise:
+
+   - **Read first.** Load the skill. In the index, read the row for the area being
+     changed and the governing design that row names. No index: say so and go on
+     from the skill alone.
+   - **The spec carries an `## Architecture` section** answering the skill's four
+     questions: what already does this, or part of it, named by file; which module
+     owns the thing being changed; which layer each new piece belongs in; what this
+     change removes. A gap in the governing design is reported there, never filled.
+   - **Every statement about today's code comes from a command run in this
+     session**, with its `file:line` beside it. Nothing from memory, and nothing
+     from an older ticket.
+   - **Is it a design?** It is when the ticket adds a table or column, a module, a
+     write path, a job, a new place a rule is decided, or a new screen area. Then
+     run the reviewers the reviewers file prescribes: blind (they are not told what
+     you found), in parallel, against the code. Fix what they find, then write the
+     design's `**Touches:**` line and `**Reviewed:** <each reviewer> on <date>` line.
+     Cost: one agent per reviewer the file prescribes, once per design, never per
+     ticket — steps built on a reviewed design link it and run nothing. No reviewers
+     file: say the design is unreviewed, and do not write a `Reviewed:` line.
+   - **Not a design:** no reviewers; say so in one line in the Architecture section.
+   - **The spec's `Design:` line links the reviewed design.**
+
 3. **Post it as the issue** rather than to `docs/superpowers/specs/`. GitHub is
    the single source of truth for ticket state; a file in the repo is a second
    place to disagree.

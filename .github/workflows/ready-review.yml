@@ -1,0 +1,97 @@
+# Ready review — a ticket built on a design wears the ready label only when that
+# design was reviewed cold. The judgement is scripts/design-review-judge.sh, the
+# same one `scripts/issue-status.sh set <n> <ready>` runs before it changes anything.
+# This is its server-side seat: it holds for every route a label can arrive by, the
+# ones no local guard sees included (a label built from a variable, `gh issue create
+# --label`, a request body, the web page, an MCP tool).
+#
+# When the label just added is the project's ready label, the gate is on in the
+# consuming repo's .claude/harness.json (design.reviewGate.enabled) and the design
+# has no covering review, it takes ready off, puts back the status the ticket had
+# (else labels.gated), and posts one comment saying what is missing. A login listed
+# in design.reviewGate.handLogins may add ready by hand. It makes no model calls.
+#
+# A consuming repo calls it from a workflow of its own:
+#
+#   on:
+#     issues:
+#       types: [labeled]
+#   jobs:
+#     ready-review:
+#       permissions:
+#         contents: read
+#         issues: write
+#       uses: <owner>/agent-harness/.github/workflows/ready-review.yml@<sha>
+#       with:
+#         harness-repo: <owner>/agent-harness
+#         harness-ref: <the same sha>
+#
+# It cannot loop: taking a label off is not a `labeled` event, the label it puts
+# back is never the ready one, and a write made with the run's own token starts no
+# workflow. It acts only while the ticket still wears ready, so a re-run does nothing.
+name: Ready review
+on:
+  workflow_call:
+    inputs:
+      harness-repo:
+        description: owner/name of the agent-harness repo to take the judgement from
+        type: string
+        required: true
+      harness-ref:
+        description: the ref of it to take the judgement from
+        type: string
+        default: main
+      dry-run:
+        description: say what it would do and change nothing
+        type: boolean
+        default: false
+      runs-on:
+        description: JSON for runs-on — a label string or a list of labels
+        type: string
+        default: '"ubuntu-24.04"'
+    secrets:
+      harness_token:
+        description: a token that can read harness-repo, when it is private and not this repo
+        required: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  ready-review:
+    name: A ready ticket's design was reviewed
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    steps:
+      - name: Only a label going on an issue is judged
+        if: github.event_name != 'issues' || github.event.action != 'labeled'
+        run: echo "not a label added to an issue — nothing to judge"
+      - name: Check out the project's config
+        if: github.event_name == 'issues' && github.event.action == 'labeled'
+        uses: actions/checkout@v4
+        with:
+          path: repo
+          sparse-checkout: .claude
+      - name: Check out the judgement
+        if: github.event_name == 'issues' && github.event.action == 'labeled'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repo }}
+          ref: ${{ inputs.harness-ref }}
+          token: ${{ secrets.harness_token || github.token }}
+          path: kit
+          sparse-checkout: scripts
+      - name: A ready ticket's design was reviewed cold
+        if: github.event_name == 'issues' && github.event.action == 'labeled'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          LABEL: ${{ github.event.label.name }}
+          SENDER: ${{ github.event.sender.login }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          HARNESS_CFG_PATH: ${{ github.workspace }}/repo/.claude/harness.json
+        run: |
+          dry=""; [ "$DRY_RUN" = true ] && dry="--dry-run"
+          bash kit/scripts/design-review-judge.sh enforce "$ISSUE" \
+            --repo "$REPO" --label "$LABEL" --sender "$SENDER" $dry
