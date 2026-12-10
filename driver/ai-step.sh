@@ -858,6 +858,32 @@ _driver_ai_run() {
 
 # _driver_ai_judge — the checks on the transcript in $log, from driver_ai_step's
 # locals. Sets reask_why when the only fault is the answer's shape.
+# _driver_fix_nothing_owed <ticket> <pr> <plan.json> — a fix round whose plan owes nothing:
+# the PR head's failed runs are re-run once (CI is the gate) and the round ends with
+# DRIVER_E_NOOP. The same head a second time asks the PM, never loops.
+_driver_fix_nothing_owed() {
+  local t="$1" pr="$2" ans="$3" why sha ids id n=0
+  why=$(jq -r '[.outside[]? | (.note // .item // .why // empty) | strings] | first // "the red is not this branch'"'"'s"' "$ans" 2>/dev/null | tr '\n' ' ' | cut -c1-200)
+  sha=$(swarm_gh pr view "$pr" --repo "$REPO_SLUG" --json headRefOid -q .headRefOid 2>/dev/null)
+  if [ -n "$sha" ] && [ "$(driver_state_get "$t" fix_rerun_sha)" = "$sha" ]; then
+    driver_say "✋ plan: a fix round of PR #$pr owes nothing again on ${sha:0:7}, whose failed checks were already re-run once — asking the PM"
+    driver_state_set "$t" park_cause pm
+    driver_state_set "$t" park_note "A fix round of PR #$pr found nothing of the branch's to change, twice on head ${sha:0:7}, and its failed checks were already re-run once: $why. Is the red this change's after all, or should the PR wait for its base?"
+    return "$DRIVER_E_QUESTION"
+  fi
+  # An unread list re-runs nothing and keeps no head, so the next round may still re-run.
+  if [ -n "$sha" ] && ids=$(swarm_gh api "repos/$REPO_SLUG/actions/runs?head_sha=$sha&status=failure" -q '.workflow_runs[].id' 2>/dev/null); then
+    for id in $ids; do
+      case "$id" in ''|*[!0-9]*) continue ;; esac
+      swarm_gh run rerun "$id" --failed --repo "$REPO_SLUG" >/dev/null 2>&1 && n=$((n+1))
+    done
+    driver_state_set "$t" fix_rerun_sha "$sha"
+  fi
+  driver_say "✓ plan: a fix round of PR #$pr with nothing of the branch's to change ($why) — $n failed run(s) re-run on ${sha:0:7}; CI is the gate"
+  driver_state_set "$t" noop_note "had nothing of its branch's to change in this fix round of PR #$pr ($why); $n failed run(s) re-run"
+  return "$DRIVER_E_NOOP"
+}
+
 _driver_ai_judge() {
   reask_why=""
   if [ "$brc" -eq 0 ]; then
@@ -1078,6 +1104,18 @@ EOC
         mv "$ans.items" "$ans"
         driver_say "   $step: $dropped task item$([ "$dropped" = 1 ] || printf s) matched no feature list item and the plan has none — dropped, not asked again"
       else rm -f "$ans.items"; fi
+    fi
+    # A FIX ROUND WITH NOTHING OF THE BRANCH'S TO CHANGE ENDS THE ROUND; IT IS NOT A SHAPE
+    # FAULT. In a fix round of an open pull request the plan may find the red is not the
+    # branch's (a crash on the CI machine, the base's own red) and answer `tasks: []` with
+    # why in `outside`. The contract wants a task, so that answer parked "(driver)" and left
+    # the ticket ready: the next tick paid for the same plan and parked again (2026-12-10,
+    # about $1.26 a round). Now the PR's failed runs are re-run once and the round ends
+    # clean; the same head coming back with nothing owed is a question for the PM.
+    if [ "$step" = plan ] && [ -n "${DRIVER_FIX_PR:-}" ] \
+       && jq -e '.status == "planned" and ((.tasks // []) | length) == 0 and ((.outside // []) | length) > 0' "$ans" >/dev/null 2>&1; then
+      _driver_fix_nothing_owed "$t" "$DRIVER_FIX_PR" "$ans"
+      return $?
     fi
     # From a directory that exists: npx refuses to start ("getcwd: cannot access parent
     # directories") when the step's working folder was deleted under it, and that crash
