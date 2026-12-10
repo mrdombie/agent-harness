@@ -38,6 +38,6 @@ others=$(ticket_open_prs "$T" "$PR") \
 if [ -n "$others" ]; then
   echo "#$T left open — $(printf '#%s ' $others)still open for it"; exit 0
 fi
-gh issue close "$T" --repo "$REPO_SLUG" --reason completed >/dev/null 2>&1 \
+gh issue close "$T" --repo "$ISSUE_SLUG" --reason completed >/dev/null 2>&1 \
   || { echo "close-ticket: could not close #$T" >&2; exit 1; }
 echo "closed #$T"

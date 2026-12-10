@@ -25,16 +25,16 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="${1:?usage: close-batch-children.sh <ticket> <pr>}"; PR="${2:?usage: close-batch-children.sh <ticket> <pr>}"
 T="${T#\#}"; PR="${PR#\#}"
 
-body=$(gh issue view "$T" --repo "$REPO_SLUG" --json body -q .body 2>/dev/null) \
+body=$(gh issue view "$T" --repo "$ISSUE_SLUG" --json body -q .body 2>/dev/null) \
   || { echo "close-batch-children: could not read #$T — no child closed" >&2; exit 1; }
 kids=$(printf '%s\n' "$body" | batch_children)
 [ -n "$kids" ] || exit 0
 
 fail=0
 for n in $kids; do
-  st=$(gh issue view "$n" --repo "$REPO_SLUG" --json state -q .state 2>/dev/null)
+  st=$(gh issue view "$n" --repo "$ISSUE_SLUG" --json state -q .state 2>/dev/null)
   if [ "$st" = CLOSED ]; then echo "already closed #$n"; continue; fi
-  if gh issue close "$n" --repo "$REPO_SLUG" --reason completed \
+  if gh issue close "$n" --repo "$ISSUE_SLUG" --reason completed \
        --comment "Shipped in PR #$PR (batch #$T)." >/dev/null 2>&1; then
     echo "closed #$n"
   else

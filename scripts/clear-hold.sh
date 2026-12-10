@@ -27,6 +27,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 REPO="${GH_REPO:-$REPO_SLUG}"
+# The ticket lives in issueRepo when the project files its tickets in another repo's
+# queue (toolkit-env.sh ISSUE_REF); pull requests stay in REPO.
+TICKET_REPO="${ISSUE_REF:-$REPO}"
 OPERATOR=$(toolkit_login); TODAY=$(date -u +%Y-%m-%d)
 META=$(gh pr view "$PR" --repo "$REPO" --json author,headRefOid,headRefName) || exit 1
 AUTHOR=$(jq -er '.author.login' <<<"$META" 2>/dev/null) || { echo "clear-hold: could not read #$PR's author — nothing cleared" >&2; exit 1; }
@@ -69,6 +72,6 @@ fi
 gh pr comment "$PR" --repo "$REPO" \
   --body "$COMMENT" >/dev/null || exit 1
 ISSUE=$(jq -r '.headRefName // empty' <<<"$META" | branch_tickets | cut -f1)
-[ -n "$ISSUE" ] && gh issue edit "$ISSUE" --repo "$REPO" --remove-label "$HOLD_LABEL" >/dev/null 2>&1
+[ -n "$ISSUE" ] && gh issue edit "$ISSUE" --repo "$TICKET_REPO" --remove-label "$HOLD_LABEL" >/dev/null 2>&1
 gh pr edit "$PR" --repo "$REPO" --remove-label "$HOLD_LABEL" || exit 1
 echo "cleared #$PR${ISSUE:+ and issue #$ISSUE} as @$OPERATOR — the gate re-runs on the unlabeled event"
