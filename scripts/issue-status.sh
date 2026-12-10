@@ -79,91 +79,9 @@ issue_status_is_hold() {
   [ -n "$1" ] && { [ "$1" = "${LBL_BLOCKED:-}" ] || [ "$1" = "${LBL_NEEDS_HUMAN:-}" ] || [ "$1" = "${LBL_EXTERNAL_BLOCKED:-}" ]; }
 }
 
-# ---- the design-review gate ---------------------------------------------------
-issue_status_gate_cfg() { # <jq filter over .design.reviewGate> — empty when unset
-  local f="${HARNESS_CFG:-${HARNESS_CFG_PATH:-}}"
-  [ -n "$f" ] && [ -f "$f" ] || return 0
-  jq -r "(.design.reviewGate // {}) | $1" "$f" 2>/dev/null
-}
-
-# What a design text still owes: prints the missing roles, one a line. <text> [<touches text>]
-issue_status_review_missing() {
-  local text="$1" touches_from="${2:-$1}" line roles need t role miss=""
-  line=$(grep -E '^[[:space:]]*\*\*Reviewed:\*\*.* on [0-9]{4}-[0-9]{2}-[0-9]{2}' <<<"$text" | head -1 | tr 'A-Z' 'a-z')
-  [ -n "$line" ] || { echo "the Reviewed: line"; return 0; }
-  roles=$(issue_status_gate_cfg '(.roles // ["senior","architect","principal","patterns"]) | .[]')
-  need=$(grep -E '^[[:space:]]*\*\*Touches:\*\*' <<<"$touches_from"$'\n'"$text" | tr 'A-Z' 'a-z')
-  while IFS=$'\t' read -r t role; do
-    [ -n "$t" ] || continue
-    if grep -qF -- "$t" <<<"$need"; then roles="$roles"$'\n'"$role"; fi
-  done <<<"$(issue_status_gate_cfg '(.touches // {"acts-for-someone":"security","personal-data":"privacy","background":"operations"}) | to_entries[] | "\(.key)\t\(.value)"')"
-  while IFS= read -r role; do
-    [ -n "$role" ] || continue
-    grep -qiE -- "(^|[^a-z])$role([^a-z]|\$)" <<<"$line" || miss="$miss$role"$'\n'
-  done <<<"$roles"
-  printf '%s' "$miss"
-}
-
-# 0 the move to ready may go on, 3 refused, 1 a design could not be read.
-issue_status_design_gate() { # <n> <repo> <current labels>
-  local n="$1" repo="$2" current="$3" body refs ref l labelled=0 text miss later slug num id refused=0
-  [ "$(issue_status_gate_cfg '.enabled // false')" = true ] || return 0
-  body=$(issue_status_gh issue view "$n" --repo "$repo" --json body -q '.body // ""' 2>/dev/null) \
-    || { echo "issue-status: could not read #$n's body, so its design could not be checked — status not changed" >&2; return 1; }
-  refs=$(grep -iE '(^|[^A-Za-z])designs?:' <<<"$body" \
-    | grep -oE 'https://github\.com/[^/ ]+/[^/ ]+/issues/[0-9]+#issuecomment-[0-9]+|docs/architecture/[A-Za-z0-9_./-]+\.md' | sort -u)
-  for l in $(issue_status_gate_cfg '(.labels // []) | .[]'); do
-    if grep -qxF -- "$l" <<<"$current"; then labelled=1; fi
-  done
-  if [ -z "$refs" ]; then
-    [ "$labelled" = 1 ] || return 0
-    if [ "${HARNESS_DESIGN_REVIEW_WAIVED:-0}" = 1 ]; then
-      echo "issue-status: design review waived by a person for #$n (it names no design)" >&2; return 0
-    fi
-    echo "issue-status: #$n is design work (its label says so) and names no design — not moved to ready." >&2
-    echo "  Add a 'Design: <comment URL or docs/architecture path>' line to its body, pointing at a design that was reviewed cold." >&2
-    return 3
-  fi
-  while IFS= read -r ref; do
-    [ -n "$ref" ] || continue
-    later=""
-    case "$ref" in
-      https://*)
-        slug=$(sed -E 's#https://github\.com/([^/]+/[^/]+)/issues/.*#\1#' <<<"$ref")
-        num=$(sed -E 's#.*/issues/([0-9]+)\#.*#\1#' <<<"$ref"); id="${ref##*issuecomment-}"
-        text=$(issue_status_gh api "repos/$slug/issues/comments/$id" -q '.body // ""' 2>/dev/null) \
-          || { echo "issue-status: could not read the design $ref — #$n not moved to ready" >&2; return 1; }
-        # A later comment on the same ticket that says it corrects the design may carry the review.
-        # Every page of them: gh prints one array a page, joined here.
-        later=$(issue_status_gh api "repos/$slug/issues/$num/comments?per_page=100" --paginate 2>/dev/null \
-          | jq -rs --arg id "$id" '
-              (map(if type == "array" then . else [] end) | add // []) as $c
-              | ([$c | to_entries[]
-                  | select((.value.id | tostring) == $id or ((.value.html_url // "") | endswith("issuecomment-" + $id)))
-                  | .key] | first) as $at
-              | if $at == null then empty else
-                  [$c[($at + 1):][] | (.body // "")
-                   | select(test("\\*\\*Reviewed:\\*\\*"))
-                   | select(test("corrects|corrected|corrections|supersedes|wins"; "i"))] | last // empty
-                end' 2>/dev/null) || later="" ;;
-      *)
-        text=$(issue_status_gh api "repos/$repo/contents/$ref" -H 'Accept: application/vnd.github.raw' 2>/dev/null) \
-          || { echo "issue-status: could not read the design $ref — #$n not moved to ready" >&2; return 1; } ;;
-    esac
-    miss=$(issue_status_review_missing "$text")
-    if [ -n "$miss" ] && [ -n "$later" ]; then miss=$(issue_status_review_missing "$later" "$text"); fi
-    [ -n "$miss" ] || continue
-    refused=1
-    echo "issue-status: the design $ref has not been reviewed cold — missing: $(printf '%s' "$miss" | paste -sd, - | sed 's/,/, /g')" >&2
-  done <<<"$refs"
-  [ "$refused" = 1 ] || return 0
-  if [ "${HARNESS_DESIGN_REVIEW_WAIVED:-0}" = 1 ]; then
-    echo "issue-status: design review waived by a person for #$n" >&2; return 0
-  fi
-  echo "  #$n is not moved to ready. Run the cold review (independent reviewers who have not seen your findings, against the code)," >&2
-  echo "  correct the design, and add to it: **Reviewed:** <each reviewer> on <YYYY-MM-DD>" >&2
-  return 3
-}
+# The design-review judgement lives in design-review-judge.sh: one implementation, also
+# run server-side by .github/workflows/ready-review.yml for the routes this script never sees.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/design-review-judge.sh" || return 1 2>/dev/null || exit 1
 
 issue_status_set() {
   ISSUE_STATUS_ADDED=0; ISSUE_STATUS_LABELS=""
@@ -193,7 +111,7 @@ issue_status_set() {
   # A ticket built on a design goes ready only once that design was reviewed cold.
   if [ "$want" = "${LBL_READY:-}" ] && ! grep -qxF -- "$want" <<<"$current" \
      && ! grep -qxF -- "${LBL_CLAIMED:-$want}" <<<"$current" && ! grep -qxF -- "${LBL_IN_REVIEW:-$want}" <<<"$current"; then
-    issue_status_design_gate "$n" "$repo" "$current" || return $?
+    design_review_judge "$n" "$repo" "$current" || return $?
   fi
 
   # Flat strings, not arrays: macOS bash 3.2 errors expanding an empty array under set -u.
