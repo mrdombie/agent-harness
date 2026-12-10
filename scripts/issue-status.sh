@@ -134,12 +134,15 @@ issue_status_design_gate() { # <n> <repo> <current labels>
         text=$(issue_status_gh api "repos/$slug/issues/comments/$id" -q '.body // ""' 2>/dev/null) \
           || { echo "issue-status: could not read the design $ref — #$n not moved to ready" >&2; return 1; }
         # A later comment on the same ticket that says it corrects the design may carry the review.
-        later=$(issue_status_gh issue view "$num" --repo "$slug" --json comments 2>/dev/null \
-          | jq -r --arg id "issuecomment-$id" '
-              (.comments // []) as $c
-              | ([$c | to_entries[] | select((.value.url // "") | endswith($id)) | .key] | first) as $at
+        # Every page of them: gh prints one array a page, joined here.
+        later=$(issue_status_gh api "repos/$slug/issues/$num/comments?per_page=100" --paginate 2>/dev/null \
+          | jq -rs --arg id "$id" '
+              (map(if type == "array" then . else [] end) | add // []) as $c
+              | ([$c | to_entries[]
+                  | select((.value.id | tostring) == $id or ((.value.html_url // "") | endswith("issuecomment-" + $id)))
+                  | .key] | first) as $at
               | if $at == null then empty else
-                  [$c[($at + 1):][] | .body
+                  [$c[($at + 1):][] | (.body // "")
                    | select(test("\\*\\*Reviewed:\\*\\*"))
                    | select(test("corrects|corrected|corrections|supersedes|wins"; "i"))] | last // empty
                 end' 2>/dev/null) || later="" ;;

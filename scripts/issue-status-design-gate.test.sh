@@ -32,12 +32,14 @@ design() {
 programme() {
   local n=$1 arr='[]'; shift
   while [ $# -gt 1 ]; do
-    arr=$(jq -c --arg u "https://github.com/acme/widgets/issues/$n#issuecomment-$1" --arg b "$2" \
-      '. + [{url: $u, body: $b}]' <<<"$arr"); shift 2
+    arr=$(jq -c --argjson id "$1" --arg u "https://github.com/acme/widgets/issues/$n#issuecomment-$1" --arg b "$2" \
+      '. + [{id: $id, html_url: $u, body: $b}]' <<<"$arr"); shift 2
   done
-  fix_issue "$n" OPEN "programme"
-  jq --argjson c "$arr" '.comments = $c' "$FIX/gh/issue-$n.json" > "$FIX/gh/issue-$n.json.tmp" \
-    && mv "$FIX/gh/issue-$n.json.tmp" "$FIX/gh/issue-$n.json"
+  printf '%s\n' "$arr" > "$FIX/gh/api-repos_acme_widgets_issues_${n}_comments_per_page_100.json"
+}
+# The same, as GitHub pages it: programme_paged <n> <page-1 json array> <page-2 json array>
+programme_paged() {
+  printf '%s\n%s\n' "$2" "$3" > "$FIX/gh/api-repos_acme_widgets_issues_${1}_comments_per_page_100.json"
 }
 edits() { grep -c "^issue edit $1 " "$GH_LOG"; }
 LINK='Step of #900. Design: https://github.com/acme/widgets/issues/900#issuecomment-777'
@@ -97,6 +99,19 @@ bash "$IS" set 602 status:ready 2>/dev/null; want "a comment BEFORE the design d
 programme 900 777 $'## Design A\n\nThe model, never reviewed.' \
   888 $'A passing remark.\n\n**Reviewed:** '"$FOUR"$' on 2026-12-10'
 bash "$IS" set 602 status:ready 2>/dev/null; want "a later comment that does not say it corrects does not" 3 "$?"
+
+echo "--- the correcting comment is on the second page of the ticket's comments ---"
+: > "$GH_LOG"; step 620 "status:gated" "$LINK"
+design 777 $'## Design A\n\nThe model, never reviewed.'
+P1=$(jq -nc '[{id: 777, html_url: "https://github.com/acme/widgets/issues/900#issuecomment-777", body: "## Design A"}]')
+P2=$(jq -nc --arg b $'## Design H. Where H and design A disagree, H wins.\n\n**Reviewed:** '"$FOUR"$' on 2026-12-10' \
+  '[{id: 888, html_url: "https://github.com/acme/widgets/issues/900#issuecomment-888", body: $b}]')
+programme_paged 900 "$P1" "$P2"
+bash "$IS" set 620 status:ready 2>/dev/null; want "a review on page two counts" 0 "$?"
+want_in "every page was asked for" 'api repos/acme/widgets/issues/900/comments\?per_page=100 --paginate' "$(cat "$GH_LOG")"
+: > "$GH_LOG"; step 620 "status:gated" "$LINK"
+programme_paged 900 "$P1" '[{"id": 889, "html_url": "x#issuecomment-889", "body": "nothing here"}]'
+bash "$IS" set 620 status:ready 2>/dev/null; want "two pages with no review still refuse" 3 "$?"
 
 echo "--- two designs linked: both must be reviewed ---"
 : > "$GH_LOG"
@@ -159,7 +174,7 @@ out=$(HARNESS_DESIGN_REVIEW_WAIVED=1 bash "$IS" set 613 status:ready 2>&1); want
 want_in "the waiver is printed" 'waived' "$out"
 want "nothing in the kit sets the waiver" 0 \
   "$(grep -rlE '(export |^[[:space:]]*)HARNESS_DESIGN_REVIEW_WAIVED=' "$HERE/.." --include='*.sh' --include='*.md' 2>/dev/null \
-      | grep -v 'issue-status-design-gate.test.sh' | grep -c .)"
+      | grep -v '\.test\.sh$' | grep -c .)"
 
 echo "--- the standing rules say it ---"
 R=$(cat "$HERE/../rules/standing-rules.md")
