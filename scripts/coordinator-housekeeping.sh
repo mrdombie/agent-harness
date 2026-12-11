@@ -41,16 +41,8 @@ GH_WAIT=""; if until=$(gh_backoff_active); then GH_WAIT="GitHub is rate-limiting
 
 [ -n "$GH_WAIT" ] || bash "${COORDINATOR_KEEP_FRESH:-$SELF_DIR/keep-fresh.sh}" >> "$COORD_LOG" 2>&1 || say "keep-fresh exited $?"   # mechanical clashes, before the lane reads them
 
-# ---- 5b. the merge lane -------------------------------------------------------
-# Only where the project names a merge method. Its own lock, its own shadow.
-LANE="${COORDINATOR_LANE:-$SELF_DIR/merge-lane.sh}"
-if [ -n "$GH_WAIT" ]; then
-  say "merge lane: $GH_WAIT — next pass"
-elif toolkit_cfg merge.method >/dev/null 2>&1; then
-  bash "$LANE" >> "$COORD_LOG" 2>&1 || say "merge lane exited $?"
-else
-  say "merge lane: off — harness.json has no merge.method"
-fi
+# ---- 5b. the merge lane runs from coordinator-tick.sh, every tick (#912) --------
+# Here it ran once per pass, and a pass holds its lock for the whole worktree sweep.
 
 # ---- 5c. the independent design critic --------------------------------------------
 # The design status is set only by a critic the build never started, on CI's pinned

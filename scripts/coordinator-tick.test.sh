@@ -1505,6 +1505,15 @@ want "with one, the lane runs once"        "lane shadow=unset" "$(cat "$FIX/lane
 : > "$FIX/lane.log"
 COORDINATOR_SHADOW=0 MERGE_LANE_SHADOW=0 COORDINATOR_LANE="$BIN/lane" tick >/dev/null
 want "and in its own mode"                 "lane shadow=0" "$(cat "$FIX/lane.log")"
+# #912: a housekeeping pass that holds its lock (a long worktree sweep) never holds the lane.
+: > "$FIX/lane.log"; mkdir -p "$C/housekeeping.lock"
+sleep 600 & held=$!
+echo "$held" > "$C/housekeeping.lock/pid"
+LC_ALL=C TZ=UTC ps -o lstart= -p "$held" | tr -s ' ' | sed 's/^ *//;s/ *$//' > "$C/housekeeping.lock/started"
+out=$(COORDINATOR_LANE="$BIN/lane" tick)
+kill "$held" 2>/dev/null; wait "$held" 2>/dev/null; rm -rf "$C/housekeeping.lock"
+want_in "housekeeping's lock is held"      'housekeeping: another housekeeping \(pid [0-9]+\) is running' "$out"
+want "and the lane still runs"             "lane shadow=unset" "$(cat "$FIX/lane.log")"
 cp "$FIX/cfg.bak" "$HARNESS_CFG_PATH"
 
 echo "--- the judge: a fresh claude per event, capped, with no history ---"

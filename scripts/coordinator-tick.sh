@@ -1333,8 +1333,24 @@ else
   while IFS= read -r line; do [ -n "$line" ] && say "$line"; done < <(bash "$JUDGE" 2>&1)
 fi
 
-# ---- 5b-7. housekeeping, off the start path ------------------------------------
-# The merge lane, reconcile, the sweeps and the disk pass took 2.9 of a
+# ---- 5b. the merge lane, every tick ---------------------------------------------
+# Never behind housekeeping (#912): inside it the lane ran once a pass, and a pass
+# holds its lock for as long as the worktree sweep takes (35 min measured), so green
+# PRs waited up to 3 hours. The lane has a lock of its own (lane.lock); a pass still
+# running means the next one exits untouched.
+LANE="${COORDINATOR_LANE:-$SELF_DIR/merge-lane.sh}"
+if [ -n "$GH_LOW" ]; then say "merge lane: waits until the allowance resets — $(gh_limit_why)"
+elif until=$(gh_backoff_active); then say "merge lane: GitHub is rate-limiting this token until $(swarm_iso "$until") — next tick"
+elif ! toolkit_cfg merge.method >/dev/null 2>&1; then say "merge lane: off — harness.json has no merge.method"
+elif [ "${COORDINATOR_HOUSEKEEPING:-background}" = inline ]; then
+  bash "$LANE" >> "$COORD_LOG" 2>&1 || say "merge lane exited $?"
+else
+  bash "$SELF_DIR/../swarm/detach.sh" bash "$LANE" >> "$COORD_LOG" 2>&1 < /dev/null &
+  say "merge lane: started in the background (pid $!)"
+fi
+
+# ---- 5c-7. housekeeping, off the start path ------------------------------------
+# Reconcile, the sweeps and the disk pass (and, before #912, the merge lane) took 2.9 of a
 # 4.4-minute median tick, and launchd starts no tick while one runs: starts waited
 # on them. They run in coordinator-housekeeping.sh under a lock of their own, at most
 # every coordinator.housekeepingEveryMin, in the background once the starts are made.
