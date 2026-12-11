@@ -531,7 +531,7 @@ SHIM
   chmod +x "$shim/git" "$shim/gh"
   pbranch=$(driver_state_get "$t" branch)
   if [ -n "$pbranch" ] && git -C "$wt" remote get-url origin >/dev/null 2>&1; then
-    before=$(git -C "$wt" ls-remote origin "refs/heads/$pbranch" 2>/dev/null); brc=$?
+    before=$(driver_remote_branch "$wt" "$pbranch"); brc=$?
   fi
 
   local crc=0
@@ -884,12 +884,33 @@ _driver_fix_nothing_owed() {
   return "$DRIVER_E_NOOP"
 }
 
+# driver_remote_branch <wt> <branch> — origin's line for the branch (`<sha>\trefs/heads/…`,
+# empty when the branch is not there), read up to DRIVER_LS_REMOTE_TRIES times
+# (default 3) DRIVER_LS_REMOTE_GAP seconds apart (default 2). Returns the last read's code.
+# One failed read is the network, not a push: on 11 Dec a single unreadable read after a
+# 40-minute build step parked the ticket as "a push from inside a step".
+driver_remote_branch() {
+  local wt="$1" branch="$2" tries="${DRIVER_LS_REMOTE_TRIES:-3}" i=1 line rc
+  while :; do
+    line=$(git -C "$wt" ls-remote origin "refs/heads/$branch" 2>/dev/null); rc=$?
+    if [ "$rc" -eq 0 ] || [ "$i" -ge "$tries" ]; then
+      printf '%s' "$line"; return "$rc"
+    fi
+    i=$((i + 1)); sleep "${DRIVER_LS_REMOTE_GAP:-2}"
+  done
+}
+
 _driver_ai_judge() {
   reask_why=""
   if [ "$brc" -eq 0 ]; then
-    after=$(git -C "$wt" ls-remote origin "refs/heads/$pbranch" 2>/dev/null); arc=$?
-    if [ "$arc" -ne 0 ] || [ "$(printf '%s' "$before" | cut -f1)" != "$(printf '%s' "$after" | cut -f1)" ]; then
-      driver_say "✋ $step: origin/$pbranch moved while the step ran ($(printf '%s' "$before" | cut -c1-8) → $( [ "$arc" -eq 0 ] && printf '%s' "$after" | cut -c1-8 || echo unreadable)). A step never pushes: the driver alone pushes, after the review — and on a PR with auto-merge armed that push may already have merged."
+    after=$(driver_remote_branch "$wt" "$pbranch"); arc=$?
+    if [ "$arc" -ne 0 ]; then
+      driver_say "✋ $step: could not read origin/$pbranch after ${DRIVER_LS_REMOTE_TRIES:-3} tries, so whether the step pushed is unknown. A step never pushes; the driver alone pushes, after the review."
+      driver_state_set "$t" park_note "could not read origin/$pbranch after the $step step (network), so the driver could not check that the step made no push; run the driver again"
+      return "$DRIVER_E_REFUSED"
+    fi
+    if [ "$(printf '%s' "$before" | cut -f1)" != "$(printf '%s' "$after" | cut -f1)" ]; then
+      driver_say "✋ $step: origin/$pbranch moved while the step ran ($(printf '%s' "$before" | cut -c1-8) → $(printf '%s' "$after" | cut -c1-8)). A step never pushes: the driver alone pushes, after the review — and on a PR with auto-merge armed that push may already have merged."
       driver_state_set "$t" park_note "origin/$pbranch moved during the $step step — a push from inside a step, which the driver never makes; check whether PR auto-merge already landed it"
       return "$DRIVER_E_REFUSED"
     fi
