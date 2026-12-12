@@ -59,6 +59,13 @@ jobs:
       # The pull request's MERGE commit, two parents deep: HEAD^1 is the base as it
       # will be merged into, so HEAD^1..HEAD (two dots) is exactly what merging adds
       # and removes — no trunk-only file can read as deleted.
+      # Self-hosted runners keep their work folder between jobs. A `repo` folder
+      # left by another job as a partial clone makes checkout fetch its missing
+      # objects on reuse, and that fetch fails (HTTP 400, "could not fetch … from
+      # promisor remote"): seen twice on one runner on 11–12 Dec. Start empty.
+      - name: Start from an empty checkout folder
+        if: github.event_name == 'pull_request' || github.event_name == 'pull_request_target'
+        run: rm -rf repo kit
       - name: Check out the pull request's merge commit
         if: github.event_name == 'pull_request' || github.event_name == 'pull_request_target'
         uses: actions/checkout@v4
