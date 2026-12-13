@@ -525,7 +525,10 @@ rebuild_queue_note() { jq -r --argjson n "$1" '.tickets[]? | select(.n == $n) | 
 rebuild_own_note() {
   case "$(printf '%s\n' "${1:-}" | sed -n 1p)" in
     "Rebuild: PR #"*|"Resume: PR #"*) return 0 ;;
-    "Fix: PR #"*) printf '%s\n' "$1" | sed '/^$/d' | tail -1 | grep -qE '^The fix ships as a push to .*, which the open pull request picks up\.$' ;;
+    "Fix: PR #"*)
+      local last
+      last=$(printf '%s\n' "$1" | sed '/^$/d' | tail -1)
+      [[ "$last" =~ ^The\ fix\ ships\ as\ a\ push\ to\ .*,\ which\ the\ open\ pull\ request\ picks\ up\.$ ]] ;;
     *) return 1 ;;
   esac
 }
