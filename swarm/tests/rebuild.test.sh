@@ -121,7 +121,7 @@ fixpass() {
   export COORDINATOR_FIX_ROUNDS="$keep" COORDINATOR_REBUILD_AFTER_MIN="$min"
 }
 # queued <ticket> <pr> — that PR's fix round is on the coordinator's queue (the recorder above writes none); unqueued empties it.
-queued() { jq -n --argjson n "$1" --arg pr "$2" '{scope: "all", label: "all", tickets: [{n: $n, class: "new", note: "Fix: PR #\($pr) — red\n\nFix round 1 of 2.", pinned: true, front: true}]}' > "$C/queue.json"; }
+queued() { jq -n --argjson n "$1" --arg pr "$2" '{scope: "all", label: "all", tickets: [{n: $n, class: "new", note: "Fix: PR #\($pr) — red\n\nFix round 1 of 2.\nThe fix ships as a push to tkt-\($n)/work, which the open pull request picks up.", pinned: true, front: true}]}' > "$C/queue.json"; }
 unqueued() { rm -f "$C/queue.json"; }
 # ran <pr> — the tick started that PR's queued fix round, as its spawn does: spent, and off the queue.
 ran() {
@@ -679,6 +679,25 @@ want "an update GitHub refuses: tried once"      "1" "$(updates 95)"
 want "  and the clash is a fix round at once"    "1" "$(adds 101)"
 age 5; fixpass
 want "  never tried again"                       "1" "$(updates 95)"
+
+fi
+if suite_case "a person's note on the queue entry is kept whole after a fix round's brief (#22425)"; then
+fresh; base unit:success; rm -f "$UPD"
+jq -n '{scope: "all", label: "all", tickets: [{n: 101, class: "new", note: "PM NOTE: more than a mechanical merge; rewrite the settings test to the new shape.", pinned: true}]}' > "$C/queue.json"
+pr 95 101 head28 DIRTY '[]' unit:SUCCESS:7113
+age 0; fixpass
+want "  the clash goes back to its builder"      "1" "$(adds 101)"
+want_in "  the brief still leads, for the driver" '^add 101 --class new --first --note Fix: PR #95 — it conflicts with its base branch$' "$(cat "$QLOG")"
+want_in "  the person's note follows, whole"     '^PM NOTE: more than a mechanical merge; rewrite the settings test to the new shape\.$' "$(cat "$QLOG")"
+want_in "  and wins where they disagree"         "A person's note on this ticket, kept whole\. Where it and the brief above disagree, it wins:" "$(cat "$QLOG")"
+fresh; base unit:success; rm -f "$UPD"
+pr 95 101 head29 DIRTY '[]' unit:SUCCESS:7114
+age 0; fixpass
+want "  no entry: today's brief, nothing added"  "0" "$(grep -c "A person's note" "$QLOG")"
+fresh; base unit:success; rm -f "$UPD"; queued 101 95
+pr 95 101 head30 DIRTY '[]' unit:SUCCESS:7115
+age 0; fixpass
+want "  its own earlier brief: replaced, not kept" "0" "$(grep -c "A person's note" "$QLOG")"
 
 fi
 if suite_case "coordinator.fixRounds 0: off, exactly as before"; then
