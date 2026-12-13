@@ -404,7 +404,7 @@ rebuild_fresh() { # <ticket> <why> [pr-json] — 0 when the PR was closed and th
   [ -n "$sha" ] && swarm_gh api "repos/$REPO_SLUG/git/refs" -f ref="$ref" -f sha="$sha" >/dev/null 2>&1 \
     || swarm_gh api "repos/$REPO_SLUG/git/refs/${ref#refs/}" -X PATCH -f sha="$sha" -F force=true >/dev/null 2>&1 \
     || { say "rebuild: #$t — PR #$pr's head could not be kept at $ref; the PR is left open"; return 1; }
-  brief=$(rebuild_brief "$t" "$pr" "$why" "$ref")
+  brief=$(rebuild_with_person_note "$t" "$(rebuild_brief "$t" "$pr" "$why" "$ref")")
   note="Closed to rebuild fresh: this PR could not merge within $REBUILD_AFTER_MIN minutes ($why), so ticket #$t builds again from $INTEGRATION_BRANCH (coordinator.rebuildAfterMin). Its work is kept at \`$ref\` ($sha)."
   swarm_gh pr close "$pr" --repo "$REPO_SLUG" --delete-branch --comment "$note" >/dev/null 2>&1 \
     || { say "rebuild: #$t — PR #$pr could not be closed; left as it is"; return 1; }
@@ -520,6 +520,27 @@ rebuild_fix_note_kind() {
 }
 # rebuild_queue_note <ticket> — the note its queue entry carries, or nothing.
 rebuild_queue_note() { jq -r --argjson n "$1" '.tickets[]? | select(.n == $n) | .note // ""' "$COORD_QUEUE" 2>/dev/null; }
+# rebuild_own_note <note> — 0 when the note is one this pass wrote (a Rebuild:, Resume: or
+# Fix: brief), which a newer brief replaces; a person's note is never one.
+rebuild_own_note() {
+  case "$(printf '%s\n' "${1:-}" | sed -n 1p)" in
+    "Rebuild: PR #"*|"Resume: PR #"*) return 0 ;;
+    "Fix: PR #"*)
+      local last
+      last=$(printf '%s\n' "$1" | sed '/^$/d' | tail -1)
+      [[ "$last" =~ ^The\ fix\ ships\ as\ a\ push\ to\ .*,\ which\ the\ open\ pull\ request\ picks\ up\.$ ]] ;;
+    *) return 1 ;;
+  esac
+}
+# rebuild_with_person_note <ticket> <brief> — the brief, then a person's note already on the
+# ticket's queue entry kept whole after it (#22425: twice on 6 Dec a PM's note that a merge
+# needed a test rewritten was replaced by "change nothing else"). Its first line stays the brief's.
+rebuild_with_person_note() {
+  local prior
+  prior=$(rebuild_queue_note "$1")
+  if [ -z "$prior" ] || rebuild_own_note "$prior"; then printf '%s' "$2"; return 0; fi
+  printf '%s\n\nA person'"'"'s note on this ticket, kept whole. Where it and the brief above disagree, it wins:\n\n%s' "$2" "$prior"
+}
 # rebuild_fix_queued <ticket> <pr> — 0 while that PR's fix round is on the coordinator's queue.
 rebuild_fix_queued() {
   [ "$(rebuild_fix_note_pr "$(rebuild_queue_note "$1")")" = "$2" ]
@@ -815,7 +836,7 @@ rebuild_fix() {
   fi
   coord_act_log fix "$t" "PR #$pr round $((rounds + 1)) of $FIX_ROUNDS: $why"
   if coord_shadow; then say "rebuild: would send PR #$pr back to its builder — fix round $((rounds + 1)) of $FIX_ROUNDS ($why)"; return 0; fi
-  brief=$(rebuild_fix_brief "$pr" "$br" "$base" "$why" "$kind" "$((rounds + 1))" "$checks")
+  brief=$(rebuild_with_person_note "$t" "$(rebuild_fix_brief "$pr" "$br" "$base" "$why" "$kind" "$((rounds + 1))" "$checks")")
   # Read again now: a person's label put on since the tick's read is never set back to ready.
   rebuild_labels_now "$t"
   case $? in
