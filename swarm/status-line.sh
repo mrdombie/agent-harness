@@ -246,7 +246,25 @@ edit_settings() { # <jq program>
     echo "status-line: $f is not valid JSON — refusing to write it." >&2; return 1; }
   # @sh quotes the path, so a kit installed under a directory with a space in it
   # does not write a command that silently resolves to nothing.
-  jq --arg self "$SELF" "$1" "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  jq --arg self "$(stable_self)" "$1" "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+
+# The path settings should name. Run from Claude Code's plugin cache, SELF is
+# .../plugins/cache/<market>/<plugin>/<version>/swarm/status-line.sh, and a
+# version's folder is deleted once no install names it: on 2026-12-02 the entry
+# still named 0.7.96, long gone, and the status line had been blank since. The
+# marketplace's own clone (.../plugins/marketplaces/<market>/swarm/...) is kept
+# current by Claude Code and carries no version, so it is named when it exists.
+stable_self() {
+  local rest root market
+  case "$SELF" in
+    */plugins/cache/*/*/*/swarm/status-line.sh)
+      root=${SELF%%/plugins/cache/*}; rest=${SELF#"$root"/plugins/cache/}; market=${rest%%/*}
+      if [ -f "$root/plugins/marketplaces/$market/swarm/status-line.sh" ]; then
+        printf '%s' "$root/plugins/marketplaces/$market/swarm/status-line.sh"; return
+      fi ;;
+  esac
+  printf '%s' "$SELF"
 }
 
 case "${1:---render}" in
@@ -257,8 +275,9 @@ case "${1:---render}" in
              exit 0 ;;
   --install)
     edit_settings '.statusLine = {type: "command", command: ("bash " + ($self|@sh))}' || exit 1
-    echo "status-line: $(settings_path) now runs $SELF"
-    echo "             re-run --install after a kit update; the path carries its version." ;;
+    echo "status-line: $(settings_path) now runs $(stable_self)"
+    case "$(stable_self)" in */plugins/cache/*)
+      echo "             re-run --install after a kit update; the path carries its version." ;; esac ;;
   --uninstall)
     edit_settings 'del(.statusLine)' || exit 1
     echo "status-line: removed from $(settings_path)" ;;
