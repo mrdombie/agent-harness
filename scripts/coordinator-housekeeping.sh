@@ -90,6 +90,12 @@ if [ "$UNBLOCK" = off ]; then :
 elif [ -n "$GH_WAIT" ]; then say "unblock: $GH_WAIT — next pass"
 elif coord_shadow; then bash "$UNBLOCK" --dry-run >> "$COORD_LOG" 2>&1 || say "unblock (dry) exited $?"
 else bash "$UNBLOCK" >> "$COORD_LOG" 2>&1 || say "unblock exited $?"; fi
+# A branch a CI job pushes gets its pull request here, where Actions may not open one (coordinator.botBranches).
+BOT_BRANCHES="${COORDINATOR_BOT_BRANCHES:-$SELF_DIR/bot-branch-prs.sh}"
+if [ "$BOT_BRANCHES" = off ]; then :
+elif [ -n "$GH_WAIT" ]; then say "bot branches: $GH_WAIT — next pass"
+elif coord_shadow; then bash "$BOT_BRANCHES" --dry-run >> "$COORD_LOG" 2>&1 || say "bot branches (dry) exited $?"
+else bash "$BOT_BRANCHES" >> "$COORD_LOG" 2>&1 || say "bot branches exited $?"; fi
 # A split feature's items pass as their parts merge with their test steps on the trunk, and the
 # feature is done once every item passes and its clean-up part has merged (feature-close.sh).
 FEATURE_CLOSE="${COORDINATOR_FEATURE_CLOSE:-$SELF_DIR/feature-close.sh}"
