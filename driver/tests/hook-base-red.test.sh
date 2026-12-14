@@ -136,6 +136,14 @@ bash "$KIT/scripts/develop-hook-red.sh" sweep "$SHA" >/dev/null 2>&1
 want "a green trunk notes nothing"          "0" "$(awk 'NF' "$PENDING" | wc -l | tr -d ' ')"
 want "and is swept green"                   "green" "$(awk -F'\t' -v s="$SHA" '$1 == s { print $3 }' "$STATE/swarm/develop-hook-swept.tsv")"
 
+echo "--- a check the trunk's CI runs itself is left out of the sweep, and only of the sweep ---"
+jq '.coordinator.hookSweepSkip = ["check:drift"]' "$FIX/cfg.json" > "$FIX/cfg-skip.json"
+reset; trunk - roles-red; S7=$(printf '%s' "$SHA" | cut -c1-7)
+dry=$(HARNESS_CFG="$FIX/cfg-skip.json" HARNESS_CFG_PATH="$FIX/cfg-skip.json" bash "$KIT/scripts/develop-hook-red.sh" start dry 2>&1)
+want "start names the rest"                 "would run the hooks' checks on develop@$S7: check:push" "$dry"
+HARNESS_CFG="$FIX/cfg-skip.json" HARNESS_CFG_PATH="$FIX/cfg-skip.json" bash "$KIT/scripts/develop-hook-red.sh" sweep "$SHA" >/dev/null 2>&1
+want "the rest still run, the named one does not" "$SHA	check:roles	" "$(cut -f1-3 "$PENDING" 2>/dev/null)"
+
 echo "--- a hook red on a file the trunk brought: base-red, standard answer (g), never a question ---"
 reset; trunk -
 ticket 801 Card.tsx Card
