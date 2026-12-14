@@ -12,6 +12,7 @@
 #       (driver_base_check, cached per commit for every builder). The red ones, a suite
 #       by the checks its own "N of M failed: a, b" line names, go to develop-red.tsv as ONE row, which
 #       develop-red.sh files as one ticket at the front of the queue. Unknown is never red.
+#       coordinator.hookSweepSkip names checks the trunk's CI already runs; a sweep leaves them out.
 #   exit 0 · 1 the sweep could not run · 2 usage
 #
 #   develop-hook-swept.tsv  <sha> \t <epoch> \t green | red:<checks> [unknown:<checks>]
@@ -26,6 +27,15 @@ SWEPT="${DEVELOP_HOOK_SWEPT:-$STATE_DIR/swarm/develop-hook-swept.tsv}"
 LOCK="${DEVELOP_HOOK_LOCK:-$STATE_DIR/swarm/develop-hook-sweep.lock}"
 LOG="${DEVELOP_HOOK_LOG:-$STATE_DIR/swarm/develop-hook-sweep.log}"
 mkdir -p "$(dirname "$SWEPT")" 2>/dev/null; touch "$SWEPT" 2>/dev/null
+
+# sweep_checks <sha> — the hooks' checks less coordinator.hookSweepSkip: the ones the trunk's
+# own CI runs on every commit, which would only be told twice, the second time later. A
+# builder's question naming one still runs it (driver_hook_base_red reads the whole list).
+sweep_checks() {
+  local skip=""
+  [ -z "${HARNESS_CFG:-}" ] || skip=$(jq -r '.coordinator.hookSweepSkip // empty | arrays | .[] | strings' "$HARNESS_CFG" 2>/dev/null)
+  driver_hook_checks "$MAIN_REPO" "$1" | SKIP="$skip" awk 'BEGIN { n = split(ENVIRON["SKIP"], a, "\n"); for (i = 1; i <= n; i++) k[a[i]] = 1 } !($0 in k)'
+}
 
 swept() { awk -F'\t' -v s="$1" '$1 == s { h = 1 } END { exit !h }' "$SWEPT" 2>/dev/null; }
 holder_alive() { pid_file_alive "$LOCK/pid"; }
@@ -42,7 +52,7 @@ start() {
   sha=$(head_sha) || { echo "origin/$INTEGRATION_BRANCH could not be read; no hook sweep this pass"; return 0; }
   s7=$(printf '%s' "$sha" | cut -c1-7)
   swept "$sha" && return 0
-  checks=$(driver_hook_checks "$MAIN_REPO" "$sha")
+  checks=$(sweep_checks "$sha")
   if [ -z "$checks" ]; then
     [ -n "$dry" ] || printf '%s\t%s\t%s\n' "$sha" "$(date +%s)" "green" >> "$SWEPT"
     return 0
@@ -65,7 +75,7 @@ sweep() {
   echo $$ > "$LOCK/pid"
   trap 'rm -rf "$LOCK"' EXIT
   swept "$sha" && return 0
-  checks=$(driver_hook_checks "$MAIN_REPO" "$sha")
+  checks=$(sweep_checks "$sha")
   out=$(mktemp "${TMPDIR:-/tmp}/develop-hook-red.XXXXXX")
   for c in $checks; do
     : > "$out"
