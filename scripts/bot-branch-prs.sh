@@ -28,7 +28,7 @@ names=$(jq -r '.coordinator.botBranches // empty | arrays | .[] | strings' "${HA
 FAILED_ANY=0
 fail() { echo "bot-branches: $*"; FAILED_ANY=1; }
 while IFS= read -r br; do
-  refs=$("$GH" api "repos/$REPO_SLUG/git/matching-refs/heads/$br" 2>/dev/null) || { fail "$br could not be read"; continue; }
+  if ! refs=$("$GH" api "repos/$REPO_SLUG/git/matching-refs/heads/$br" 2>/dev/null); then fail "$br could not be read"; continue; fi
   # The endpoint matches by prefix; only the exact name is this branch.
   sha=$(jq -r --arg r "refs/heads/$br" '.[] | select(.ref == $r) | .object.sha' <<<"$refs" 2>/dev/null)
   [ -n "$sha" ] || continue
@@ -36,9 +36,9 @@ while IFS= read -r br; do
     || { fail "$br's pull requests could not be read"; continue; }
   done_with=$(jq -r --arg s "$sha" '[.[] | select(.state == "OPEN" or .headRefOid == $s)] | length' <<<"$prs" 2>/dev/null)
   case "$done_with" in 0) ;; ''|*[!0-9]*) fail "$br's pull requests could not be read"; continue ;; *) continue ;; esac
-  files=$("$GH" api "repos/$REPO_SLUG/compare/$INTEGRATION_BRANCH...$sha" -q '.files | length' 2>/dev/null) || files=""
+  if ! files=$("$GH" api "repos/$REPO_SLUG/compare/$INTEGRATION_BRANCH...$sha" -q '.files | length' 2>/dev/null); then files=""; fi
   case "$files" in 0) continue ;; ''|*[!0-9]*) fail "$br could not be compared with $INTEGRATION_BRANCH"; continue ;; esac
-  msg=$("$GH" api "repos/$REPO_SLUG/git/commits/$sha" -q .message 2>/dev/null) && [ -n "$msg" ] || { fail "$br's commit could not be read"; continue; }
+  if ! msg=$("$GH" api "repos/$REPO_SLUG/git/commits/$sha" -q .message 2>/dev/null) || [ -z "$msg" ]; then fail "$br's commit could not be read"; continue; fi
   title=${msg%%$'\n'*}
   if [ "$DRY" = 1 ]; then echo "would open a pull request for $br: $title"; continue; fi
   "$GH" pr create --repo "$REPO_SLUG" --base "$INTEGRATION_BRANCH" --head "$br" --title "$title" --label "$LANE_LABEL" \
