@@ -7,6 +7,10 @@
 #                                     2 its labels could not be read. A label a bot or a
 #                                     driver.accounts login put on last is the machine's, not a hold
 #   person-hold.sh check <ticket>     the same, as a command
+#   … <ticket> <iso>                  the same for a pull request opened at <iso>: the PM-track
+#                                     label put on before then is no hold. It says no builder
+#                                     takes the ticket, and the PR is the PM's own work on it;
+#                                     put on after, the PM is taking the PR over, and it holds
 #
 # The labels are read fresh from GitHub on every check, never from a run's ticket snapshot:
 # a hold put on while a build runs must be seen at the next step boundary.
@@ -22,8 +26,8 @@ person_hold_labels() {
     "${LBL_EXTERNAL_BLOCKED:-}" "${HOLD_LABEL:-}" ${DECISION_LABELS:-} | awk 'NF && !seen[$0]++'
 }
 
-person_hold_check() { # <ticket>
-  local t="${1:?person_hold_check: which ticket}" labs l tl="" tl_read=0 who drivers
+person_hold_check() { # <ticket> [<when its pull request was opened>]
+  local t="${1:?person_hold_check: which ticket}" opened="${2:-}" at labs l tl="" tl_read=0 who drivers
   labs=$(gh_read "#$t's labels" issue view "$t" --repo "$REPO_SLUG" --json labels -q '[.labels[].name] | join(",")') || return 2
   drivers=$(jq -c '.driver.accounts // [] | if type == "array" then map(tostring) else [] end' "${HARNESS_CFG:-/dev/null}" 2>/dev/null) || drivers='[]'
   [ -n "$drivers" ] || drivers='[]'
@@ -39,6 +43,12 @@ person_hold_check() { # <ticket>
                 else "\(.actor.login // "someone") at \(.created_at)" end' <<<"$tl" 2>/dev/null)
     # The driver's own park label (a PM park, an owner hold it could not hand on): start refuses those.
     [ "$who" = "-machine" ] && continue
+    # GitHub's times are one shape (2026-12-14T13:49:16Z), so the earlier one sorts first.
+    # A time nobody could read is never "before".
+    if [ "$l" = "${LBL_PM_TRACK:-}" ] && [ -n "$opened" ] && [ -n "$who" ]; then
+      at="${who##* at }"
+      [[ "$at" < "$opened" ]] && continue
+    fi
     [ -n "$who" ] || who="someone at an unknown time"
     printf '%s put on by %s\n' "$l" "$who"
     return 1
@@ -49,8 +59,8 @@ person_hold_check() { # <ticket>
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   set -uo pipefail
   case "${1:-}" in
-    check) case "${2:-}" in ''|*[!0-9]*) echo "usage: person-hold.sh check <ticket>" >&2; exit 64 ;; esac
-           person_hold_check "$2"; exit $? ;;
-    *) sed -n '4,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;;
+    check) case "${2:-}" in ''|*[!0-9]*) echo "usage: person-hold.sh check <ticket> [<iso>]" >&2; exit 64 ;; esac
+           person_hold_check "$2" "${3:-}"; exit $? ;;
+    *) sed -n '4,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;;
   esac
 fi

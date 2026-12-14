@@ -33,7 +33,8 @@
 #                  hour after (PERSON_STOP_PARK_NEAR_SEC, PERSON_STOP_PARK_QUIET_SEC).
 #   a hold label   the ticket wears one of person-hold.sh's labels (needs:owner-decision,
 #                  the hold label, …): its line is person-hold.sh's own, "<label> put on by
-#                  <login> at <iso>", read fresh.
+#                  <login> at <iso>", read fresh. The PM-track label put on before the
+#                  PR was opened is not one: the PR is the PM's own work on the ticket.
 #   a Critical     a comment by a person on the ticket or the PR, or a review on the PR,
 #                  newer than the driver's last hand-off (or --since), that GRADES a
 #                  Critical ("Critical:", "[Critical]", "Critical —", "grade: Critical";
@@ -125,17 +126,17 @@ check() { # PS_MODE=findings: the Critical stop alone, each finding whole, as JS
   dnm="${LBL_DO_NOT_MERGE:-do-not-merge}"
   drivers=$(jq -c '.driver.accounts // [] | if type == "array" then map(tostring) else [] end' "$HARNESS_CFG" 2>/dev/null) || drivers='[]'
   tc=$(ps_read "repos/$TICKET_REPO/issues/$t/comments?per_page=100") || { echo "could not read the comments on #$t"; return 2; }
-  local hold="" hrc=0
-  if [ "$mode" != findings ]; then
-    hold=$(bash "$SELF_DIR/person-hold.sh" check "$t" 2>/dev/null) || hrc=$?
-    case "$hrc" in 0) hold="" ;; 1) ;; *) echo "could not read the hold labels on #$t"; return 2 ;; esac
-  fi
   if [ -n "$pr" ]; then
     pj=$(gh_read "pull request #$pr" api "repos/$REPO/pulls/$pr" 2>/dev/null) && jq -e '.number' >/dev/null 2>&1 <<<"$pj" \
       || { echo "could not read pull request #$pr"; return 2; }
     pc=$(ps_read "repos/$REPO/issues/$pr/comments?per_page=100") || { echo "could not read the comments on #$pr"; return 2; }
     rv=$(ps_read "repos/$REPO/pulls/$pr/reviews?per_page=100") || { echo "could not read the reviews on #$pr"; return 2; }
     tl=$(ps_read "repos/$REPO/issues/$pr/timeline?per_page=100") || { echo "could not read the timeline of #$pr"; return 2; }
+  fi
+  local hold="" hrc=0
+  if [ "$mode" != findings ]; then
+    hold=$(bash "$SELF_DIR/person-hold.sh" check "$t" "$(jq -r '.created_at // ""' <<<"$pj")" 2>/dev/null) || hrc=$?
+    case "$hrc" in 0) hold="" ;; 1) ;; *) echo "could not read the hold labels on #$t"; return 2 ;; esac
   fi
   # Through files, never argv: a long history is over the OS argument limit (1 MB on macOS).
   local f d; d=$(mktemp -d "${TMPDIR:-/tmp}/person-stop.XXXXXX") || return 2; f="$d/all.json"

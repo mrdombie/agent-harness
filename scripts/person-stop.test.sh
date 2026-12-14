@@ -273,6 +273,38 @@ world "[$HANDOFF"',{"created_at":"2026-10-22T18:00:00Z","user":'"$PERSON"',"body
 run "$T"
 want "a Critical on the ticket stops it"        "1" "$rc"
 
+echo "--- the PM-track label: on before the PR was opened it is the PM's own work; on after, the PM took it over ---"
+TRACK=$(jq -r '.labels.pmTrack' "$HARNESS_CFG_PATH")
+cp "$HARNESS_CFG_PATH" "$FIX/h.track"
+jq --arg l "$TRACK" '.labels.decision = [$l, "needs:later"]' "$FIX/h.track" > "$HARNESS_CFG_PATH"
+tracked() { # <label put on at> <the PR> [<a second label>]
+  jq -n --arg l "$TRACK" --arg m "${3:-}" '{number: 5, labels: [{name: $l}, (if $m == "" then empty else {name: $m} end)]}' > "$FIX/gh/issue-5.json"
+  world "[$HANDOFF]" '[]' '[]' "$2"
+  api "repos/$R/issues/$T/timeline?per_page=100" "$(jq -nc --arg l "$TRACK" --arg at "$1" --arg m "${3:-}" \
+    '[{event: "labeled", label: {name: $l}, actor: {login: "pm"}, created_at: $at}]
+     + (if $m == "" then [] else [{event: "labeled", label: {name: $m}, actor: {login: "pm"}, created_at: $at}] end)')"
+}
+OPENED='{"number":50,"draft":false,"labels":[],"created_at":"2026-12-14T13:49:10Z"}'
+tracked 2026-12-10T09:14:01Z "$OPENED"
+run "$T" "$N"
+want "the PM's own PR is not stopped"            "0" "$rc"
+want "and nothing is said"                       "" "$out"
+run "$T"
+want "the ticket alone still holds"              "1" "$rc"
+tracked 2026-12-10T09:14:01Z "$OPENED" needs:later
+run "$T" "$N"
+want "another hold beside it still stops"        "1" "$rc"
+want_in "and is the one named"                   '^needs:later put on by pm' "$out"
+tracked 2026-12-14T14:00:00Z "$OPENED"
+run "$T" "$N"
+want "put on after the PR was opened, it stops"  "1" "$rc"
+want_in "naming it"                              "^$TRACK put on by pm at 2026-12-14T14:00:00Z\$" "$out"
+tracked 2026-12-10T09:14:01Z "$READY"
+run "$T" "$N"
+want "a PR with no readable opening time stays stopped" "1" "$rc"
+cp "$FIX/h.track" "$HARNESS_CFG_PATH"
+api "repos/$R/issues/$T/timeline?per_page=100" '[]'
+
 echo "--- a person's hold label on the ticket stops it, naming the label, who and when ---"
 world "[$HANDOFF]" '[]' '[]' "$READY"
 printf '{"number":5,"labels":[{"name":"status:claimed"},{"name":"needs:owner-decision"}]}\n' > "$FIX/gh/issue-5.json"
