@@ -285,4 +285,60 @@ want_in "the step whose blocker merged is released" '^unblocked #20702$' "$out"
 want_in "the step behind it waits on it"           '^waits: #20703 — still open: #20702$' "$out"
 want_not_in "prose that only says 'starts after' is no wait" '#20710' "$out"
 
+echo "--- a step that starts after a release: its pm:hold lifts only once the step is on live ---"
+# New-app steps (H8 section 8): "**Starts after release:** #n is on live." with pm:hold; merged to
+# develop is not enough. A "**Merges with the switch release:**" step is never lifted here.
+fresh
+G() { git -C "$REPO" -c user.name=t -c user.email=t@t "$@"; }
+G commit -q --allow-empty -m base
+G branch -f live
+G checkout -q -b develop
+G commit -q --allow-empty -m "the step's pull request, merged to develop"
+STEP_SHA=$(G rev-parse HEAD)
+G update-ref refs/remotes/origin/live "$(G rev-parse live)"
+export UNBLOCK_LIVE_REF=refs/remotes/origin/live
+step_held() { # <n> <body> — a filed step, gated and wearing pm:hold
+  waiting "$1" status:gated "$2"
+  jq '.labels += [{name:"pm:hold"}]' "$FIX/gh/issue-$1.json" > "$FIX/gh/issue-$1.tmp" && mv "$FIX/gh/issue-$1.tmp" "$FIX/gh/issue-$1.json"
+}
+# #21000, the step it waits for: closed by pull request #21001, whose merge commit is STEP_SHA.
+jq -n '{number:21000, state:"CLOSED", stateReason:"COMPLETED", title:"step", labels:[], closedByPullRequestsReferences:[{number:21001}]}' > "$FIX/gh/issue-21000.json"
+jq -n --arg s "$STEP_SHA" '{merged_at:"2026-12-20T10:00:00Z", merge_commit_sha:$s}' > "$FIX/gh/api-repos_acme_widgets_pulls_21001.json"
+step_held 21010 "Step 5.
+
+**Needs** (each step id is replaced by its ticket number at filing):
+- #21000 (H8.3): held until its merge commit is on live
+
+**Starts after:** #21000 is merged.
+**Starts after release:** #21000 is on live."
+step_held 21020 "Step 7.
+
+**Needs** (each step id is replaced by its ticket number at filing):
+- #21000 (H8.5): built after it on the switch branch, merged only with the switch release
+
+**Starts after:** #21000 is merged.
+**Merges with the switch release:** #21000."
+listing status:gated 21010 21020
+out=$(run)
+want_in "(a) merged to develop, not live: the hold stays" '^held: #21010 — it starts after release, and these are not on live yet: #21000$' "$out"
+want_not_in "  not released"                         '^unblocked #21010$' "$out"
+want "  pm:hold not touched"                         "0" "$(grep -c -E '^issue edit 21010 ' "$GH_LOG")"
+want_in "(c) a switch-release step is held"          '^held: #21020 — it merges with the switch release' "$out"
+G update-ref refs/remotes/origin/live "$STEP_SHA"
+out=$(run)
+want_in "(b) on live: pm:hold lifted"                '^lifted pm:hold from #21010 — #21000 on live$' "$out"
+want_in "  the label comes off"                      'issue edit 21010 .*--remove-label pm:hold' "$(tr '\n' ' ' < "$GH_LOG")"
+want_in "  and the step goes back to ready"          '^unblocked #21010$' "$out"
+want_in "(c) the switch-release step, even on live, is never lifted" '^held: #21020 — it merges with the switch release' "$out"
+want "  its pm:hold never touched"                   "0" "$(grep -c -E '^issue edit 21020 ' "$GH_LOG")"
+out=$(run --dry-run)
+want_in "dry: says it would lift, changes nothing"   '^would lift pm:hold from #21010' "$out"
+want "  writes nothing"                              "0" "$(grep -c -E '^issue (edit|comment)' "$GH_LOG")"
+jq -n '{merged_at:null, merge_commit_sha:"0000000000000000000000000000000000000000"}' > "$FIX/gh/api-repos_acme_widgets_pulls_21001.json"
+want_in "no merged pull request closed it: still held" '^held: #21010 — it starts after release' "$(run)"
+step_held 21030 "**Starts after:** #21000 is merged."
+listing status:gated 21030
+want_in "pm:hold with no release line is a person's hold" '^held: #21030 — it wears pm:hold' "$(run)"
+unset UNBLOCK_LIVE_REF
+
 suite_end "$FAILED"

@@ -42,6 +42,15 @@
 # blocked label went on more than UNBLOCK_LABEL_GRACE_SEC (300) after its newest wait line (a
 # body line reads as the issue's filing time) by a login that is not a bot or in
 # driver.accounts, when it wears another person-hold label, or when a live claim holds it.
+#
+# A STEP THAT WAITS FOR A RELEASE STARTS ONLY ONCE IT IS ON LIVE (new-app steps, H8 section 8).
+# A filed step may also say "**Starts after release:** #a, #b is on live." and wear the PM's
+# release hold (labels.releaseHold, pm:hold). That hold is lifted here, and only here, once every
+# ticket those lines name has the merge commit of its merged pull request (the ticket itself, or
+# the ones that closed it) reachable from origin/<releaseBranch> (live), read with
+# git merge-base --is-ancestor after one fetch a pass. Merged to develop is not enough. A ticket
+# with a "**Merges with the switch release:**" line is never lifted: it merges only with the
+# switch release, and the PM lifts it on switch day. pm:hold on any other ticket is a person's hold.
 # Exit: 0 done · 1 a read failed (nothing is released on a read that failed).
 set -uo pipefail
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -64,7 +73,15 @@ GRACE="${UNBLOCK_LABEL_GRACE_SEC:-300}"; case "$GRACE" in ""|*[!0-9]*) GRACE=300
 # The machine's logins: a block one of them put on is the machine's, however late.
 DRIVERS=$(jq -c '.driver.accounts // [] | if type == "array" then map(tostring) else [] end' "${HARNESS_CFG:-/dev/null}" 2>/dev/null) || DRIVERS='[]'
 [ -n "$DRIVERS" ] || DRIVERS='[]'
-PERSON_HOLDS="${UNBLOCK_HOLD_LABELS:-$(toolkit_cfg labels.ownerDecision 2>/dev/null || echo needs:owner-decision) ${LBL_NEEDS_HUMAN:-} needs:data-model ${HOLD_LABEL:-}}"
+# The PM's hold on a step that waits for a release (labels.releaseHold, pm:hold): a person's hold,
+# lifted here only by its release lines (below), never by its blockers merging.
+RELEASE_HOLD="${UNBLOCK_RELEASE_HOLD:-$(toolkit_cfg labels.releaseHold 2>/dev/null || echo pm:hold)}"
+PERSON_HOLDS="${UNBLOCK_HOLD_LABELS:-$(toolkit_cfg labels.ownerDecision 2>/dev/null || echo needs:owner-decision) ${LBL_NEEDS_HUMAN:-} needs:data-model ${HOLD_LABEL:-} $RELEASE_HOLD}"
+# The live branch a "Starts after release" step must reach (releaseBranch, else live), as the
+# remote-tracking ref it is read from; fetched once a pass, and only when a ticket asks.
+LIVE_BRANCH=$(toolkit_cfg releaseBranch 2>/dev/null || toolkit_cfg architecture.wholeReview.releaseBranch 2>/dev/null || echo live)
+LIVE_REF="${UNBLOCK_LIVE_REF:-refs/remotes/origin/$LIVE_BRANCH}"
+LIVE_FETCHED=0
 NOTIFY="${UNBLOCK_NOTIFY:-$SELF_DIR/coordinator-notify.sh}"
 tell_pm() { # <key> <line> — the PM's channel; once a key, and never on a dry run
   [ "$DRY" = 1 ] || bash "$NOTIFY" --class agent "$1" "$2" >/dev/null 2>&1 || true
@@ -96,8 +113,11 @@ read_waiting() { # <label> <1 when it is the blocked label>
       | ($ents | map(.s)) as $texts
       | ($ents | map(.t as $t | .s | split("\n")[] | select(test($re; "i")) | {t: $t, l: .}) | last // {t: "", l: ""}) as $w
       | ($w.l | sub("(?i).*(blocked (until|on|by)|\\*\\*starts after:\\*\\*)"; "") | tickets | map(select(. != ($n | tostring))) | join(" ")) as $b
-      | if $b != "" then "\($n)\t\($b)\t\($w.t)\t\($labs)"
-        elif $bl == 1 and ($texts | map(test("waits for #[0-9]"; "i")) | any | not) then "\($n)\t?\t\t\($labs)"
+      | ($texts | map(split("\n")[] | select(test("\\*\\*starts after release:\\*\\*"; "i")) | sub("(?i).*\\*\\*starts after release:\\*\\*"; "") | tickets[])
+         | unique | map(select(. != ($n | tostring))) | join(" ")) as $rel
+      | (if ($texts | map(test("\\*\\*merges with the switch release:\\*\\*"; "i")) | any) then 1 else 0 end) as $sw
+      | if $b != "" then "\($n)\t\($b)\t\($w.t)\t\($labs)\t\($rel)\t\($sw)"
+        elif $bl == 1 and ($texts | map(test("waits for #[0-9]"; "i")) | any | not) then "\($n)\t?\t\t\($labs)\t\t0"
         else empty end'
 }
 held=""
@@ -107,7 +127,7 @@ for lab in "${LBL_BLOCKED:-}" "${LBL_GATED:-}"; do
   held="$held$out"$'\n'
 done
 held=$(printf '%s\n' "$held" | awk -F'\t' 'NF >= 2 && !seen[$1]++')
-WAITMETA=$(printf '%s\n' "$held" | awk -F'\t' 'NF >= 2 { print $1 "\t" $3 "\t" $4 }')   # <n> \t <wait at> \t <labels>
+WAITMETA=$(printf '%s\n' "$held" | awk -F'\t' 'NF >= 2 { print $1 "\t" $3 "\t" $4 "\t" $5 "\t" $6 }')   # <n> \t <wait at> \t <labels> \t <release tickets> \t <switch 0|1>
 held=$(printf '%s\n' "$held" | cut -f1,2)
 [ -n "$held" ] || exit 0
 
@@ -176,6 +196,67 @@ landed() {
     *) LEAVES="$LEAVES $b"; return 1 ;;
   esac
 }
+# merge_commits_of <n> — the merge commit of each merged pull request that is <n> or closed it,
+# one a line. 1 when a read failed.
+merge_commits_of() {
+  local n="$1" st prs p sha
+  st=$(jq -r --arg b "$n" '.[$b].state // ""' <<<"$states")
+  if [ "$st" = MERGED ]; then prs="$n"
+  else
+    prs=$("$GH" issue view "$n" --repo "$REPO_SLUG" --json closedByPullRequestsReferences -q '.closedByPullRequestsReferences[]?.number' 2>/dev/null) || return 1
+  fi
+  for p in $prs; do
+    sha=$("$GH" api "repos/$REPO_SLUG/pulls/$p" -q 'if .merged_at then .merge_commit_sha else "" end' 2>/dev/null) || return 1
+    [ -n "$sha" ] && printf '%s\n' "$sha"
+  done
+  return 0
+}
+# on_live <n> — 0 when every merged pull request of <n> has its merge commit reachable from the
+# live branch (and there is at least one) · 1 not yet · 2 a read failed.
+on_live() {
+  local shas sha
+  if [ "$LIVE_FETCHED" = 0 ]; then
+    [ -n "${UNBLOCK_LIVE_REF:-}" ] || git -C "$MAIN_REPO" fetch -q origin "+refs/heads/$LIVE_BRANCH:$LIVE_REF" >/dev/null 2>&1 || true
+    LIVE_FETCHED=1
+  fi
+  git -C "$MAIN_REPO" rev-parse --verify --quiet "$LIVE_REF" >/dev/null 2>&1 || return 2
+  shas=$(merge_commits_of "$1") || return 2
+  [ -n "$shas" ] || return 1
+  for sha in $shas; do
+    # A commit this clone has never seen is on no branch it has: not on live.
+    git -C "$MAIN_REPO" merge-base --is-ancestor "$sha" "$LIVE_REF" 2>/dev/null || return 1
+  done
+  return 0
+}
+# release_held <n> — the PM's release hold, read from the ticket's lines: sets RH to why and returns 0
+# while it holds; lifts the hold and returns 1 once every "Starts after release" step is on live;
+# 1 at once when the ticket wears no release hold or has no release lines; 2 a read failed.
+release_held() {
+  local n="$1" labs rel sw t r late=""
+  RH=""
+  labs=$(awk -F'\t' -v n="$n" '$1 == n { print $3; exit }' <<<"$WAITMETA")
+  rel=$(awk -F'\t' -v n="$n" '$1 == n { print $4; exit }' <<<"$WAITMETA")
+  sw=$(awk -F'\t' -v n="$n" '$1 == n { print $5; exit }' <<<"$WAITMETA")
+  case ",$labs," in *",$RELEASE_HOLD,"*) ;; *) return 1 ;; esac
+  # A switch-release step merges only with the switch release: the PM lifts its hold on switch day.
+  [ "$sw" = 1 ] && { RH="it merges with the switch release ($RELEASE_HOLD stays until the PM lifts it on switch day)"; return 0; }
+  [ -n "$rel" ] || return 1
+  for t in $rel; do
+    on_live "$t"; r=$?
+    [ "$r" -eq 2 ] && return 2
+    [ "$r" -eq 0 ] || late="$late #$t"
+  done
+  [ -z "$late" ] || { RH="it starts after release, and these are not on $LIVE_BRANCH yet:$late"; return 0; }
+  if [ "$DRY" = 1 ]; then echo "would lift $RELEASE_HOLD from #$n — #${rel// /, #} on $LIVE_BRANCH"
+  else
+    "$GH" issue edit "$n" --repo "$REPO_SLUG" --remove-label "$RELEASE_HOLD" >/dev/null 2>&1 || { RH="$RELEASE_HOLD could not be lifted"; return 0; }
+    "$GH" issue comment "$n" --repo "$REPO_SLUG" --body "**Released:** every step it starts after is on $LIVE_BRANCH (#${rel// /, #}), so $RELEASE_HOLD is lifted." >/dev/null 2>&1 || true
+    echo "lifted $RELEASE_HOLD from #$n — #${rel// /, #} on $LIVE_BRANCH"
+  fi
+  # The hold is gone (or would be): the rest of the pass reads the ticket without it.
+  WAITMETA=$(awk -F'\t' -v OFS='\t' -v n="$n" -v h="$RELEASE_HOLD" '$1 == n { k = split($3, a, ","); o = ""; for (i = 1; i <= k; i++) if (a[i] != h) o = o (o == "" ? "" : ",") a[i]; $3 = o } { print }' <<<"$WAITMETA")
+  return 1
+}
 CLAIMS=""; CLAIMS_READ=0
 # person_held <n> — 0 with the reason echoed when a person holds it; 1 free; 2 a read failed. Reads CLAIMS.
 person_held() {
@@ -229,6 +310,9 @@ while IFS=$'\t' read -r n bl; do
       || { echo "unblock: the live claims could not be read"; exit 1; }
     CLAIMS_READ=1
   fi
+  release_held "$n"; r=$?
+  [ "$r" -eq 2 ] && { echo "unblock: #$n's release lines could not be read (nothing released)"; continue; }
+  [ "$r" -eq 0 ] && { echo "held: #$n — $RH"; continue; }
   why=$(person_held "$n"); r=$?
   [ "$r" -eq 2 ] && { echo "unblock: #$n's claims or timeline could not be read"; exit 1; }
   [ "$r" -eq 0 ] && { echo "held: #$n — $why"; continue; }
