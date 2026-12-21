@@ -216,7 +216,7 @@ merge_commits_of() {
 on_live() {
   local shas sha
   if [ "$LIVE_FETCHED" = 0 ]; then
-    [ -n "${UNBLOCK_LIVE_REF:-}" ] || git -C "$MAIN_REPO" fetch -q origin "+refs/heads/$LIVE_BRANCH:$LIVE_REF" >/dev/null 2>&1 || true
+    [ -n "${UNBLOCK_LIVE_REF:-}" ] || git -C "$MAIN_REPO" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 fetch -q origin "+refs/heads/$LIVE_BRANCH:$LIVE_REF" >/dev/null 2>&1 || true
     LIVE_FETCHED=1
   fi
   git -C "$MAIN_REPO" rev-parse --verify --quiet "$LIVE_REF" >/dev/null 2>&1 || return 2
