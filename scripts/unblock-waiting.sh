@@ -43,14 +43,18 @@
 # body line reads as the issue's filing time) by a login that is not a bot or in
 # driver.accounts, when it wears another person-hold label, or when a live claim holds it.
 #
-# A STEP THAT WAITS FOR A RELEASE STARTS ONLY ONCE IT IS ON LIVE (new-app steps, H8 section 8).
-# A filed step may also say "**Starts after release:** #a, #b is on live." and wear the PM's
-# release hold (labels.releaseHold, pm:hold). That hold is lifted here, and only here, once every
-# ticket those lines name has the merge commit of its merged pull request (the ticket itself, or
-# the ones that closed it) reachable from origin/<releaseBranch> (live), read with
-# git merge-base --is-ancestor after one fetch a pass. Merged to develop is not enough. A ticket
-# with a "**Merges with the switch release:**" line is never lifted: it merges only with the
-# switch release, and the PM lifts it on switch day. pm:hold on any other ticket is a person's hold.
+# A STEP THAT WAITS FOR A RELEASE OR THE SWITCH STARTS ONLY ONCE ITS WAITS ARE MET (new-app steps,
+# H8 section 8; review 3 C4-3). A filed step may say "**Starts after release:** #a is on live." or
+# "**Merges with the switch release:** #b." (with "**Built on:** the switch branch." or "the
+# switch-drops branch.") and wear the PM's release hold (labels.releaseHold, pm:hold). The hold is
+# lifted here, and only here, once its plain needs have landed, every "Starts after release"
+# ticket's merge commit (of its merged pull request: the ticket itself, or those that closed it)
+# is reachable from origin/<releaseBranch> (live), and every "Merges with the switch release"
+# ticket's merge commit is reachable from origin/<its Built on branch>. Merged to develop is not
+# enough for either. A switch ticket is no plain need: it merges into its switch branch, not
+# develop. Each branch is fetched once a pass. After the passing rehearsal the switch branches are
+# frozen (H8 step 6): while a tag under rehearsal-passed/ (UNBLOCK_FREEZE_TAGS) is on origin, no
+# switch ticket's hold is lifted. pm:hold on a ticket with neither line is a person's hold.
 # Exit: 0 done · 1 a read failed (nothing is released on a read that failed).
 set -uo pipefail
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -80,8 +84,12 @@ PERSON_HOLDS="${UNBLOCK_HOLD_LABELS:-$(toolkit_cfg labels.ownerDecision 2>/dev/n
 # The live branch a "Starts after release" step must reach (releaseBranch, else live), as the
 # remote-tracking ref it is read from; fetched once a pass, and only when a ticket asks.
 LIVE_BRANCH=$(toolkit_cfg releaseBranch 2>/dev/null || toolkit_cfg architecture.wholeReview.releaseBranch 2>/dev/null || echo live)
-LIVE_REF="${UNBLOCK_LIVE_REF:-refs/remotes/origin/$LIVE_BRANCH}"
-LIVE_FETCHED=0
+FETCHED=" "   # the branches fetched this pass
+# The passing rehearsal freezes the switch branches (H8 step 6): it is recorded as tags under
+# this prefix on origin (rehearsal-passed/switch, rehearsal-passed/switch-drops, at the heads it
+# rehearsed), read once a pass; while one exists no switch ticket's hold is lifted.
+FREEZE_TAGS="${UNBLOCK_FREEZE_TAGS:-rehearsal-passed/}"
+FROZEN=""   # "" unread · yes · no
 NOTIFY="${UNBLOCK_NOTIFY:-$SELF_DIR/coordinator-notify.sh}"
 tell_pm() { # <key> <line> — the PM's channel; once a key, and never on a dry run
   [ "$DRY" = 1 ] || bash "$NOTIFY" --class agent "$1" "$2" >/dev/null 2>&1 || true
@@ -115,9 +123,13 @@ read_waiting() { # <label> <1 when it is the blocked label>
       | ($w.l | sub("(?i).*(blocked (until|on|by)|\\*\\*starts after:\\*\\*)"; "") | tickets | map(select(. != ($n | tostring))) | join(" ")) as $b
       | ($texts | map(split("\n")[] | select(test("\\*\\*starts after release:\\*\\*"; "i")) | sub("(?i).*\\*\\*starts after release:\\*\\*"; "") | tickets[])
          | unique | map(select(. != ($n | tostring))) | join(" ")) as $rel
-      | (if ($texts | map(test("\\*\\*merges with the switch release:\\*\\*"; "i")) | any) then 1 else 0 end) as $sw
-      | if $b != "" then "\($n)\t\($b)\t\($w.t)\t\($labs)\t\($rel)\t\($sw)"
-        elif $bl == 1 and ($texts | map(test("waits for #[0-9]"; "i")) | any | not) then "\($n)\t?\t\t\($labs)\t\t0"
+      | ([$texts[] | split("\n")[] | select(test("\\*\\*merges with the switch release:\\*\\*"; "i"))]) as $swlines
+      | ($swlines | map(sub("(?i).*\\*\\*merges with the switch release:\\*\\*"; "") | tickets[]) | unique | map(select(. != ($n | tostring))) | join(" ")) as $swt
+      | (if ($swlines | length) > 0 and $swt == "" then "?" else $swt end) as $sw
+      | ([$texts[] | split("\n")[] | select(test("^\\*\\*built on:\\*\\*"; "i"))
+          | (capture("(?i)\\*\\*built on:\\*\\* *(the )?`?(?<b>[A-Za-z0-9._/-]+)`?") | .b)?] | last // "") as $built
+      | if $b != "" then "\($n)\t\($b)\t\($w.t)\t\($labs)\t\($rel)\t\($sw)\t\($built)"
+        elif $bl == 1 and ($texts | map(test("waits for #[0-9]"; "i")) | any | not) then "\($n)\t?\t\t\($labs)\t\t\t"
         else empty end'
 }
 held=""
@@ -127,7 +139,7 @@ for lab in "${LBL_BLOCKED:-}" "${LBL_GATED:-}"; do
   held="$held$out"$'\n'
 done
 held=$(printf '%s\n' "$held" | awk -F'\t' 'NF >= 2 && !seen[$1]++')
-WAITMETA=$(printf '%s\n' "$held" | awk -F'\t' 'NF >= 2 { print $1 "\t" $3 "\t" $4 "\t" $5 "\t" $6 }')   # <n> \t <wait at> \t <labels> \t <release tickets> \t <switch 0|1>
+WAITMETA=$(printf '%s\n' "$held" | awk -F'\t' 'NF >= 2 { print $1 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" $7 }')   # <n> \t <wait at> \t <labels> \t <release tickets> \t <switch tickets, "?" for a line naming none> \t <built-on branch>
 held=$(printf '%s\n' "$held" | cut -f1,2)
 [ -n "$held" ] || exit 0
 
@@ -211,47 +223,71 @@ merge_commits_of() {
   done
   return 0
 }
-# on_live <n> — 0 when every merged pull request of <n> has its merge commit reachable from the
-# live branch (and there is at least one) · 1 not yet · 2 a read failed.
-on_live() {
-  local shas sha
-  if [ "$LIVE_FETCHED" = 0 ]; then
-    [ -n "${UNBLOCK_LIVE_REF:-}" ] || git -C "$MAIN_REPO" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 fetch -q origin "+refs/heads/$LIVE_BRANCH:$LIVE_REF" >/dev/null 2>&1 || true
-    LIVE_FETCHED=1
-  fi
-  git -C "$MAIN_REPO" rev-parse --verify --quiet "$LIVE_REF" >/dev/null 2>&1 || return 2
+# on_branch <n> <branch> — 0 when every merged pull request of <n> has its merge commit reachable
+# from origin/<branch> (and there is at least one) · 1 not yet · 2 a read failed. Each branch is
+# fetched once a pass.
+on_branch() {
+  local shas sha ref="refs/remotes/origin/$2"
+  case "$FETCHED" in *" $2 "*) ;; *)
+    git -C "$MAIN_REPO" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 fetch -q origin "+refs/heads/$2:$ref" >/dev/null 2>&1 || true
+    FETCHED="$FETCHED$2 " ;;
+  esac
+  git -C "$MAIN_REPO" rev-parse --verify --quiet "$ref" >/dev/null 2>&1 || return 2
   shas=$(merge_commits_of "$1") || return 2
   [ -n "$shas" ] || return 1
   for sha in $shas; do
-    # A commit this clone has never seen is on no branch it has: not on live.
-    git -C "$MAIN_REPO" merge-base --is-ancestor "$sha" "$LIVE_REF" 2>/dev/null || return 1
+    # A commit this clone has never seen is on no branch it has: not on it.
+    git -C "$MAIN_REPO" merge-base --is-ancestor "$sha" "$ref" 2>/dev/null || return 1
   done
   return 0
+}
+# frozen — 0 while a passing rehearsal is recorded on origin · 1 not · 2 the read failed.
+frozen() {
+  local out
+  if [ -z "$FROZEN" ]; then
+    out=$(git -C "$MAIN_REPO" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 ls-remote --tags origin "refs/tags/$FREEZE_TAGS*" 2>/dev/null) || return 2
+    if [ -n "$out" ]; then FROZEN=yes; else FROZEN=no; fi
+  fi
+  [ "$FROZEN" = yes ]
 }
 # release_held <n> — the PM's release hold, read from the ticket's lines: sets RH to why and returns 0
 # while it holds; lifts the hold and returns 1 once every "Starts after release" step is on live;
 # 1 at once when the ticket wears no release hold or has no release lines; 2 a read failed.
 release_held() {
-  local n="$1" labs rel sw t r late=""
+  local n="$1" labs rel sw built t r late="" why=""
   RH=""
   labs=$(awk -F'\t' -v n="$n" '$1 == n { print $3; exit }' <<<"$WAITMETA")
   rel=$(awk -F'\t' -v n="$n" '$1 == n { print $4; exit }' <<<"$WAITMETA")
   sw=$(awk -F'\t' -v n="$n" '$1 == n { print $5; exit }' <<<"$WAITMETA")
+  built=$(awk -F'\t' -v n="$n" '$1 == n { print $6; exit }' <<<"$WAITMETA")
   case ",$labs," in *",$RELEASE_HOLD,"*) ;; *) return 1 ;; esac
-  # A switch-release step merges only with the switch release: the PM lifts its hold on switch day.
-  [ "$sw" = 1 ] && { RH="it merges with the switch release ($RELEASE_HOLD stays until the PM lifts it on switch day)"; return 0; }
-  [ -n "$rel" ] || return 1
+  [ -n "$rel$sw" ] || return 1
+  if [ -n "$sw" ]; then
+    [ "$sw" != "?" ] || { RH="its \"Merges with the switch release\" line names no ticket (the PM's)"; return 0; }
+    [ -n "$built" ] || { RH="it merges with the switch release but has no \"**Built on:**\" line naming its branch (the PM's)"; return 0; }
+    frozen; r=$?
+    [ "$r" -eq 2 ] && return 2
+    [ "$r" -eq 0 ] && { RH="the switch branches are frozen by the passing rehearsal (H8 step 6): nothing is lifted on them until it runs again"; return 0; }
+    for t in $sw; do
+      on_branch "$t" "$built"; r=$?
+      [ "$r" -eq 2 ] && return 2
+      [ "$r" -eq 0 ] || late="$late #$t"
+    done
+    [ -z "$late" ] || { RH="it merges with the switch release, and these are not on $built yet:$late"; return 0; }
+    why="#${sw// /, #} on $built"
+  fi
   for t in $rel; do
-    on_live "$t"; r=$?
+    on_branch "$t" "$LIVE_BRANCH"; r=$?
     [ "$r" -eq 2 ] && return 2
     [ "$r" -eq 0 ] || late="$late #$t"
   done
   [ -z "$late" ] || { RH="it starts after release, and these are not on $LIVE_BRANCH yet:$late"; return 0; }
-  if [ "$DRY" = 1 ]; then echo "would lift $RELEASE_HOLD from #$n — #${rel// /, #} on $LIVE_BRANCH"
+  [ -z "$rel" ] || why="${why:+$why; }#${rel// /, #} on $LIVE_BRANCH"
+  if [ "$DRY" = 1 ]; then echo "would lift $RELEASE_HOLD from #$n — $why"
   else
     "$GH" issue edit "$n" --repo "$REPO_SLUG" --remove-label "$RELEASE_HOLD" >/dev/null 2>&1 || { RH="$RELEASE_HOLD could not be lifted"; return 0; }
-    "$GH" issue comment "$n" --repo "$REPO_SLUG" --body "**Released:** every step it starts after is on $LIVE_BRANCH (#${rel// /, #}), so $RELEASE_HOLD is lifted." >/dev/null 2>&1 || true
-    echo "lifted $RELEASE_HOLD from #$n — #${rel// /, #} on $LIVE_BRANCH"
+    "$GH" issue comment "$n" --repo "$REPO_SLUG" --body "**Released:** every step it waits for is where it must be ($why), so $RELEASE_HOLD is lifted.${built:+ Open the pull request against \`$built\`.}" >/dev/null 2>&1 || true
+    echo "lifted $RELEASE_HOLD from #$n — $why"
   fi
   # The hold is gone (or would be): the rest of the pass reads the ticket without it.
   WAITMETA=$(awk -F'\t' -v OFS='\t' -v n="$n" -v h="$RELEASE_HOLD" '$1 == n { k = split($3, a, ","); o = ""; for (i = 1; i <= k; i++) if (a[i] != h) o = o (o == "" ? "" : ",") a[i]; $3 = o } { print }' <<<"$WAITMETA")
@@ -284,7 +320,12 @@ EDGES=""   # <waiter> <open ticket it waits on>, split parts in their parent's p
 while IFS=$'\t' read -r n bl; do
   [ -n "${n:-}" ] || continue
   open=""; unmerged=""
+  # A switch ticket merges into its switch branch, not develop: its wait is read from that branch
+  # (release_held), never as a plain need, so a step built on the switch branch is not held for
+  # an issue that only closes when the switch release reaches develop.
+  swn=$(awk -F'\t' -v n="$n" '$1 == n { print $5; exit }' <<<"$WAITMETA")
   for b in $bl; do
+    case " $swn " in *" $b "*) continue ;; esac
     LEAVES=""; landed "$b"; r=$?
     for l in $LEAVES; do EDGES="$EDGES$n $l"$'\n'; done
     case $r in
