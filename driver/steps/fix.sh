@@ -605,6 +605,9 @@ $proofnote"
   [ -z "$basenote" ] || blockers="$blockers
 
 $basenote"
+  ! driver_fix_all_open "$t" || blockers="$blockers
+
+ON THIS TICKET a Major or a Minor in a file this change touches is not deferrable, merge first or not: fix each one here. One you defer stops the run for a person."
   driver_fact_put "$t" fix BLOCKERS "$blockers"
   local pa="$d/steps/pm-answers.json"
   _driver_fix_pm_answers "$t" "$pa"
@@ -753,7 +756,8 @@ EOB
   # MERGE FIRST: ONLY A CRITICAL PARKS. A Major the fix round could not fix here (it needs a
   # schema change the spec rules out, say) is filed as a fix-after-merge follow-up, or dropped
   # with a note on a ticket that is itself one, and the change ships. Two parked on it by hand.
-  if [ "${left:-[]}" != "[]" ] && driver_merge_first; then
+  # Not on a review.fixAllInChangeLabels ticket: there a finding in the change is never dropped.
+  if [ "${left:-[]}" != "[]" ] && driver_merge_first && ! driver_fix_all_in_change "$t"; then
     left=$(_driver_fix_mf_file_deferred "$t" "$review" "$left" "$fround")
   fi
   if [ "${left:-[]}" != "[]" ]; then

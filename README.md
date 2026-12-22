@@ -719,8 +719,21 @@ file the change itself touched (its reviewed diff) is fixed in that
 change, in its one fix round, never filed: merge first included. `_driver_review_same_change`
 marks it `sameChange`, which `driver_blocking_select` blocks in any round, and the fix step may
 not defer it. Where only Critical and Major block (a second review after the fix round touched
-new code, a tooling or a quick change) a Major alone is held there. A finding in a file the change did not touch goes to the
+new code, a tooling or a quick change) a Major alone is held there, unless the ticket
+wears a label in `review.fixAllInChangeLabels` (below). A finding in a file the change did not touch goes to the
 nightly sweep's queue, never a ticket; a Critical blocks as before.
+
+**Every finding fixed in the change, for listed work.** `review.fixAllInChangeLabels` (a list
+of ticket label names, default none; read off the trunk's config, like the release switch)
+holds a ticket wearing any of them to a stricter rule: a Minor, as well as a Major, the review
+finds in a file the change touched is `sameChange` in every round and on every route (full,
+tooling, quick), merge first included. It stays bounded: `review.maxRounds` is unchanged, so
+the last allowed review's findings get one fix round and no third review; a finding that round
+defers or leaves unanswered parks the ticket, and neither merge first's drop nor a standard
+answer carries the run past it. Nits are still dropped, and a finding outside the change still
+goes to the sweep. Labels that cannot be read count as worn. It does not reach a ticket
+`release.reviewPriorities` leaves unreviewed, nor a `review.attest` reviewer's own findings.
+No key, or an empty list, is exactly as before.
 
 **Checks that warn until the release** (owner call 2026-10-21). `release.nonBlockingChecks`
 in harness.json lists check names (a run's name, a status context, or
