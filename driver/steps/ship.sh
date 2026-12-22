@@ -413,7 +413,8 @@ _driver_ship_push_to_fix() {
 
 # _driver_ship_tier_line <ticket> <tier> <why> — "Change tier: …", the process this build took.
 _driver_ship_tier_line() {
-  local p; p=$(driver_state_get "$1" tier_promoted 2>/dev/null)
+  local p all="" only="only Critical and Major block"; p=$(driver_state_get "$1" tier_promoted 2>/dev/null)
+  ! driver_fix_all_in_change "$1" || { all=1; only="a Critical, a Major, and a Minor in the files of this change block"; }
   case "$2" in
     screen)
       if [ "$(driver_state_get "$1" screen_route 2>/dev/null)" = baseline ]; then
@@ -422,10 +423,11 @@ _driver_ship_tier_line() {
         printf 'Change tier: screen — %s. Picture, compare, CI evidence, design critic and sign-off apply.' "$3"
       fi ;;
     backend) printf 'Change tier: backend — %s. Full build and review; no picture, compare, evidence or design critic, and no sign-off hold.' "$3" ;;
-    tooling) printf 'Change tier: tooling — %s. Checks, CI and one review round where only Critical and Major block; no design steps, no hold.' "$3" ;;
+    tooling) printf 'Change tier: tooling — %s. Checks, CI and one review round where %s; no design steps, no hold.' "$3" "$only" ;;
   esac
   [ -z "$p" ] || printf ' Promoted from %s when a later push changed a screen.' "$p"
   driver_merge_first && printf ' Merge first until the release (release.mergeFirst): no hold, no wait for CI shots or picture parity; only a Critical and a finding in the files of this change block; nothing is filed as a ticket.'
+  [ -z "$all" ] || printf ' Fixed in this change (review.fixAllInChangeLabels): every Major and Minor the review finds in the files of this change blocks, in every round.'
   printf '\n'
 }
 
@@ -435,7 +437,9 @@ _driver_ship_tier_line() {
 _driver_ship_deferred() {
   local f; f="$(driver_state_dir "$1")/steps/review.deferred.jsonl"
   [ -s "$f" ] || return 0
-  if driver_merge_first; then
+  if driver_fix_all_in_change "$1"; then
+    printf '## Review findings, deferred\nOn this ticket a Critical, and every Major and Minor the review finds in the files of this change, block in every round. Not blocking:\n'
+  elif driver_merge_first; then
     printf '## Review findings, deferred\nMerge first until the release: only a Critical blocks. Not blocking:\n'
   else
     printf '## Minor, deferred\nFound in a review round where only Critical and Major block. Not blocking:\n'

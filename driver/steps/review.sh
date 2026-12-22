@@ -182,7 +182,7 @@ Read the rest in the worktree — do NOT review the part above as if it were the
     driver_say "   review: round $((round + 1)) of $maxr — ${again#run }"
     diff="$diff
 
-[ROUND $((round + 1)): only $(driver_blocking_grades 2) block. ${again#run }]"
+[ROUND $((round + 1)): only $(driver_blocking_grades 2) block$(! driver_fix_all_in_change "$t" || printf ', and on this ticket every major and minor in a file this change touches does too: report each one'). ${again#run }]"
   fi
   # THE BUILD IS HELD TO ITS SCREEN CHECKLIST, written up front by the plan or quick step.
   local scl; scl=$(driver_state_get "$t" screen_checklist)
@@ -732,7 +732,9 @@ _driver_review_to_sweep() {
 # spawned 24 findings over 8 follow-up PRs, all in the same four files. Such a finding is
 # marked sameChange, which driver_blocking_select blocks in any round and under merge first.
 # Graded as a later round (a second review, a tooling or a quick change: only Critical
-# and Major block there) a Major alone is marked. Every finding in a file this change
+# and Major block there) a Major alone is marked, unless the ticket wears a label in
+# review.fixAllInChangeLabels: then a Minor is too, in every round and on every route
+# (driver_fix_all_in_change). Every finding in a file this change
 # touched is marked inChange: one that does not block is dropped, never sent to the sweep
 # (_driver_review_defer), which takes only what lies outside the change.
 _driver_review_same_change() {
@@ -740,7 +742,7 @@ _driver_review_same_change() {
   shift 4
   own=$(git -C "$wt" diff --name-only "$@" 2>/dev/null | sed '/^$/d' | jq -Rsc 'split("\n") | map(select(length > 0))')
   [ -n "$own" ] && [ "$own" != "[]" ] || return 0
-  if [ "$round" -le 1 ]; then grades="major minor"; else grades="major"; fi
+  if [ "$round" -le 1 ] || driver_fix_all_in_change "$t"; then grades="major minor"; else grades="major"; fi
   jq --argjson own "$own" --arg gs "$grades" '.findings = [(.findings // [])[]
       | (.grade // "") as $g | ((.file // "") | tostring | sub("^\\./"; "") | sub(":[0-9]+$"; "")) as $p
       | if ($own | index($p)) == null then .
@@ -789,6 +791,8 @@ _driver_review_hold_signed() {
   local must polish minors
   must=$(driver_blocking_grades 2)
   polish=$(driver_blocking_grades "$(driver_state_count "$t" review)" | tr ' ' '\n' | grep -vxF -f <(printf '%s\n' $must) | tr '\n' ' ' | sed 's/ $//')
+  # On a review.fixAllInChangeLabels ticket no own-file Minor is dropped: it is the owner's, as a Major is.
+  ! driver_fix_all_open "$t" || polish=""
   minors=$(jq -c --argjson s "$screens" --arg p "$polish" '[.findings[]? | select((.grade // "") as $g | ($p | split(" ")) | index($g)) | select((.file // "") as $x | $s | index($x))]' "$f")
   if [ -n "$polish" ] && [ "$(printf '%s' "$minors" | jq length)" -gt 0 ]; then
     printf '%s' "$minors" | jq '{verdict: "BLOCKED", findings: [.[] | del(.sameChange)]}' > "$f.signed"

@@ -1154,6 +1154,34 @@ driver_merge_first() {
   command -v release_merge_first >/dev/null 2>&1 && release_merge_first
 }
 
+# driver_fix_all_in_change <ticket> — 0 when the ticket wears a label the project lists in
+# review.fixAllInChangeLabels: a Major or a Minor in a file its change touched is fixed in
+# that change in EVERY review round and on every route, merge first included. No key, or an
+# empty list, is off and reads nothing from GitHub. Read off the trunk's config as the
+# release switch is. Labels that cannot be read count as worn: one more fix round is
+# cheaper than a finding shipped unsaid.
+driver_fix_all_in_change() {
+  local cfg="" want have
+  command -v _release_cfg >/dev/null 2>&1 && cfg=$(_release_cfg)
+  [ -n "$cfg" ] || cfg="${HARNESS_CFG:-}"
+  [ -n "$cfg" ] && [ -f "$cfg" ] || return 1
+  want=$(jq -c '.review.fixAllInChangeLabels // [] | if type == "string" then [.] elif type == "array" then . else [] end
+    | map(strings | select(. != ""))' "$cfg" 2>/dev/null)
+  [ -n "$want" ] && [ "$want" != "[]" ] || return 1
+  have=$(driver_gh_read driver_ticket_view "$1" labels '[.labels[]?.name]' 2>/dev/null) \
+    && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$have" || {
+    driver_say "   review: #$1's labels could not be read, so it is held to review.fixAllInChangeLabels" >&2; return 0; }
+  jq -en --argjson w "$want" --argjson h "$have" 'any($w[]; . as $x | $h | index([$x]) != null)' >/dev/null 2>&1
+}
+
+# driver_fix_all_open <ticket> — 0 when such a ticket's review still holds a finding in the
+# change's own files. The fix and ship steps' refusals over one park (build-ticket): a
+# merge-first standard answer never carries the run past it.
+driver_fix_all_open() {
+  jq -e 'any(.findings[]?; .sameChange == true and (.grade // "") != "nit")' "$(driver_state_dir "$1")/steps/review.json" >/dev/null 2>&1 \
+    && driver_fix_all_in_change "$1"
+}
+
 # driver_blocking_select [round] — the jq selector for a finding whose grade blocks in
 # that round. Every step reads this; a literal copy is refused by
 # tests/blocking-grades.test.sh.
