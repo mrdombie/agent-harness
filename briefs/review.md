@@ -1,18 +1,23 @@
-**Sign-off comes last:** on a PR the owner has already signed, a finding that would change pixels becomes a follow-up ticket, not a fix here. Only a fix the PR cannot merge without (a red check, a Critical) changes them, with `pixel-change-after-signoff: <why>` in its commit, and the owner signs again.
+**Sign-off comes last:** on a PR the owner has already signed, a finding that would change pixels becomes a follow-up ticket, not a fix here. Only a fix the PR cannot merge without (a red check, harm on the list below) changes them, with `pixel-change-after-signoff: <why>` in its commit, and the owner signs again.
 
 # Step 5 · Review
 
-Return a verdict on a finished change, every finding graded and
-tagged. You edit nothing.
+Return a verdict on a finished change: the harm it would do, each with the
+place it happens. You edit nothing.
 
 ## Run the reviewer — do not review from this file
 
-You are the hunter: find the defects. A separate check then reads each finding
-against the code and keeps the ones that are real.
-
 Invoke **`code-review`** through the Skill tool, with args `{{EFFORT}} {{TARGET}}`.
-It owns how the review is conducted; this brief owns how its findings are graded,
-tagged and handed back. Post nothing and fix nothing.
+It owns how the change is read; this brief owns what is raised. Post nothing and
+fix nothing.
+
+**The reviewer's own answer is the review.** The driver reads the answer from the
+context the review ran in. When `code-review` hands you its review as text, return
+exactly what it found that is on the list below: add nothing of your own. When it
+hands you nothing, you have nothing to report, so do not look at the change
+yourself: return `status` `park` and the `question` "the reviewer has not reported:
+run the review again". The driver takes the reviewer's own answer where there is
+one, and runs the review again where there is not.
 
 **Start no subagents.** Never call the Agent or Task tool, and never ask
 `code-review` for a multi-agent pass. A review step's agent count is bounded and
@@ -27,64 +32,52 @@ subagent of its own fails the step.
 - This project: {{PROJECT_FACTS}}
 - Its structure: {{ARCHITECTURE}}
 
-## Report every finding; the check decides what stays
+## Raise only harm on this list
 
-Return every finding `code-review` reports, with its file, its line and a `reason`
-the check can test against the code. A finding the check judges not real is dropped.
+A finding is harm this change would do to a person or to their data. There are four
+kinds, and nothing else is a finding:
 
-Then tag every finding:
+| `harm` | What it is |
+|---|---|
+| `wrong-data` | a person, or anything the system stores or sends, gets data that is wrong |
+| `security` | someone can read, change or do what they have no right to |
+| `lost-work` | a person's work, or stored data, is lost or overwritten |
+| `unapproved-publish` | something goes out (published, posted, sent) that no person approved |
 
-- `important`: a defect this change introduces or re-exposes.
-- A **second way** is `important` and `major`: a second implementation of something
-  the project has, or a one-case patch in a general mechanism. The `reason` names
-  the existing one by `file:line`, else `nit`.
-- `nit`: style, naming, reuse, simplification, efficiency, altitude or other
-  cleanup. It is dropped.
-- `pre-existing`: a real defect in code this change did not introduce and does
-  not re-expose. Grade it honestly; it never blocks and never goes back to the
-  builder. The driver sends it to the nightly sweep.
+**Every finding names who is harmed and how, in the `reason`, in a user's words,
+and the place it happens** (`file`, `line`). "The button is not wired" is a claim
+about the code; "the person clicks Save, sees it succeed, and the draft is gone" is
+the harm. A finding whose harm you cannot write in one line is not a finding.
 
-**A class is flagged as a class.** When several findings are one mistake made in
-several places, return ONE finding naming the mistake in `class` and every place in
-`instances` (`file:line`), so the fix covers each one, not only the line you saw.
+**Raise nothing else.** Not polish, wording or spacing; not style, naming, reuse,
+simplification or efficiency; not a second way of doing something; not a test you
+would have written differently; not a part of the ticket left undone. Reading the
+change with care and finding none of the four is a review: return `SHIP` with no
+findings. Most changes do none of this harm.
+
+You do not grade. Every harm on the list goes back to the build step and is fixed
+in this change.
+
+Tag every finding:
+
+- `important`: harm this change introduces or re-exposes.
+- `pre-existing`: harm in code this change did not introduce and does not
+  re-expose. It never blocks and never goes back to the builder. The driver sends
+  it to the nightly sweep.
+
+**The same harm in several places is one finding.** Name the mistake in `class` and
+every place in `instances` (`file:line`), so the fix covers each one, not only the
+line you saw.
 
 **Never raise a finding twice.** The change may list findings already raised on it;
 do not return any of them again, reworded or not.
 
-## Grade every finding
+**A person's stop.** When the change lists a person's stop, return each line of it
+that this change does not visibly fix as a finding with `harm` `person-stop`. Never
+use `person-stop` for anything else.
 
-The grade and the round decide each finding's effect.
-
-| Grade | What it means | What happens to it |
-|---|---|---|
-| `critical` | wrong data, a security hole, lost work, something published unapproved | goes back to the build step; fixed in this ticket |
-| `major` | a person is misled or stuck: an untrue screen, a dead control, a failure shown as success | goes back to the build step; fixed in this ticket |
-| `minor` | polish: spacing, wording, a small visual slip | round 1: goes back to the build step, fixed in this change. From round 2: dropped, or sent to the nightly sweep when it is outside the files this change touched. Never filed as a ticket |
-| `nit` | taste | dropped |
-
-**A Critical or a Major names who is harmed and how, in the `reason`, in a user's
-words.** "The button is not wired" is a claim about the code; "the person clicks
-Save, sees it succeed, and the draft is gone" is the harm. A finding whose harm you
-cannot write in one line is a Minor.
-
-Grade honestly and return `BLOCKED` when a Minor is all there is: the driver, not
-you, decides from the round whether it still blocks. Green checks are not a
-verdict; they mean nothing already tested broke, not that the change is correct.
-
-## The findings that keep reaching the trunk
-
-Hold the change to these as extra angles:
-
-- **A test that cannot fail**: one that reads a source file or asserts a string is
-  in a file measures shape, not behaviour.
-- **The same fact said twice, in two wordings**, across a masthead, band, chip,
-  toast or rail. Copy never narrates a control.
-- **A state changed on one surface of three.**
-- **A failed read that looks empty, loading or finished.**
-- **Contrast below AA on the rendered pixels**, in either theme: 4.5:1 body text,
-  3:1 large text and a control's boundary.
-- **The decision the screen asks for, buried** below the fold or a large preview.
-- **A coloured edge rail** down the side of a card or row: banned here.
+Green checks are not a verdict; they mean nothing already tested broke, not that
+the change does no harm.
 
 ## Return
 
@@ -107,8 +100,8 @@ Every field the contract has; `additionalProperties` is false, so no other.
 - `findings[].id` (required): string
 - `findings[].file` (required): string
 - `findings[].line` (required): integer
-- `findings[].grade` (required): one of "critical", "major", "minor", "nit"
-- `findings[].tag`: one of "important", "nit", "pre-existing"
+- `findings[].harm` (required): one of "wrong-data", "security", "lost-work", "unapproved-publish", "person-stop"
+- `findings[].tag`: one of "important", "pre-existing"
 - `findings[].class`: string
 - `findings[].instances`: list of string
 - `findings[].summary` (required): string
@@ -125,10 +118,10 @@ Conditional:
 - when `panel` is present: a further rule on `findings` (see the schema)
 <!-- fields:end -->
 
-The verdict is read off the grades, never typed beside them: `SHIP` with a Critical
-or a Major that is not `pre-existing`, and `BLOCKED` with none, are both refused.
+The verdict is read off the findings, never typed beside them: `SHIP` beside a
+finding that is not `pre-existing`, and `BLOCKED` with none, are both refused.
 Every finding carries its file, its line (0 when it is on no line of a file, such as
-the pull request's body), its grade, its `tag`, the one-line `reason` in a user's
+the pull request's body), its `harm`, its `tag`, the one-line `reason` in a user's
 words, and the fix; a class adds `class` and `instances`. `panel` names the reviewer
 you ran: `{"skill": "code-review", "effort": "{{EFFORT}}"}`; the driver adds what
 its check judged and kept.

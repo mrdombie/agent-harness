@@ -60,7 +60,10 @@ if suite_case "labelled, a later round: an own-file Minor blocks and is not defe
   want "labelled, merge first: the own-file Minor is fixed here" "$STRICT" "$R"
   want "  the Nit neither blocks nor is noted"  "nit" "$(jq -r '[.findings[] | select(.grade == "nit" and (.sameChange // false) == false) | .id] | join(",")' "$(st 801)/review.json")"
   want_in "  the count of what blocks is one"   'review round 2 of 2: 1 blocking' "$OUT"
-  want_in "  the reviewer was told Minors count" 'every major and minor in a file this change touches does too' "$(tr '\n' ' ' < "$FIX/claude-stdin-review.txt")"
+  # The reviewer raises only harm on the contract's closed list and does not grade, so it is
+  # told nothing about which grades block: what a labelled ticket holds is decided here, on
+  # the driver's side, from the answer.
+  want_not_in "  the reviewer is told nothing about grades" 'every major and minor' "$(tr '\n' ' ' < "$FIX/claude-stdin-review.txt")"
   later 802 key "$S"
   want "labelled, merge first off: the same"    "$STRICT" "$R"
 fi

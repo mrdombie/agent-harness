@@ -15,7 +15,7 @@
       "id": "f1",
       "file": "src/queue/panel.tsx",
       "line": 142,
-      "grade": "major",
+      "harm": "wrong-data",
       "tag": "style",
       "class": "a failed read shown as empty",
       "instances": [

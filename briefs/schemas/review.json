@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "review step answer",
-  "description": "A verdict, and every finding behind it, each carrying the grade that decides what it costs. Critical, Major and Minor send the work back and are fixed in this change; from review round 2 the driver drops each Minor (or sends it to the nightly sweep when it is outside the files this change touched) instead; a Nit is dropped. A finding tagged pre-existing is in code this change did not introduce: it never blocks and never goes back to the builder; the driver hands it to the nightly sweep. The verdict is read off the grades, never typed beside them: SHIP with a Critical, Major or Minor that is not pre-existing, and BLOCKED with none, are both refused.",
+  "description": "A verdict, and the harm behind it. The reviewer raises only harm from one closed list: wrong data, a security hole, lost work, something published unapproved. Each finding names which, and the place it happens. Nothing else is a finding: not polish, not taste, not a cleanup, not a second way of doing something. The reviewer does not grade; every harm on the list goes back to the build step and is fixed in this change. A finding tagged pre-existing is harm in code this change did not introduce: it never blocks and never goes back to the builder; the driver hands it to the nightly sweep. The verdict is read off the findings, never typed beside them: SHIP beside a finding that is not pre-existing, and BLOCKED with none, are both refused.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -75,7 +75,7 @@
       }
     },
     "findings": {
-      "description": "Everything this review raised, at every grade. One list, because the grade already says what each one costs — a second list saying the same thing is a second place for the two to disagree.",
+      "description": "The harm this review raised, and nothing else. A change that does none of the harm on the list has no findings.",
       "type": "array",
       "items": {
         "type": "object",
@@ -84,7 +84,7 @@
           "id",
           "file",
           "line",
-          "grade",
+          "harm",
           "summary",
           "reason",
           "fix"
@@ -99,29 +99,29 @@
             "minLength": 1
           },
           "line": {
-            "description": "The line the finding is on. 0 when it is on no line of a file: the pull request's body, a file that is missing.",
+            "description": "The line the harm happens on. 0 when it is on no line of a file: the pull request's body, a file that is missing.",
             "type": "integer",
             "minimum": 0
           },
-          "grade": {
-            "description": "critical: wrong data, a security hole, lost work, something published unapproved. major: a person is misled or stuck — an untrue screen, a dead control, a failure shown as success. minor: polish — spacing, wording, a small visual slip. nit: taste.",
+          "harm": {
+            "description": "Which harm on the closed list this is. wrong-data: a person, or anything the system stores or sends, gets data that is wrong. security: someone can read, change or do what they have no right to. lost-work: a person's work, or stored data, is lost or overwritten. unapproved-publish: something goes out (published, posted, sent) that no person approved. person-stop: a person stopped this change and what they named still stands; raised only when the change you were given lists a person's stop. Anything that is none of these is not a finding.",
             "enum": [
-              "critical",
-              "major",
-              "minor",
-              "nit"
+              "wrong-data",
+              "security",
+              "lost-work",
+              "unapproved-publish",
+              "person-stop"
             ]
           },
           "tag": {
-            "description": "important: a defect this change introduces or re-exposes. nit: taste, style or cleanup, always graded nit and dropped. pre-existing: a defect in code this change did not introduce; it never blocks, never goes back to the builder and is never filed as a ticket: the driver sends it to the nightly sweep.",
+            "description": "important: harm this change introduces or re-exposes. pre-existing: harm in code this change did not introduce; it never blocks, never goes back to the builder and is never filed as a ticket: the driver sends it to the nightly sweep.",
             "enum": [
               "important",
-              "nit",
               "pre-existing"
             ]
           },
           "class": {
-            "description": "When the finding is a class of mistake rather than one slip, the class in a few words. The fix step fixes every instance, not only this line.",
+            "description": "When the same harm is done in several places, the mistake in a few words. The fix step fixes every instance, not only this line.",
             "type": "string",
             "minLength": 1
           },
@@ -138,7 +138,7 @@
             "minLength": 1
           },
           "reason": {
-            "description": "One line, in a user's words, saying why this grade. A Critical or a Major names who is harmed and how; a grade with no harm behind it is a Minor wearing a blocker's label.",
+            "description": "One line, in a user's words: who is harmed and how. \"The button is not wired\" is a claim about the code; \"the person clicks Save, sees it succeed, and the draft is gone\" is the harm. A finding whose harm cannot be written in one line is not a finding.",
             "type": "string",
             "minLength": 1
           },
@@ -146,28 +146,7 @@
             "type": "string",
             "minLength": 1
           }
-        },
-        "allOf": [
-          {
-            "if": {
-              "required": [
-                "tag"
-              ],
-              "properties": {
-                "tag": {
-                  "const": "nit"
-                }
-              }
-            },
-            "then": {
-              "properties": {
-                "grade": {
-                  "const": "nit"
-                }
-              }
-            }
-          }
-        ]
+        }
       }
     },
     "question": {
@@ -215,18 +194,6 @@
               "type": "array",
               "contains": {
                 "type": "object",
-                "required": [
-                  "grade"
-                ],
-                "properties": {
-                  "grade": {
-                    "enum": [
-                      "critical",
-                      "major",
-                      "minor"
-                    ]
-                  }
-                },
                 "not": {
                   "required": [
                     "tag"
@@ -260,18 +227,6 @@
             "type": "array",
             "contains": {
               "type": "object",
-              "required": [
-                "grade"
-              ],
-              "properties": {
-                "grade": {
-                  "enum": [
-                    "critical",
-                    "major",
-                    "minor"
-                  ]
-                }
-              },
               "not": {
                 "required": [
                   "tag"

@@ -3,8 +3,9 @@
 # each screen state it touches handles loading, failed, a retry in flight, empty and
 # phone width (the owner, 2026-10-23: ~38 of 64 Majors since 22 Oct were a person misled
 # or stuck in exactly those states). A plan or quick answer without it is sent back
-# once; the review is handed the lines to hold the shipped code to. A change that
-# touches no screen is never asked.
+# once. The build session is handed the plan, checklist included, and builds each state
+# to it; the review is not handed it (it raises only harm on its closed list). A change
+# that touches no screen is never asked.
 # Run: bash "$0"
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/tests/lib/suite.sh" || exit 1
@@ -38,7 +39,7 @@ want "the plan finishes"                       "0" "$rc"
 want "it was asked twice"                      "2" "$(calls)"
 want_in "the second ask names what is missing" 'SENT BACK ONCE: this change touches a screen \(components/Card.tsx\)' "$(cat "$FIX/claude-stdin-plan.txt")"
 want_in "and the run says so"                  'wrote no screen checklist — asked once more' "$out"
-want_in "the checklist is on the record"       'Checking… on the button' "$(driver_state_get 201 screen_checklist)"
+want_in "the checklist is in the plan the build session is handed" 'Checking… on the button' "$(jq -c '.screenChecklist' "$(driver_state_dir 201)/steps/plan.json")"
 
 echo "--- still missing: it goes on, warned, never a third ask ---"
 fix_issue 202 OPEN "status:claimed"; driver_state_init 202 --worktree "$REPO"; : > "$CLAUDE_LOG"
@@ -54,7 +55,7 @@ fix_ai plan "$(plan lib/api.ts)" superpowers:writing-plans
 rc=0; out=$(driver_step_plan 203 2>&1) || rc=$?
 want "the plan finishes"                       "0" "$rc"
 want "asked once"                              "1" "$(calls)"
-want "nothing on the record"                   "" "$(driver_state_get 203 screen_checklist)"
+want "its plan carries none"                   "0" "$(jq -r '(.screenChecklist // []) | length' "$(driver_state_dir 203)/steps/plan.json")"
 
 echo "--- a plan with its checklist is asked once ---"
 fix_issue 204 OPEN "status:claimed"; driver_state_init 204 --worktree "$REPO"; : > "$CLAUDE_LOG"
@@ -62,18 +63,14 @@ fix_ai plan "$(plan app/settings/page.tsx "$list")" superpowers:writing-plans
 driver_step_plan 204 >/dev/null 2>&1
 want "asked once"                              "1" "$(calls)"
 
-echo "--- the review is handed the checklist to hold the code to ---"
+echo "--- the review is not handed the checklist: it raises only harm on its closed list ---"
 git -C "$REPO" worktree add -q "$FIX/wt5" -b tkt-205/work develop
 mkdir -p "$FIX/wt5/components"; printf 'x\n' > "$FIX/wt5/components/Card.tsx"; git -C "$FIX/wt5" add -A; git -C "$FIX/wt5" commit -qm "feat: card"
 driver_state_init 205 --worktree "$FIX/wt5" --branch tkt-205/work; fix_issue 205 OPEN "status:claimed"
-driver_state_set 205 screen_checklist "$list"
+mkdir -p "$(driver_state_dir 205)/steps"; plan components/Card.tsx "$list" > "$(driver_state_dir 205)/steps/plan.json"
 fix_ai review '{"verdict":"SHIP","findings":[]}' superpowers:requesting-code-review
 driver_step_review 205 >/dev/null 2>&1
-sent=$(cat "$FIX/claude-stdin-review.txt")
-want_in "the reviewer sees the checklist"      'SCREEN CHECKLIST the plan committed to' "$sent"
-want_in "line by line"                         'the voice card: loading — a skeleton.*retry in flight — Checking… on the button' "$sent"
-driver_state_init 206 --worktree "$FIX/wt5" --branch tkt-205/work; fix_issue 206 OPEN "status:claimed"
-driver_step_review 206 >/dev/null 2>&1
-want_not_in "no checklist, no extra text"      'SCREEN CHECKLIST' "$(cat "$FIX/claude-stdin-review.txt")"
+want_not_in "no checklist in what the reviewer is sent" 'SCREEN CHECKLIST' "$(cat "$FIX/claude-stdin-review.txt")"
+want_not_in "nor any of its lines"             'Checking… on the button' "$(cat "$FIX/claude-stdin-review.txt")"
 
 suite_end "$FAILED"

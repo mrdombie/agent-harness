@@ -11,7 +11,7 @@
       "id": "f1",
       "file": "src/queue/panel.tsx",
       "line": 142,
-      "grade": "critical",
+      "harm": "wrong-data",
       "summary": "the failed state renders the empty copy",
       "fix": "branch on state === 'failed' and render the retry row"
     }

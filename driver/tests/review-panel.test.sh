@@ -5,8 +5,9 @@
 # step. Only when it raised a finding that is not a nit, ONE check session (Read, Grep and Glob
 # only, at review.checkEffort, default medium) judges each finding real or not real, and a
 # finding judged not real is dropped. A check that answers nothing usable keeps every finding;
-# review.check false runs no check. Then, as before: a nit is dropped, a pre-existing defect
-# goes to the sweep queue, and no posted finding is raised twice.
+# review.check false runs no check. Then, as before: a pre-existing defect goes to the sweep
+# queue, and no posted finding is raised twice. Every answer here is in the shipped contract:
+# a finding names its harm on the closed list and carries no grade (the driver grades it).
 # Run: bash "$0"
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/tests/lib/suite.sh" || exit 1
@@ -52,14 +53,18 @@ answer() {
       panel: {skill: "code-review", effort: "high"}, findings: $f}'
 }
 # transcript <file> <answer> [extra event…] — what the hunter's session leaves, in the shape
-# measured 2026-11-02 at high: the Skill call, the one task it forks (opened by that call,
-# spawn depth 1), any extra events a case adds, then the answer.
+# the stored review transcripts have: the Skill call, the one task it forks (opened by that
+# call, spawn depth 1), any extra events a case adds, the reviewer's own answer inside that
+# fork, the Skill call's result (no review handed back), then the session's answer.
 transcript() {
   local f="$1" a="$2"; shift 2
   : > "$f"
-  jq -nc '{type:"assistant", message:{content:[{type:"tool_use", id:"toolu_skill", name:"Skill", input:{skill:"code-review", args:"high develop"}}]}}' >> "$f"
+  jq -nc '{type:"assistant", parent_tool_use_id:null, message:{content:[{type:"tool_use", id:"toolu_skill", name:"Skill", input:{skill:"code-review", args:"high develop"}}]}}' >> "$f"
   jq -nc '{type:"system", subtype:"task_started", task_id:"a1", tool_use_id:"toolu_skill", description:"/code-review", spawn_depth:1}' >> "$f"
   local e; for e in "$@"; do printf '%s\n' "$e" >> "$f"; done
+  jq -nc --argjson a "$a" '{type:"assistant", parent_tool_use_id:"toolu_skill", message:{content:[{type:"tool_use", id:"toolu_so", name:"StructuredOutput", input:$a}]}}' >> "$f"
+  jq -nc '{type:"user", parent_tool_use_id:"toolu_skill", message:{content:[{type:"tool_result", tool_use_id:"toolu_so", content:"Structured output provided successfully"}]}}' >> "$f"
+  jq -nc '{type:"user", parent_tool_use_id:null, message:{content:[{type:"tool_result", tool_use_id:"toolu_skill", content:"Skill \"code-review\" completed (forked execution).\n\nResult:\nSkill execution completed"}]}}' >> "$f"
   jq -nc '{type:"system", subtype:"task_notification", task_id:"a1", tool_use_id:"toolu_skill", status:"completed"}' >> "$f"
   jq -nc --arg r "$a" '{type:"result", subtype:"success", is_error:false, result:$r, structured_output:($r | fromjson)}' >> "$f"
 }
@@ -72,12 +77,11 @@ check_says() {
 check_silent() { printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"I could not finish"}' > "$FIX/ai/review-check.jsonl"; }
 fresh() { : > "$CLAUDE_LOG"; : > "$SWEEP_QUEUE"; rm -f "$FIX"/claude-args-*.txt "$FIX/ai/review-check.jsonl"; }
 
-F_A1='{"id":"a1","file":"a.sh","line":1,"grade":"major","tag":"important","summary":"the save is dropped on retry","reason":"a person sees saved and loses the draft","fix":"keep it"}'
-F_B='{"id":"b1","file":"a.sh","line":30,"grade":"major","tag":"important","summary":"the timer may race the retry","reason":"r","fix":"f"}'
-F_NIT='{"id":"n1","file":"a.sh","line":9,"grade":"nit","tag":"nit","summary":"the loop could be a for-of","reason":"cleanup","fix":"f"}'
-F_PRE='{"id":"p1","file":"lib/old.sh","line":9,"grade":"major","tag":"pre-existing","summary":"the old reader drops a 500 as an empty page","reason":"r","fix":"f"}'
-F_MINOR='{"id":"m1","file":"lib/other.sh","line":2,"grade":"minor","tag":"important","summary":"the label is vague","reason":"r","fix":"f"}'
-MIXED="$(answer 1 BLOCKED "[$F_A1,$F_NIT,$F_PRE,$F_B]")"
+F_A1='{"id":"a1","file":"a.sh","line":1,"harm":"lost-work","tag":"important","summary":"the save is dropped on retry","reason":"a person sees saved and loses the draft","fix":"keep it"}'
+F_B='{"id":"b1","file":"a.sh","line":30,"harm":"wrong-data","tag":"important","summary":"the timer may race the retry","reason":"r","fix":"f"}'
+F_PRE='{"id":"p1","file":"lib/old.sh","line":9,"harm":"wrong-data","tag":"pre-existing","summary":"the old reader drops a 500 as an empty page","reason":"r","fix":"f"}'
+F_ELSEWHERE='{"id":"e1","file":"lib/other.sh","line":2,"harm":"security","tag":"important","summary":"the export route skips the owner check","reason":"r","fix":"f"}'
+MIXED="$(answer 1 BLOCKED "[$F_A1,$F_PRE,$F_B]")"
 # The check: a1 and p1 are real, b1 is not.
 J_MIXED='[{"id":"a1","real":true,"reason":"line 1 drops it"},{"id":"p1","real":true,"reason":"the reader returns []"},{"id":"b1","real":false,"reason":"the timer is cancelled before retry starts"}]'
 
@@ -97,20 +101,19 @@ want "the check is handed the hunter's diff"           "$(fact 701 DIFF review)"
 want_in "it is handed the code around each line"       "     1  a" "$(fact 701 FINDINGS review-check)"
 want_in "with the finding's claim"                     "claim: the save is dropped on retry" "$(fact 701 FINDINGS review-check)"
 want_not_in "never the hunter's reasoning"             "a person sees saved and loses the draft" "$(fact 701 FINDINGS review-check)"
-want_not_in "nor its grade"                            "major" "$(fact 701 FINDINGS review-check)"
-want_not_in "a nit is never sent to the check"         "### n1" "$(fact 701 FINDINGS review-check)"
+want_in "and the harm it names"                        "the harm it names: lost-work" "$(fact 701 FINDINGS review-check)"
+want_not_in "nor the grade the driver gave it"         "critical" "$(fact 701 FINDINGS review-check)"
 want "kept: only what the check judged real"           "a1" "$(ids 701)"
 want_in "one line says what the check did"             "review: hunter found 3, check kept 2 \\(dropped 1\\)" "$out"
 want_in "and names what it dropped, and why"           "check dropped b1 a.sh:30 — the timer is cancelled before retry starts" "$out"
 want_in "each session's cost is its own line (hunter)" "review-hunter: [$][0-9]" "$out"
 want_in "each session's cost is its own line (check)"  "review-check: [$][0-9]" "$out"
 want "the panel keeps skill and effort, adds counts"   "code-review high 3/2" "$(jq -r '.panel | "\(.skill) \(.effort) \(.checked)/\(.kept)"' "$(rj 701)")"
-want_in "a nit is still dropped and said"              "1 nit" "$out"
 want "a real pre-existing one is still swept"          "the old reader drops a 500 as an empty page" "$(sweep_ids)"
 want "it names the ticket that found it"               "701" "$(jq -r .ticket "$SWEEP_QUEUE")"
 want "it is not a follow-up ticket"                    "" "$(fu 701)"
 
-echo "--- no finding, or nits alone: the check never runs ---"
+echo "--- no finding: the check never runs ---"
 rp_tree 702; fresh
 hunt "$(answer 1 SHIP '[]')"; check_says "$J_MIXED"
 rc=0; out=$(on driver_step_review 702 2>&1) || rc=$?
@@ -118,11 +121,6 @@ want "a clean review ships"                            "0" "$rc"
 want "exactly one call: the hunter"                    "review" "$(calls)"
 want_in "and the line says no check ran"               "review: hunter found 0, check kept 0 \\(dropped 0\\) — nothing to check" "$out"
 want "the panel says nothing was checked"              "0/0" "$(jq -r '.panel | "\(.checked)/\(.kept)"' "$(rj 702)")"
-rp_tree 703; fresh
-hunt "$(answer 1 SHIP "[$F_NIT]")"; check_says "$J_MIXED"
-rc=0; out=$(on driver_step_review 703 2>&1) || rc=$?
-want "a nit alone ships"                               "0" "$rc"
-want "and costs no check"                              "review" "$(calls)"
 
 echo "--- a check that answers nothing usable keeps the hunter's findings (fail safe) ---"
 rp_tree 704; fresh
@@ -193,8 +191,8 @@ hunt "$(answer 1 BLOCKED "[$F_A1]")"
 off driver_step_review 710 >/dev/null 2>&1
 want "the posted ledger holds it"                      "a.sh|the save is dropped on retry" "$(jq -r .key "$(driver_state_dir 710)/steps/review.posted.jsonl")"
 printf 'z\n' > "$FIX/rp710/z.sh"; git -C "$FIX/rp710" add -A; git -C "$FIX/rp710" commit -qm "fix: z"; driver_state_bump 710 fix
-again='{"id":"g1","file":"./a.sh","line":7,"grade":"major","tag":"important","summary":"The save is dropped on RETRY.","reason":"r","fix":"f"}'
-fresh_one='{"id":"g2","file":"z.sh","line":1,"grade":"major","tag":"important","summary":"the new helper swallows the error","reason":"r","fix":"f"}'
+again='{"id":"g1","file":"./a.sh","line":7,"harm":"lost-work","tag":"important","summary":"The save is dropped on RETRY.","reason":"r","fix":"f"}'
+fresh_one='{"id":"g2","file":"z.sh","line":1,"harm":"wrong-data","tag":"important","summary":"the new helper swallows the error","reason":"r","fix":"f"}'
 hunt "$(answer 2 BLOCKED "[$again,$fresh_one]")"
 rc=0; out=$(off driver_step_review 710 2>&1) || rc=$?
 want "round 2 still blocks on the fresh one"           "30" "$rc"
@@ -213,29 +211,29 @@ want "and is still on the answer"                      "a1" "$(ids 711)"
 
 echo "--- a class already raised does not block again ---"
 rp_tree 712; fresh
-cls='{"id":"c1","file":"a.sh","line":1,"grade":"major","tag":"important","class":"a failed read shown as empty","instances":["a.sh:1","b.sh:4"],"summary":"the queue shows empty on a failed read","reason":"r","fix":"f"}'
+cls='{"id":"c1","file":"a.sh","line":1,"harm":"wrong-data","tag":"important","class":"a failed read shown as empty","instances":["a.sh:1","b.sh:4"],"summary":"the queue shows empty on a failed read","reason":"r","fix":"f"}'
 hunt "$(answer 1 BLOCKED "[$cls]")"
 off driver_step_review 712 >/dev/null 2>&1
 printf 'z\n' > "$FIX/rp712/z.sh"; git -C "$FIX/rp712" add -A; git -C "$FIX/rp712" commit -qm "fix: z"; driver_state_bump 712 fix
-cls2='{"id":"c2","file":"z.sh","line":3,"grade":"major","tag":"important","class":"A failed read shown as empty","summary":"the rail shows empty on a failed read","reason":"r","fix":"f"}'
+cls2='{"id":"c2","file":"z.sh","line":3,"harm":"wrong-data","tag":"important","class":"A failed read shown as empty","summary":"the rail shows empty on a failed read","reason":"r","fix":"f"}'
 hunt "$(answer 2 BLOCKED "[$cls2]")"
 rc=0; off driver_step_review 712 >/dev/null 2>&1 || rc=$?
 want "the class already raised does not block again"   "0" "$rc"
 
-echo "--- grade effects stand: under merge first a kept Minor elsewhere goes to the sweep, never a ticket ---"
+echo "--- harm is harm wherever it is: under merge first, one this change causes in a file it did not touch still goes back ---"
 rp_tree 713; fresh
-hunt "$(answer 1 BLOCKED "[$F_MINOR]")"; check_says '[{"id":"m1","real":true,"reason":"the label says Go"}]'
+hunt "$(answer 1 BLOCKED "[$F_ELSEWHERE]")"; check_says '[{"id":"e1","real":true,"reason":"the route reads the id off the query"}]'
 rc=0; out=$(on driver_step_review 713 2>&1) || rc=$?
-want "a Minor in a file the change did not touch ships" "0" "$rc"
+want "it goes back to fix"                             "30 e1" "$rc $(ids 713)"
 want "it was checked"                                  "review review-check" "$(calls)"
+want "the driver graded it"                            "critical" "$(jq -r '.findings[0].grade' "$(rj 713)")"
 want "and is filed nowhere"                            "" "$(fu 713)"
-want "it is sent to the sweep"                         "m1=sweep" "$(jq -r '"\(.id)=\(.list)"' "$(driver_state_dir 713)/steps/review.deferred.jsonl")"
 
 echo "--- an answer with no panel (an older reviewer) is graded exactly as before ---"
 rp_tree 714; fresh
-fix_ai review '{"step":"review","skills":["code-review"],"status":"reviewed","round":1,"verdict":"BLOCKED","findings":[{"id":"o1","file":"a.sh","line":1,"grade":"major","summary":"s","reason":"r","fix":"f"}]}' code-review
+fix_ai review '{"step":"review","skills":["code-review"],"status":"reviewed","round":1,"verdict":"BLOCKED","findings":[{"id":"o1","file":"a.sh","line":1,"harm":"wrong-data","summary":"s","reason":"r","fix":"f"}]}' code-review
 rc=0; off driver_step_review 714 >/dev/null 2>&1 || rc=$?
-want "its Major goes to fix"                           "30" "$rc"
+want "its finding goes to fix"                         "30" "$rc"
 
 echo "--- plants: each guard out of a copy of the kit, its case fails ---"
 KIT="$FIX/kit"; N=750
@@ -291,7 +289,7 @@ case_silent;   want "the unplanted kit: a silent check keeps"   "rc=30 kept=a1 b
 case_capped;   want "the unplanted kit: the cap"                "rc=24" "$R"
 case_tools;    want "the unplanted kit: no Agent tool"          "tools=Bash Read Grep Glob Skill" "$R"
 case_bash;     want "the unplanted kit: a command is no agent"  "rc=30" "$R"
-case_pre_ship; want "the unplanted kit: a SHIP beside a pre-existing Major ships" "rc=0" "$R"
+case_pre_ship; want "the unplanted kit: a SHIP beside pre-existing harm ships" "rc=0" "$R"
 # plant <label> <file under the kit> <exact text> <replacement> <case> <the result the line prevents>
 plant() {
   kit_copy
@@ -329,7 +327,7 @@ plant "the review step's tool list is deleted" briefs/facts.json \
 # What the step does after the check stands as it was.
 plant "the review runs the panel filter" driver/steps/review.sh \
   '  _driver_review_panel "$t" "$ans_file" "$round" || return "$DRIVER_E_REFUSED"' '' \
-  case_check "rc=30 kept=a1 n1 b1 swept=1 calls=review check-tools= effort=high"
+  case_check "rc=30 kept=a1 p1 b1 swept=0 calls=review check-tools= effort=high"
 plant "a pre-existing finding is swept" driver/steps/review.sh \
   '    _driver_review_to_sweep "$t" "$pre" "$round"' '' \
   case_check "rc=30 kept=a1 swept=0 calls=review,review-check check-tools=Read,Grep,Glob effort=high"

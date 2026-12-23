@@ -63,7 +63,8 @@ fix_ai review '{"verdict":"BLOCKED","findings":[
 rc=0; out=$(driver_step_review 161 2>&1) || rc=$?
 want "the second review ran"                     "2" "$(calls)"
 want_in "naming the file the first never saw"    'never saw: z.sh' "$out"
-want_in "and the reviewer is told the round rule" 'ROUND 2: only critical major block' "$(cat "$FIX/claude-stdin-review.txt")"
+want_in "and the reviewer is told which round and why" 'ROUND 2: the fix round touched 1 file' "$(cat "$FIX/claude-stdin-review.txt")"
+want_not_in "  never which grades block: it does not grade" 'only critical major block' "$(cat "$FIX/claude-stdin-review.txt")"
 want "its Major goes to fix"                     "30" "$rc"
 want "only the Major blocks"                     "major" "$(jq -r "[.findings[] | $(driver_blocking_select) | .grade] | join(\" \")" "$(rj 161)")"
 want "the Minor is deferred, not blocking"       "1" "$(grep -c '"grade":"minor"' "$(driver_state_dir 161)/steps/review.deferred.jsonl")"

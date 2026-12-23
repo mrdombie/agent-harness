@@ -95,8 +95,8 @@ driver_record_usage() {
 }
 
 # _driver_review_asked <ticket> <slot> — the ticket as filed and the approved picture,
-# for the review to hold the diff against. Handed the diff alone a reviewer judges the
-# code, never whether it is the change that was asked for.
+# so the reviewer knows what the change is for: what is wrong data here is a fact about
+# the ask, not about the code. It widens nothing: the brief's closed list is what is raised.
 _driver_review_asked() {
   local t="$1" slot="$2" ref src wt cj
   ref=$(driver_state_get "$t" design_ref | tr -d '[:space:]'); src=$(driver_state_get "$t" design_source)
@@ -116,7 +116,7 @@ _driver_review_asked() {
   else
     printf 'No approved picture (designSource=%s): the ticket body stands in for the design.\n' "${src:-none}"
   fi
-  printf '\nA part of the ticket the diff does not do is a finding, and so is a screen that departs from the approved picture: a person misled or stuck is Major.\n'
+  printf '\nRead it to know what this change is for and what its data must be. It adds no kind of finding: raise only the harm the brief lists.\n'
 }
 
 # The skills briefs/facts.json declares for a step: the machine-readable list the
@@ -246,6 +246,19 @@ driver_log_result() {
   if [ -n "$so" ] && [ "$so" != "null" ]; then printf '%s' "$so"; return 0; fi
   driver_log_events "$1" | jq -r -s '[.[] | select(.type=="result")] | last | (.result // "")' 2>/dev/null \
     | sed -e '/^[[:space:]]*```[a-zA-Z]*[[:space:]]*$/d'
+}
+
+# driver_log_reviewer <log> [skills, one per line] — WHOSE ANSWER A REVIEW SESSION'S IS, as
+# one JSON object: {"how": "own", "answer": {…}} | {"how": "session"} | {"how": "silent"}
+# | {"how": "none"}. The reading, and why the session's last answer is not the review, is
+# driver/reviewer-answer.jq. A transcript that cannot be read answers "session": the
+# checks that follow then judge the session's answer as they always did.
+driver_log_reviewer() {
+  local want out
+  want=$(printf '%s\n' "${2:-}" | grep -v '^$' | jq -R . | jq -sc .)
+  out=$(driver_log_events "$1" | jq -c -s --argjson want "${want:-[]}" -f "$DRIVER_HOME/reviewer-answer.jq" 2>/dev/null)
+  [ -n "$out" ] || out='{"how":"session","why":"the transcript could not be read for its reviewer"}'
+  printf '%s' "$out"
 }
 
 # driver_usage_wall <ticket> <step> <log> — 0 when the plan's usage limit stopped
@@ -991,6 +1004,27 @@ EOW
   fi
 
   result=$(driver_log_result "$log")
+  # THE REVIEW IS THE REVIEWER'S OWN ANSWER, never the session's retelling of it. The
+  # reviewer runs in a context of its own and usually answers the contract there; the
+  # session is then handed no review at all and answers from a look of its own.
+  # A reviewer that left nothing is a review that did not happen, and the review step
+  # runs it again: the session is not asked once more, since it has nothing to say.
+  if [ "$step" = review ]; then
+    local rv rv_how
+    rv=$(driver_log_reviewer "$log" "$want"); rv_how=$(printf '%s' "$rv" | jq -r '.how // "session"' 2>/dev/null)
+    case "$rv_how" in
+      own)
+        driver_say "   $step: the reviewer answered in its own context with $(printf '%s' "$rv" | jq -r '(.answer.findings // []) | length') finding(s); that answer is the review, and the session's own $(printf '%s' "${result:-null}" | jq -r '(.findings? // []) | length' 2>/dev/null || echo '?') are not read"
+        local rv_typed rv_read
+        rv_typed=$(printf '%s' "$rv" | jq -r '.typed // ""'); rv_read=$(printf '%s' "$rv" | jq -r '.answer.verdict // ""')
+        result=$(printf '%s' "$rv" | jq -c '.answer')
+        [ "$rv_typed" = "$rv_read" ] || driver_say "   $step: its verdict is read off its findings: $rv_read, not the ${rv_typed:-nothing} it typed" ;;
+      silent)
+        driver_say "✋ $step: the reviewer ended without an answer — its Skill call handed the session no review, so the session's own answer is not one."
+        driver_state_set "$t" park_note "the $step step ended without an answer: the reviewer's own context left neither an answer nor a review for the session to report"
+        return "$DRIVER_E_SCHEMA" ;;
+    esac
+  fi
   if [ -z "$result" ]; then
     driver_say "✋ $step: the agent ended without an answer."
     reask_why="the run ended with no answer at all"
@@ -1092,9 +1126,10 @@ EOC
   fi
   if [ -f "$DRIVER_SCHEMAS/$step.json" ]; then
     # Harmless variance is settled before the contract reads it: a null optional field
-    # is an absent one, and a SHIP beside a blocking finding is a BLOCKED. A pre-existing
-    # one never blocks (the contract exempts it), so it never turns a SHIP.
-    jq 'del(..|nulls) | if (.verdict? == "SHIP") and ([.findings[]? | select((.tag // "") != "pre-existing") | select((.grade // "") | IN("critical","major","minor"))] | length > 0) then .verdict = "BLOCKED" else . end' \
+    # is an absent one, and a SHIP beside a blocking finding is a BLOCKED. A finding blocks
+    # when it names harm (the review's closed list) or carries a blocking grade. A
+    # pre-existing one never blocks (the contract exempts it), so it never turns a SHIP.
+    jq 'del(..|nulls) | if (.verdict? == "SHIP") and ([.findings[]? | select((.tag // "") != "pre-existing") | select(has("harm") or ((.grade // "") | IN("critical","major","minor")))] | length > 0) then .verdict = "BLOCKED" else . end' \
       "$ans" > "$ans.norm" 2>/dev/null && [ -s "$ans.norm" ] && mv "$ans.norm" "$ans" || rm -f "$ans.norm"
     # A left-out entry whose `item` is prose names no ticket item: it is a note. Moved
     # here, by the contract's own pattern, so it never costs a second planning call.

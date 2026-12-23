@@ -11,10 +11,10 @@
       "id": "R1",
       "file": "PR #61 body",
       "line": 0,
-      "grade": "major",
-      "summary": "the pull request body has no Deleted tests section for the test it removes, so its required check stays red",
-      "reason": "the fix cannot merge, so the person keeps seeing the broken screen",
-      "fix": "add the Deleted tests section to the body"
+      "harm": "unapproved-publish",
+      "summary": "the pull request body says the post is scheduled only after approval, and the change schedules it on save",
+      "reason": "a person saves a draft and it goes out with nobody having approved it",
+      "fix": "schedule on approval, as the body says, or change what the body promises"
     }
   ]
 }

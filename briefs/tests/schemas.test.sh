@@ -96,15 +96,17 @@ for step in $steps; do
   fi
 done
 
-# THE REVIEW PANEL'S CONTRACT, by name: a pre-existing defect never blocks, a tag is on
-# the list, a nit tag is a nit grade, and a panel answer tags every finding.
+# THE REVIEW'S CONTRACT, by name: a finding names harm on the closed list and carries no
+# grade, a pre-existing defect never blocks, a tag is on the list, a verdict agrees with
+# its findings, and a panel answer tags every finding.
 for ex in valid-panel valid-ship-beside-pre-existing; do
   f="$BRIEFS/examples/review.$ex.json"
   if [ -f "$f" ]; then "$V" review "$f" >/dev/null 2>&1; rc=$?; want "review accepts $ex" 0 "$rc"
   else bad "review has no examples/review.$ex.json"; fi
 done
-for ex in panel-finding-without-tag tag-off-the-list nit-tag-on-blocking-grade \
-          blocked-only-pre-existing ship-beside-important-major panel-without-effort; do
+for ex in panel-finding-without-tag tag-off-the-list finding-without-harm harm-off-the-list \
+          finding-with-grade blocked-only-pre-existing blocked-with-no-finding \
+          ship-beside-important-harm ship-with-harm panel-without-effort; do
   f="$BRIEFS/examples/review.invalid-$ex.json"
   if [ -f "$f" ]; then "$V" review "$f" >/dev/null 2>&1; rc=$?; want "review refuses $ex" 1 "$rc"
   else bad "review has no examples/review.invalid-$ex.json"; fi
