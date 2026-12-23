@@ -288,7 +288,7 @@ driver_step_model() {
   local v m f until om
   v="DRIVER_STEP_MODEL_$(printf '%s' "$1" | tr 'a-z-' 'A-Z_')"
   if [ -n "${!v+x}" ]; then printf '%s' "${!v}"; return 0; fi
-  case "$1" in plan|review|review-check|compare) ;; *) return 0 ;; esac
+  case "$1" in plan|review|compare) ;; *) return 0 ;; esac
   m="${DRIVER_THINK_MODEL-claude-fable-5-2}"; [ -n "$m" ] || return 0
   f="${DRIVER_MODEL_OUT_FILE:-$STATE_DIR/model-out}"
   if [ -s "$f" ]; then

@@ -31,7 +31,7 @@
 # SAID, because dropped silently reads exactly like never raised.
 #
 # NOTHING LEAVES A REVIEW AS A TICKET OR A LIST (the owner, 2026-11-02: finding tickets
-# and polish lists switched off; since 2026-11-03 the check filters instead). A finding in a file this change
+# and polish lists switched off). A finding in a file this change
 # touched is fixed in this change (_driver_review_same_change); one in a file it did not
 # touch is pre-existing and goes to the nightly sweep's queue; anything else that does not
 # block is dropped, noted in the PR. No follow-up ticket, no polish list.
@@ -52,22 +52,19 @@
 # the model reviews only a ticket at release.reviewPriorities (default P0 P1). Any other
 # ships on CI with no model call; a person's stop and the push's own reviewers still run.
 #
-# ONE HUNTER, THEN A CHECK ON EACH FINDING (the owner, 2026-11-03; Anthropic's own shape for
-# code review: agents hunt, then a separate pass judges each finding). Three full voters kept
-# a finding only when two reported it: 65% of build usage, and a real bug one voter found was
-# thrown away. A review step's agent count is bounded and configured, never left to a skill's
+# ONE HUNTER, AND ITS FINDINGS COUNT AS THEY ARE. Three full voters kept a finding only
+# when two reported it: 65% of build usage, and a real bug one voter found was thrown
+# away. A review step's agent count is bounded and configured, never left to a skill's
 # top level (the owner, 2026-11-02). The HUNTER (_driver_review_hunt) is one `claude -p`
 # session running `code-review` at review.effort (default high: one forked context, no
 # finder or verifier agents of its own) with no Agent tool; a hunter whose transcript shows a
-# subagent of its own fails the step (_driver_review_capped). Its findings are candidates.
-# Only when one is not a nit, the CHECK (_driver_review_check) is ONE more session, Read,
-# Grep and Glob only, at review.checkEffort (default medium), handed each candidate's claim
-# and place with the code around its line and the diff — never the hunter's reasoning, so it
-# does not inherit the argument. It tries to disprove each finding and answers its verdict
-# first, then one line quoting the code that decided it; only a
-# finding judged not real is dropped. A check that answers nothing usable keeps every
-# candidate (fail safe), and says so. review.check false counts the hunter's findings as they
-# are. What the step then does with the answer (_driver_review_panel): it drops a nit (style,
+# subagent of its own fails the step (_driver_review_capped).
+# NO SECOND SESSION JUDGES THEM (the owner, 2026-12-23). One did, from 2026-11-03: handed
+# each finding's claim and place, it dropped what it judged not real. Over 1,437 stored
+# sessions it kept 96.3% of what it was handed, and where a finding could be followed for
+# 14 days, what it dropped had a bug fix land there later 5.4% of the time against 4.7%
+# for what it kept: it did not pick out the findings that matter.
+# What the step does with the answer (_driver_review_panel): it drops a nit (style,
 # cleanup); a pre-existing defect leaves
 # the change for the nightly sweep's queue (scripts/sweep-queue.sh), never the builder and
 # never a ticket; and a finding already raised on this change (steps/review.posted.jsonl,
@@ -338,11 +335,9 @@ $(jq -r '"- \(.file // "?") — \(.summary // "")"' "$posted" 2>/dev/null)]"
 _driver_review_panel() {
   local t="$1" f="$2" round="$3" keydef ledger n m pre npre fixes dropped=0
   keydef=$(cat "$KIT_ROOT/scripts/finding-key.jq" 2>/dev/null) || { driver_say "✋ review: $KIT_ROOT/scripts/finding-key.jq is missing"; return 1; }
-  # ONLY WHAT THE CHECK JUDGED REAL, before anything else reads the findings.
-  n=$(jq '(.findings // []) | length' "$f" 2>/dev/null)
-  _driver_review_check "$t" "$f" || return 1
-  m=$(jq '(.findings // []) | length' "$f" 2>/dev/null)
-  dropped=$((dropped + ${n:-0} - ${m:-0}))
+  # How it was run, on the record: the reviewer skill and the effort the driver set.
+  local effort; effort=$(head -1 "$(driver_state_dir "$t")/steps/review.facts/EFFORT" 2>/dev/null)
+  jq --arg e "${effort:-high}" '.panel = ((.panel // {skill: "code-review"}) + {effort: $e})' "$f" > "$f.t" && mv "$f.t" "$f" || return 1
   # STYLE AND CLEANUP NEVER BLOCK, and the drop is said.
   n=$(jq '[.findings[]? | select(.tag == "nit")] | length' "$f" 2>/dev/null)
   if [ "${n:-0}" -gt 0 ] 2>/dev/null; then
@@ -390,7 +385,7 @@ _driver_review_hunt() {
   cp "$d/review-hunter.log" "$d/review.log" 2>/dev/null || true
   _driver_review_capped "$t" review-hunter "the hunter" || return "$DRIVER_E_REFUSED"
   [ "$rc" -eq 0 ] || return "$rc"
-  # One id per finding: the check's judgements are matched to findings by it.
+  # One id per finding: the fix step and the never-twice ledger name a finding by it.
   # AND THE GRADE IS THE DRIVER'S, NOT THE REVIEWER'S. The contract's closed list of harm
   # (wrong data, a security hole, lost work, an unapproved publish) is what a Critical
   # is, so a finding that names its harm is graded here, in the one place: the reviewer
@@ -416,105 +411,6 @@ _driver_review_person_stop() {
   jq '.findings = [(.findings // [])[] | select(.harm != "person-stop")]' "$f" > "$f.t" && mv "$f.t" "$f" || return 0
   _driver_review_verdict_off_grades "$f" "$(driver_blocking_grades "$round")" 1
   driver_say "   review: $n finding(s) named a person's stop and no person has stopped this change — dropped; the closed list is what is raised"
-}
-
-# _driver_review_check_on — review.check (default true); DRIVER_REVIEW_CHECK outranks it.
-_driver_review_check_on() {
-  case "${DRIVER_REVIEW_CHECK:-$(driver_opt review.check true)}" in
-    false|0|no|off) return 1 ;;
-  esac
-  return 0
-}
-
-# _driver_review_check_effort — review.checkEffort (default medium), said when it is not a level.
-_driver_review_check_effort() {
-  local e; e=$(driver_opt review.checkEffort medium)
-  case "$e" in
-    low|medium|high|xhigh|max) : ;;
-    *) driver_say "⚠ review: review.checkEffort is '${e}', which is not low, medium, high, xhigh or max, so medium is used." >&2
-       e=medium ;;
-  esac
-  printf '%s' "$e"
-}
-
-# _driver_review_context <tree> <file> <line> — the code around a finding's line, numbered:
-# 12 lines either side, or the file's first 25 when it names no line.
-_driver_review_context() {
-  local wt="$1" p="$2" l="${3:-0}" from to
-  p=$(printf '%s' "$p" | sed -e 's#^\./##' -e 's/:[0-9]*$//')
-  [ -n "$p" ] && [ -f "$wt/$p" ] || { printf "(no such file in the change's tree: %s)" "${p:-none}"; return 0; }
-  case "$l" in ''|*[!0-9]*) l=0 ;; esac
-  if [ "$l" -gt 0 ]; then from=$((l > 12 ? l - 12 : 1)); to=$((l + 12)); else from=1; to=25; fi
-  awk -v a="$from" -v b="$to" 'NR >= a && NR <= b { printf "%6d  %s\n", NR, $0 } NR > b { exit }' "$wt/$p"
-}
-
-# _driver_review_check <ticket> <review.json> — the check: ONE session (step review-check,
-# Read Grep Glob only, at review.checkEffort) judges each candidate the hunter raised that is
-# not a nit, and a finding it judges not real leaves the answer. Not run when there is no
-# such candidate or review.check is false. A check that fails, or judges none of the
-# candidates, keeps them all (fail safe); a candidate it does not judge is kept. Records
-# panel.checked (candidates judged) and panel.kept, and says one line either way.
-_driver_review_check() {
-  local t="$1" f="$2" d wt cand n effort ceffort rc note_was ans usable judged k drop why=""
-  d="$(driver_state_dir "$t")/steps"
-  effort=$(head -1 "$d/review.facts/EFFORT" 2>/dev/null); effort=${effort:-high}
-  cand=$(jq -c '[.findings[]? | select((.grade // "") != "nit" and (.tag // "") != "nit")]' "$f" 2>/dev/null) || cand='[]'
-  n=$(printf '%s' "$cand" | jq 'length' 2>/dev/null); n=${n:-0}
-  judged=0; k=$n
-  if [ "$n" -eq 0 ]; then
-    driver_say "   review: hunter found 0, check kept 0 (dropped 0) — nothing to check, so no check ran"
-  elif ! _driver_review_check_on; then
-    driver_say "   review: hunter found $n, check kept $n (dropped 0) — review.check is off, so the hunter's findings count as they are"
-  else
-    wt=$(driver_state_get "$t" worktree); [ -n "$wt" ] && [ -d "$wt" ] || wt="$MAIN_REPO"
-    ceffort=$(_driver_review_check_effort)
-    local i fl ln block=""
-    # Counted, not seq: `seq 0 -1` is empty on GNU and counts down on BSD.
-    for ((i = 0; i < n; i++)); do
-      fl=$(printf '%s' "$cand" | jq -r --argjson i "$i" '.[$i].file // "" | tostring')
-      ln=$(printf '%s' "$cand" | jq -r --argjson i "$i" '.[$i].line // 0 | tostring')
-      # The claim and where it is, never the hunter's reasoning: a check handed the argument inherits it.
-      # Which harm it names is part of the claim (its `reason` is the argument, and stays out).
-      block="${block}$(printf '%s' "$cand" | jq -r --argjson i "$i" '.[$i] | "### \(.id)\n- file: \(.file // "?"), line \(.line // 0)\n- claim: \(.summary // "")"
-          + (if .harm then "\n- the harm it names: \(.harm)" else "" end)')
-- the code around it:
-\`\`\`
-$(_driver_review_context "$wt" "$fl" "$ln")
-\`\`\`
-
-"
-    done
-    rm -rf "$d/review-check.facts"; rm -f "$d/review-check.json"
-    driver_fact_put "$t" review-check FINDINGS "$block"
-    driver_fact_put "$t" review-check DIFF "$(cat "$d/review.facts/DIFF" 2>/dev/null)"
-    note_was=$(driver_state_get "$t" park_note)
-    rc=0; DRIVER_STEP_EFFORT="$ceffort" driver_ai_step "$t" review-check || rc=$?
-    ans="$d/review-check.json"
-    usable=0
-    if [ "$rc" -eq 0 ] && [ -s "$ans" ]; then
-      usable=$(jq --argjson c "$cand" '[.judgements[]? | select(type == "object" and (.real | type) == "boolean") | .id | tostring] as $ids
-          | [$c[] | select((.id | tostring) as $x | $ids | index($x))] | length' "$ans" 2>/dev/null) || usable=0
-    fi
-    if [ "${usable:-0}" -gt 0 ] 2>/dev/null; then
-      judged=$usable
-      drop=$(jq -c --argjson c "$cand" '[$c[].id | tostring] as $cids
-          | [.judgements[]? | select(type == "object" and .real == false) | {id: (.id | tostring), reason: (.reason // "")}]
-          | map(select(.id as $x | $cids | index($x))) | unique_by(.id)' "$ans")
-      jq --argjson drop "$drop" '.findings = [(.findings // [])[] | select((.id | tostring) as $x | [$drop[].id] | index($x) | not)]' "$f" > "$f.t" && mv "$f.t" "$f" || return 1
-      k=$((n - $(printf '%s' "$drop" | jq length)))
-      [ "$judged" -eq "$n" ] || why=" — $((n - judged)) the check did not judge are kept"
-      driver_say "   review: hunter found $n, check kept $k (dropped $((n - k)))$why"
-      local line
-      while IFS= read -r line; do [ -z "$line" ] || driver_say "   review: check dropped $line"; done < <(printf '%s' "$drop" \
-        | jq -r --argjson c "$cand" '.[] | . as $x | ([$c[] | select((.id | tostring) == $x.id)] | first) as $f
-            | "\($x.id) \($f.file // "?"):\($f.line // "?") — \($x.reason | tostring | gsub("\n"; " "))"')
-    else
-      driver_state_set "$t" park_note "$note_was"
-      driver_say "   review: hunter found $n, check kept $n (dropped 0) — the check answered nothing usable (exit $rc), so the hunter's findings stand (fail safe)"
-    fi
-  fi
-  jq --arg e "$effort" --argjson c "$judged" --argjson k "$k" \
-    '.panel = ((.panel // {skill: "code-review"}) + {effort: $e, checked: $c, kept: $k})' "$f" > "$f.t" && mv "$f.t" "$f"
 }
 
 # _driver_review_spawns <transcript> — how many subagents a reviewer started of its own: an
@@ -543,8 +439,8 @@ _driver_review_capped() {
   [ -s "$log" ] || return 0
   k=$(_driver_review_spawns "$log")
   [ "${k:-0}" -gt 0 ] 2>/dev/null || return 0
-  driver_say "✋ review: $who started $k subagent(s) of its own. A review step's agent count is bounded and configured (one hunter, one check), never left to a skill's top level — the step fails rather than pay for an unbounded panel."
-  driver_state_set "$t" park_note "the review step's $who started $k subagent(s) of its own, past the cap of none (the review runs one hunter and one check, no agents of their own). Fix the reviewer's tools or review.effort, then run again."
+  driver_say "✋ review: $who started $k subagent(s) of its own. A review step's agent count is bounded and configured (one hunter), never left to a skill's top level — the step fails rather than pay for an unbounded panel."
+  driver_state_set "$t" park_note "the review step's $who started $k subagent(s) of its own, past the cap of none (the review runs one hunter, with no agents of its own). Fix the reviewer's tools or review.effort, then run again."
   driver_state_set "$t" park_cause driver
   return 1
 }

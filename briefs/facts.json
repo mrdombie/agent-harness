@@ -73,16 +73,6 @@
         "ARCHITECTURE": "what the project's architecture skill owes this step (the config key architecture.skill), in the driver's words; a marker saying none is owed when the project names no such skill"
       }
     },
-    "review-check": {
-      "brief": "review-check.md",
-      "schema": "schemas/review-check.json",
-      "skills": [],
-      "tools": ["Read", "Grep", "Glob"],
-      "facts": {
-        "FINDINGS": "each finding the review's hunter raised that is not a nit: its id, file, line and one-line claim, and the numbered code around its line from the change's worktree — never the hunter's reasoning, grade or review text",
-        "DIFF": "the change under review, against the trunk it will merge into — the same diff the hunter was given"
-      }
-    },
     "account-tests": {
       "brief": "account-tests.md",
       "schema": "schemas/account-tests.json",
