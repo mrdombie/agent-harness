@@ -122,11 +122,15 @@ _kit_installed() { # the kit's installPath in Claude Code's plugin registry, els
 }
 if [ -z "${SPAWN_CLAIM_CANONICAL:-}" ]; then
   export SPAWN_CLAIM_CANONICAL=1
-  _spawn_canon="$(_kit_installed)/scripts/spawn-claim.sh"
-  if [ -f "$_spawn_canon" ] && ! [ "$_spawn_canon" -ef "${BASH_SOURCE[0]}" ]; then
-    exec bash "$_spawn_canon" "$@"
+  _kit_now="$(_kit_installed)"; _spawn_canon="$_kit_now/scripts/spawn-claim.sh"
+  # The installed kit WHOLE: its spawner and the driver that spawner starts. A caller that
+  # named an older kit's folder in KIT_ROOT is moved off it too, or the installed spawner
+  # would start the older kit's driver. SPAWN_CLAIM_CANONICAL=1 is the way to hold a run
+  # to the kit it was invoked from.
+  if [ -f "$_spawn_canon" ] && { ! [ "$_spawn_canon" -ef "${BASH_SOURCE[0]}" ] || ! [ "$_kit_now" -ef "$KIT_ROOT" ]; }; then
+    KIT_ROOT="$_kit_now" exec bash "$_spawn_canon" "$@"
   fi
-  unset _spawn_canon
+  unset _spawn_canon _kit_now
 fi
 
 FG=0
