@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Self-test for block-write-traps.sh — both traps.
+# Self-test for block-write-traps.sh — every trap.
 #
 # The old version tested trap 4 only, and ran against the copy in a machine's
 # ~/.claude rather than the one beside it. Both are fixed here: the subject is
@@ -61,13 +61,56 @@ allow "$TMP/repo/src/a.ts"          "a file that is no shell script"     'ls $ST
 o=$(printf '{"tool_input":{"file_path":"%s","old_string":"x","new_string":"cat \\"$RUNS_DIR\\"/*.json"}}' "$TMP/repo/scripts/a.sh" | bash "$H")
 if printf '%s' "$o" | grep -q '"deny"'; then echo "ok   deny  an Edit that adds the glob"; else echo "FAIL deny  an Edit that adds the glob"; fail=1; fi
 # Planted: the trap's refusal deleted, and the same write goes through.
-mkdir -p "$TMP/kit/hooks" "$TMP/kit/scripts"; cp "$(dirname "$H")/../scripts/check-argv-json.sh" "$TMP/kit/scripts/"
+mkdir -p "$TMP/kit/hooks/lib" "$TMP/kit/scripts"; cp "$(dirname "$H")/../scripts/check-argv-json.sh" "$TMP/kit/scripts/"
+cp "$(dirname "$H")/ticket-in-comment.py" "$TMP/kit/hooks/"; cp "$(dirname "$H")/lib/python.sh" "$TMP/kit/hooks/lib/"
 grep -v '\[ -z "\$_hits" \] || deny ' "$H" > "$TMP/kit/hooks/block-write-traps.sh"
 if [ "$(grep -c '_hits" \] || deny ' "$H")" = 1 ] && [ "$(grep -c '_hits" \] || deny ' "$TMP/kit/hooks/block-write-traps.sh")" = 0 ]; then
   REAL="$H"; H="$TMP/kit/hooks/block-write-traps.sh"
   o=$(run "$TMP/repo/scripts/a.sh" 'ls $STATE_DIR/logs/*.log'); H="$REAL"
   if [ -z "$o" ]; then echo "ok   planted: the refusal deleted, the glob is written"; else echo "FAIL planted: still refused with the refusal deleted"; fail=1; fi
 else echo "FAIL the plant did not land"; fail=1; fi
+
+# 7. a ticket number in a code comment. The deny lines are comments as builders wrote
+# them, and each allow beside one is the line a fix round put in its place.
+edit(){ printf '{"tool_input":{"file_path":%s,"old_string":%s,"new_string":%s}}' \
+          "$(jq -Rn --arg v "$1" '$v')" "$(jq -Rn --arg v "$2" '$v')" "$(jq -Rn --arg v "$3" '$v')" | bash "$H"; }
+deny  "$TMP/repo/src/profiles.ts" "a ticket number opening a doc comment"  ' * #11271 slice 2 — the Profiles tab: the profiles every person is graded'
+allow "$TMP/repo/src/profiles.ts" "the same comment as it was fixed"       ' * The Profiles tab: the profiles every person is graded against, and the rules'
+deny  "$TMP/repo/src/attach.ts"   "a ticket number in brackets mid-line"   '// No `kind`: the desk attaches images AND video (#10158), and the route'
+allow "$TMP/repo/src/attach.ts"   "the same comment as it was fixed"       '// No `kind`: the desk attaches images, video and documents, and the route'
+deny  "$TMP/repo/scripts/bind.sh" "a ticket number in a shell comment"     '#   date (#12594). The peer-approval path was already bound to a commit; this is the'
+allow "$TMP/repo/scripts/bind.sh" "the same comment as it was fixed"       '#   second. The peer-approval path was already bound to a commit; this is the'
+deny  "$TMP/repo/db/m.sql"        "a ticket number in a migration comment" '-- #21335: why a draft has its shape'
+deny  "$TMP/repo/src/a.tsx"       "a ticket number in a trailing comment"  'const wait = 3; // #20519 asked for three'
+allow "$TMP/repo/src/a.ts"        "a number in code, not in a comment"     'const ref = "#12345"; const n = list[0];'
+allow "$TMP/repo/src/a.css"       "a colour of digits in a comment"        '/* was #333333, now the token */'
+allow "$TMP/repo/src/a.ts"        "an anchor in a link"                    '// see https://example.test/guide#12345 for the shape'
+allow "$TMP/repo/docs/notes.md"   "a document, not code"                   'Built for #12345.'
+# Only what the write adds: a file that already holds one can still be written and edited.
+mkdir -p "$TMP/repo/src"; printf '%s\n' '// the old line (#11111) stays' 'export const a = 1;' > "$TMP/repo/src/held.ts"
+allow "$TMP/repo/src/held.ts"     "a rewrite that keeps a line the file already held" "$(printf '%s\n' '// the old line (#11111) stays' 'export const a = 2;')"
+deny  "$TMP/repo/src/held.ts"     "a rewrite that adds a new one beside it" "$(printf '%s\n' '// the old line (#11111) stays' '// and a new one (#22222)' 'export const a = 2;')"
+o=$(edit "$TMP/repo/src/held.ts" '// the old line (#11111) stays' "$(printf '%s\n' '// the old line (#11111) stays' 'export const b = 3;')")
+if [ -z "$o" ]; then echo "ok   allow an Edit that carries a held line through"; else echo "FAIL allow an Edit that carries a held line through"; fail=1; fi
+o=$(edit "$TMP/repo/src/held.ts" 'export const a = 1;' "$(printf '%s\n' '// counts from one (#22222)' 'export const a = 1;')")
+if printf '%s' "$o" | grep -q '"deny"'; then echo "ok   deny  an Edit that adds one"; else echo "FAIL deny  an Edit that adds one"; fail=1; fi
+if printf '%s' "$o" | grep -q 'counts from one (#22222)'; then echo "ok   the refusal names the line"; else echo "FAIL the refusal does not name the line"; fail=1; fi
+# Planted: the trap's refusal deleted, and the same write goes through.
+mkdir -p "$TMP/kit7/hooks/lib"; cp "$(dirname "$H")/ticket-in-comment.py" "$TMP/kit7/hooks/"; cp "$(dirname "$H")/lib/python.sh" "$TMP/kit7/hooks/lib/"
+grep -v '\[ -z "\$_tk" \] || deny ' "$H" > "$TMP/kit7/hooks/block-write-traps.sh"
+if [ "$(grep -c '_tk" \] || deny ' "$H")" = 1 ] && [ "$(grep -c '_tk" \] || deny ' "$TMP/kit7/hooks/block-write-traps.sh")" = 0 ]; then
+  REAL="$H"; H="$TMP/kit7/hooks/block-write-traps.sh"
+  o=$(run "$TMP/repo/db/m.sql" '-- #21335: why a draft has its shape'); H="$REAL"
+  if [ -z "$o" ]; then echo "ok   planted: the refusal deleted, the ticket number is written"; else echo "FAIL planted: still refused with the refusal deleted"; fail=1; fi
+else echo "FAIL the ticket plant did not land"; fail=1; fi
+# Planted: the rule itself emptied, and nothing is refused.
+mkdir -p "$TMP/kit8/hooks/lib"; cp "$H" "$TMP/kit8/hooks/"; cp "$(dirname "$H")/lib/python.sh" "$TMP/kit8/hooks/lib/"
+sed 's/^TICKET = re.compile(.*/TICKET = re.compile(r"(?!x)x")/' "$(dirname "$H")/ticket-in-comment.py" > "$TMP/kit8/hooks/ticket-in-comment.py"
+if ! cmp -s "$(dirname "$H")/ticket-in-comment.py" "$TMP/kit8/hooks/ticket-in-comment.py"; then
+  REAL="$H"; H="$TMP/kit8/hooks/block-write-traps.sh"
+  o=$(run "$TMP/repo/db/m.sql" '-- #21335: why a draft has its shape'); H="$REAL"
+  if [ -z "$o" ]; then echo "ok   planted: the pattern emptied, the ticket number is written"; else echo "FAIL planted: still refused with the pattern emptied"; fail=1; fi
+else echo "FAIL the pattern plant did not land"; fail=1; fi
 
 [ "$fail" -eq 0 ] && echo "block-write-traps: all cases pass"
 suite_end "$fail"

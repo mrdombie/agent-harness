@@ -24,6 +24,13 @@
 #    nothing (2026-11-11: every usage reader, for hours). Refused as it is written into a
 #    shell script; scripts/check-argv-json.sh --globs is the rule, and CI runs the same.
 #
+# 7. A TICKET NUMBER IN A CODE COMMENT — a comment says what the code does or why; which
+#    ticket asked for it is the commit's and the pull request's to carry. Only the comment
+#    lines the write adds are judged (hooks/ticket-in-comment.py), so a file that already
+#    holds them can still be edited. Measured 2026-12-23 over 1,770 stored reviews: 159
+#    reviewer findings named one, the project's instructions already forbade it, and the
+#    fix rounds themselves kept adding them (20 of 129 comment lines).
+#
 # The one project fact — where the shared clone lives — comes from the
 # environment or the resolver's last-seen value; trap 4 reads it to tell a skill
 # inside the project from one in ~/.claude.
@@ -73,6 +80,15 @@ case "$f" in
       rm -f "$_t"
       [ -z "$_hits" ] || deny "A glob over a state directory is being passed to a command as arguments. Past ARG_MAX the command is never run and the reader sees nothing (2026-11-11: 13,616 logs, every usage reader blind). List through swarm_newest_logs, loop with 'for f in <glob>', or use find; a list that is truly bounded says so with '# argv-bounded: <why>' on its line. $_hits"
     fi ;;
+esac
+
+# 7. a ticket number in a code comment
+case "$f" in
+  *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.css|*.scss|*.sh|*.py|*.sql|*.prisma|*.yml|*.yaml|*.go|*.rs|*.rb|*.java|*.kt|*.swift)
+    . "$(dirname "${BASH_SOURCE[0]}")/lib/python.sh"
+    harness_python || harness_python_refuse block-write-traps
+    _tk=$(printf '%s' "$payload" | "${HARNESS_PY[@]}" "$(dirname "${BASH_SOURCE[0]}")/ticket-in-comment.py" 2>/dev/null) || _tk=""
+    [ -z "$_tk" ] || deny "This write adds a ticket number to a code comment: $(printf '%s' "$_tk" | tr '\n' ' ' | cut -c1-400). A comment says what the code does or why, in words that stay true after the ticket is closed; the ticket number belongs in the commit message and the pull request. Write the same change again with the number taken out of the comment." ;;
 esac
 
 # 3. credential written into memory
