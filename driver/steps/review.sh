@@ -116,20 +116,19 @@ driver_step_review() { # <ticket>
   for r in "origin/$INTEGRATION_BRANCH" "$INTEGRATION_BRANCH"; do
     git -C "$wt" rev-parse --verify -q "$r" >/dev/null 2>&1 && { trunk="$r"; break; }
   done
-  # A REPAIR IS REVIEWED ON ITS OWN CHANGE. The PR was reviewed (and maybe signed off)
-  # before; re-reviewing all of it sent fixes, screens among them, after the sign-off.
-  # Its own change: every commit since the repair began, and of a trunk merge only the
-  # files whose resolution differs from both sides.
-  local -a dargs=(); local rbase own_paths="" p
-  rbase=$(driver_state_get "$t" repair_base)
-  # AN ADOPTED DRAFT IS REVIEWED WHOLE: the driver never reviewed any of it.
-  if [ "$(driver_state_get "$t" mode)" = repair ] && [ -n "$rbase" ] && ! driver_adopted "$t"; then
-    # --first-parent: a merge's second side is the trunk's commits, never the repair's.
-    own_paths=$(git -C "$wt" log --first-parent --diff-merges=cc --name-only --format= "$rbase"..HEAD 2>/dev/null | sed '/^$/d' | sort -u)
-    dargs=("$rbase"..HEAD --)
-    while IFS= read -r p; do [ -n "$p" ] && dargs+=("$p"); done <<<"$own_paths"
-    if [ -n "$own_paths" ]; then diff=$(git -C "$wt" diff "${dargs[@]}" 2>/dev/null); else diff=""; fi
-    driver_say "   review: the repair's own change since $(printf '%s' "$rbase" | cut -c1-8), $(printf '%s' "$own_paths" | grep -c .) file(s)"
+  # A RETURN TRIP IS REVIEWED ON WHAT NO REVIEW HAS READ (_driver_review_trip_base): the
+  # change since the commit an earlier pass's review read, the trunk merged in since left
+  # out. Where that cannot be told apart, the whole change, and the run says why.
+  local -a dargs=(); local trip tbase="" tread=""
+  trip=$(_driver_review_trip_base "$t" "$wt" "$trunk")
+  case "$trip" in
+    since\ *) tbase=$(printf '%s' "$trip" | cut -d' ' -f2); tread=$(printf '%s' "$trip" | cut -d' ' -f3) ;;
+    whole\ *) driver_say "   review: the whole change — ${trip#whole }" ;;
+  esac
+  if [ -n "$tbase" ]; then
+    dargs=("$tbase"..HEAD)
+    diff=$(git -C "$wt" diff "${dargs[@]}" 2>/dev/null)
+    driver_say "   review: a return trip — what changed since the review at $(printf '%s' "$tread" | cut -c1-8), $(git -C "$wt" diff --name-only "${dargs[@]}" 2>/dev/null | grep -c .) file(s)"
   elif [ -n "$trunk" ]; then
     dargs=("$trunk"...HEAD)
     diff=$(git -C "$wt" diff "${dargs[@]}" 2>/dev/null)
@@ -161,8 +160,12 @@ driver_step_review() { # <ticket>
 $(git -C "$wt" diff --stat "${dargs[@]}" 2>/dev/null)
 Read the rest in the worktree — do NOT review the part above as if it were the whole change.]"
   fi
-  [ -n "$diff" ] || [ -z "$own_paths$rbase" ] || [ "$(driver_state_get "$t" mode)" != repair ] || driver_adopted "$t" \
-    || diff="(none — this repair made no change of its own: a clean merge of $INTEGRATION_BRANCH, or nothing at all. The PR was reviewed before it; judge only this.)"
+  if [ -n "$tbase" ]; then
+    [ -n "$diff" ] || diff="(none — this trip made no change of its own: a clean merge of $INTEGRATION_BRANCH, or nothing at all.)"
+    diff="[A RETURN TRIP: a review read this pull request at $(printf '%s' "$tread" | cut -c1-8). This is what changed since, with what $INTEGRATION_BRANCH brought in left out. Judge this.]
+
+$diff"
+  fi
   # A LATER PASS ASKS FIRST WHETHER THERE IS ANYTHING NEW TO REVIEW.
   local tier maxr="$DRIVER_MAX_REVIEW_ROUNDS" again
   tier=$(driver_change_tier "$t" "$wt" "$trunk" | cut -f1)
@@ -199,7 +202,7 @@ $(jq -r '"- \(.file // "?") — \(.summary // "")"' "$posted" 2>/dev/null)]"
     "${diff:-(none — nothing to diff: no $INTEGRATION_BRANCH resolves in $wt, or the branch carries no change)}"
   # THE REVIEWER IS CLAUDE CODE'S OWN code-review, at review.effort (default high: one
   # forked context, no agents of its own; max only when configured), over the range this
-  # change is judged on: since the repair's own base, else since it left the trunk.
+  # change is judged on: since the last review read on a return trip, else since it left the trunk.
   local effort; effort=$(driver_opt review.effort high)
   case "$effort" in
     low|medium|high|xhigh|max) : ;;
@@ -539,6 +542,49 @@ _driver_review_silent() {
   [ "$rc" -eq 0 ] || return 1
   [ -z "$(jq -r '.verdict // "" | tostring' "$f" 2>/dev/null)" ] || return 1
   printf 'the answer carried no verdict'
+}
+
+# _driver_review_trip_base <ticket> <tree> <trunk> — A RETURN TRIP'S REVIEW IS HANDED WHAT NO
+# REVIEW HAS READ. A ticket that comes back to its open pull request leaves the earlier
+# pass's record set aside beside the new one (build-ticket), and that record holds the
+# commit its review read. Handed the whole pull request again, a trip's reviewer was given
+# 14 files where the trip changed 5 (the stored trips), and raised most of its findings in
+# files the trip never touched. One line:
+#   since <base> <reviewed head>   the range is <base>..HEAD. <base> is the reviewed head,
+#                                  or that head with the trunk this branch has since taken
+#                                  merged into it, so the trunk's own change is not in it
+#   whole <why>                    an earlier pass is on record and the trip's own change
+#                                  cannot be told apart
+# and nothing for a ticket with no earlier pass on this machine. The reviewed head is the
+# newest earlier record's that this branch still holds: a pass that was never reviewed is
+# passed over, and another branch's review (a build made fresh since) is not this one's.
+_driver_review_trip_base() {
+  local t="$1" wt="$2" trunk="$3" d rec c r="" found="" tb tree mrc=0 s
+  d=$(driver_state_dir "$t")
+  while IFS= read -r rec; do
+    [ -f "$rec/state.json" ] || continue
+    found=1
+    c=$(jq -r '.reviewed_head // ""' "$rec/state.json" 2>/dev/null)
+    [ -n "$c" ] && git -C "$wt" merge-base --is-ancestor "$c" HEAD 2>/dev/null && { r="$c"; break; }
+  done < <(ls -d "$d".set-aside-* 2>/dev/null | sort -r)
+  [ -n "$found" ] || return 0
+  [ -n "$r" ] || { echo "whole no earlier review on this machine read a commit this branch holds"; return 0; }
+  # What the trunk brought in is left out only where the trunk can be read.
+  tb=""; [ -z "$trunk" ] || tb=$(git -C "$wt" merge-base HEAD "$trunk" 2>/dev/null)
+  [ -n "$tb" ] || { echo "whole $INTEGRATION_BRANCH cannot be read in this tree, so what it brought in since the last review cannot be left out"; return 0; }
+  if git -C "$wt" merge-base --is-ancestor "$tb" "$r" 2>/dev/null; then
+    echo "since $r $r"; return 0
+  fi
+  # The trunk this branch took since: merged into the reviewed head without a checkout.
+  tree=$(git -C "$wt" merge-tree --write-tree "$r" "$tb" 2>/dev/null) || mrc=$?
+  case "$mrc" in
+    0) : ;;
+    1) echo "whole the trunk merged in since the last review clashed with what that review read, so the trip's own change cannot be told apart"; return 0 ;;
+    *) echo "whole this machine's git cannot merge without a checkout (merge-tree --write-tree, exit $mrc)"; return 0 ;;
+  esac
+  s=$(git -C "$wt" -c user.name=driver -c user.email=driver@localhost commit-tree "${tree%%$'\n'*}" -p "$r" -p "$tb" -m "the reviewed head with $INTEGRATION_BRANCH merged in" 2>/dev/null) \
+    || { echo "whole the reviewed head with $INTEGRATION_BRANCH merged in could not be written"; return 0; }
+  echo "since $s $r"
 }
 
 # _driver_review_seen <ticket> <tree> <head> <diff args…> — what a review read as a

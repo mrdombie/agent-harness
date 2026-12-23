@@ -368,6 +368,12 @@ even when inherited. A push still refused falls back to a bundle under
   sign-off refusal: that is the owner's call, never a finding. The trial skips while
   a configured gate is red, runs `gates.prePushOwed` while a verdict is owed, and
   carries `SIGNOFF_GUARD_DRYRUN=1`.
+- **A return trip is reviewed on what no review has read.** A ticket that comes back to
+  its open pull request (a red check, a clash, an answer) leaves its earlier pass's record
+  set aside, and that record holds the commit its review read. The trip's review is handed
+  the change since that commit, with the trunk the trip merged in left out. Where that
+  cannot be told apart (no earlier review of this branch on this machine, or the trunk
+  merge clashed with what was reviewed), the whole change is reviewed and the run says why.
 - **At most two review rounds.** Then the reviewer stops sending the work back.
   What is **non-blocking** leaves as its own ticket, carrying the finding verbatim
   and the parent's programme label. A **Critical or Major** — a dead control, a broken flow or
