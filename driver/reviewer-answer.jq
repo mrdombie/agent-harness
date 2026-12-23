@@ -21,7 +21,8 @@
 #   {"how": "own", "answer": {…}}   the reviewer answered the contract in its own
 #                                   context, and the answer tool accepted it. "typed" is
 #                                   the verdict it typed; the answer's is read off its
-#                                   findings (read_off, below)
+#                                   findings (read_off, below), and its skills are the
+#                                   session's own Skill calls, never the list it typed
 #   {"how": "session"}              the reviewer ran in the session itself (no context
 #                                   of its own), or ended on its review as text, which
 #                                   the Skill call handed the session: its answer stands
@@ -85,6 +86,12 @@ def opened($files): worked as $w | any($files[]; . as $f | ($f | type) == "strin
     [$ev[] | select((.parent_tool_use_id // null) == $call)] as $own
     # The CLI's own field for the reviewer's last message first; the result's text, with
     # the CLI's wrapper lines taken off, where an older CLI wrote no such field.
+    # THE SKILLS ARE READ OFF THE SESSION'S OWN SKILL CALLS, as the verdict is read off the
+    # findings. The reviewer's context invoked none and cannot know which skill it is
+    # running under: it answers `skills: []`, which is true there and refused by the
+    # contract, and the review parked as unreadable on every run (#936).
+    | ([$ev[] | select(.type == "assistant" and (.parent_tool_use_id // null) == null) | blocks
+        | select(.type == "tool_use" and .name == "Skill") | skill_name | select(length > 0)] | unique) as $ran
     | ([$ev[] | select(.type == "user" and (.parent_tool_use_id // null) == null)
         | . as $e | blocks | select(.type == "tool_result" and .tool_use_id == $call)
         | (if ($e.tool_use_result | type) == "object" and ($e.tool_use_result.result | type) == "string"
@@ -100,7 +107,8 @@ def opened($files): worked as $w | any($files[]; . as $f | ($f | type) == "strin
         | if $answer != null and (($answer.findings // []) | length) == 0 and ($files | length) > 0 and ($own | opened($files) | not)
           then {how: "unread", why: ("the reviewer reported nothing, and nothing it ran or read names a file this change touches"
                  + (($answer.question // $answer.notes // "" | tostring | .[0:300]) as $it | if ($it | test("\\S")) then "; it said: " + $it else "" end))}
-          elif $answer != null then {how: "own", typed: ($answer.verdict // "" | tostring | ascii_upcase), answer: ($answer | read_off)}
+          elif $answer != null then {how: "own", typed: ($answer.verdict // "" | tostring | ascii_upcase),
+                 answer: ($answer | read_off | if type == "object" then .skills = $ran else . end)}
           elif ($said | test("\\S")) then {how: "session", why: "the reviewer ended on its review as text"}
           else {how: "silent"} end
       end

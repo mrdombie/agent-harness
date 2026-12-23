@@ -127,6 +127,23 @@ want "SHIP typed beside harm still sends the work back" "$DRIVER_E_REWORK" "$rc"
 want_in "  and the run says the verdict was read off the findings" "its verdict is read off its findings: BLOCKED, not the SHIP it typed" "$out"
 want "  nobody was asked again for a tidier answer"     "1" "$(calls)"
 
+echo "--- the skills are read off the session's Skill calls, never typed by a reviewer that ran none ---"
+# In its own context the reviewer invoked no skill, and says so: `skills: []`. It cannot
+# know which skill it is running under. The session's Skill call is in the transcript, so
+# the record names it; a review is never parked as unreadable for a list the reviewer
+# could not have filled in (#936: one ticket parked twice on it in an evening).
+tree 821
+{ reviewer 1 "" "$(ans SHIP | jq -c '.skills = []')" ok; session "$(ans SHIP)"; } | sent
+rc=0; out=$(driver_step_review 821 2>&1) || rc=$?
+want "a clean answer that lists no skill still ships"   "0" "$rc"
+want "  the record names the skill the session called"  "code-review" "$(jq -r '.skills | join(" ")' "$(driver_state_dir 821)/steps/review-hunter.json")"
+want "  nobody was asked again for a tidier answer"     "1" "$(calls)"
+tree 822
+{ reviewer 1 "" "$(ans BLOCKED "[$H1]" | jq -c '.skills = ["made-up"]')" ok; session "$(ans SHIP)"; } | sent
+rc=0; out=$(driver_step_review 822 2>&1) || rc=$?
+want "a skill the reviewer typed and nobody called is not kept" "code-review" "$(jq -r '.skills | join(" ")' "$(driver_state_dir 822)/steps/review-hunter.json")"
+want "  and its finding still sends the work back"      "$DRIVER_E_REWORK" "$rc"
+
 echo "--- a review that reached the session as text: the session's answer stands ---"
 tree 804
 { reviewer 1 "One defect: a failed save clears the draft (a.sh:1)."; session "$(ans BLOCKED "[$H1]")"; } | sent
@@ -244,7 +261,9 @@ case_blind()   { N=$((N + 1)); tree "$N"; { SAW="" reviewer 1 "" "$(ans SHIP)" o
 case_target()  { N=$((N + 1)); tree "$N"; { reviewer 1 "" "$(ans SHIP)" ok; session "$(ans SHIP)"; } | sent
                  local rc; rc=$(in_kit "$N"); R="rc=$rc target=$(cat "$(driver_state_dir "$N")/steps/review.facts/TARGET")"; }
 case_list()    { N=$((N + 1)); tree "$N"; { reviewer 1 "" "$(ans BLOCKED "[$POLISH]")" ok; session "$(ans SHIP)"; } | sent; R="rc=$(in_kit "$N")"; }
+case_noskill() { N=$((N + 1)); tree "$N"; { reviewer 1 "" "$(ans SHIP | jq -c '.skills = []')" ok; session "$(ans SHIP)"; } | sent; R="rc=$(in_kit "$N")"; }
 kit_copy
+case_noskill; want "the unplanted kit: a reviewer that lists no skill still ships" "rc=0" "$R"
 case_own;     want "the unplanted kit: the reviewer's answer is the review"      "rc=30 kept=h1 h2 grades=critical critical" "$R"
 case_silent;  want "the unplanted kit: a silent reviewer is the machine's"       "rc=33" "$R"
 case_refused; want "the unplanted kit: a refused answer is no answer"            "rc=33" "$R"
@@ -281,6 +300,10 @@ plant "the first reviewer run is read" driver/reviewer-answer.jq \
 plant "the verdict is taken as typed" driver/reviewer-answer.jq \
   '    | .verdict = (if ([.findings[] | select(type == "object" and .tag != "pre-existing")] | length) > 0 then "BLOCKED" else "SHIP" end)' '' \
   case_typed "rc=22"
+# The skills: read off the session's calls. Planted, the reviewer's own empty list goes to
+# the contract, which refuses it, and every honest review parks as unreadable (#936).
+plant "the reviewer's own skills list is kept" driver/reviewer-answer.jq \
+  '| if type == "object" then .skills = $ran else . end' '' case_noskill "rc=22"
 # A review that read nothing. Planted, a reviewer that gave up reaches a person as their
 # question (it is the machine's: the review is run again), and one that opened nothing
 # ships its empty SHIP.
