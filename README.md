@@ -251,7 +251,7 @@ Invoke a skill as `/agent-harness:<name>` — plugin skills are namespaced by Cl
 | PreToolUse (Bash) | `push-needs-its-hooks.sh` | refuses a push to develop, uat, main, master or live when the repo's hooks dir is missing (a fresh worktree runs no pre-push) |
 | PreToolUse (Bash) | `block-hookify-rules.sh` | the git-safety rules: hand-released claims, `commit -a`, `commit --no-verify`, hand-rolled PRs, hand-rolled ticket branches |
 | PreToolUse (Bash) | `no-repo-wide-format.sh` | refuses a formatter over a whole folder, and a whole-app check from an unattended run |
-| PreToolUse (Write\|Edit) | `block-write-traps.sh` | a credential in a memory file, a new command or skill born outside the kit |
+| PreToolUse (Write\|Edit) | `block-write-traps.sh` | a credential in a memory file, a new command or skill born outside the kit, a new check script that could be a lint rule, a glob over a state directory passed as arguments, a ticket number in a code comment the write adds (`ticket-in-comment.py`) |
 | SessionEnd | `session-end-cleanup.sh` | prunes worktree registrations whose directories are gone |
 | Stop | `signoff-backstop.sh` | refuses a hand-back without the sign-off banner while work is live |
 | Stop | `ask-dont-narrate.sh` | refuses a hand-back that leaves a decision in prose (the operator's tells, or a question to him); a report's shape alone never fires it |
