@@ -1,5 +1,5 @@
 {
-  "$comment": "The contract between briefs/ and the driver. For each step: which brief to send, which contract the answer is validated against, which Superpowers skills the brief invokes, and every {{PLACEHOLDER}} the driver must substitute before sending. Nothing here names a project — the values come from the consuming repo's .claude/harness.json and from the run.",
+  "$comment": "The contract between briefs/ and the driver. For each step: which brief to send, which contract the answer is validated against, which Superpowers skills the brief invokes, and every {{PLACEHOLDER}} the driver must substitute before sending. `settings` is the whole of what a step's {{PROJECT_FACTS}} holds: the config paths that step reads, and no other part of the project's config (the rest is read by scripts, hooks and CI, never by a model). A step that declares none is handed none. Nothing here names a project — the values come from the consuming repo's .claude/harness.json and from the run.",
   "skills": {
     "superpowers:writing-plans": "turns an approved spec into a decomposition with no placeholders",
     "superpowers:systematic-debugging": "the first step on a bug: reproduce, isolate, prove red",
@@ -15,6 +15,7 @@
   "steps": {
     "plan": {
       "brief": "plan.md",
+      "settings": ["repo", "integrationBranch", "gates", "standards", "law", "design", "tests.patterns"],
       "schema": "schemas/plan.json",
       "skills": ["superpowers:systematic-debugging", "superpowers:writing-plans"],
       "facts": {
@@ -33,6 +34,7 @@
     },
     "build": {
       "brief": "build.md",
+      "settings": ["gates", "commit", "changelog", "design", "tests.patterns"],
       "schema": "schemas/build.json",
       "skills": ["superpowers:test-driven-development"],
       "facts": {
@@ -60,6 +62,7 @@
     },
     "review": {
       "brief": "review.md",
+      "settings": ["law", "design", "gates"],
       "schema": "schemas/review.json",
       "skills": ["code-review"],
       "tools": ["Bash", "Read", "Grep", "Glob", "Skill"],
@@ -99,6 +102,7 @@
     },
     "quick": {
       "brief": "quick.md",
+      "settings": ["commit", "changelog", "gates", "design", "tests.patterns"],
       "schema": "schemas/quick.json",
       "skills": ["superpowers:verification-before-completion"],
       "facts": {

@@ -62,7 +62,7 @@ want "it is green"                               "0" "$rc"
 want "only gates.local ran: no test, no pre-push" "lint typecheck" "$(ran)"
 want_not_in "the changed list's test never ran"   'TEST-CHANGED' "$(cat "$FIX/ran")"
 want "the head is recorded for the push"         "$(git -C "$REPO" rev-parse HEAD)" "$(driver_state_get 301 local_gates_head)"
-want_in "the brief's facts tell the model the same" 'the driver runs them, once, on the finished branch: you run the one test file you wrote, never a gates command or the whole suite' "$(HARNESS_CFG="$FIX/lg-lo.json" driver_fact_project)"
+want_in "the brief's facts tell the model the same" 'the driver runs them, once, on the finished branch: you run the one test file you wrote, never a gates command or the whole suite' "$(DRIVER_BRIEFS="$HERE/../../briefs" HARNESS_CFG="$FIX/lg-lo.json" driver_fact_project build)"
 
 echo "--- the same lists without localOnly: today's rule, the changed list and the pre-push run ---"
 : > "$FIX/ran"
@@ -71,7 +71,7 @@ rc=0; out=$(HARNESS_CFG="$FIX/lg-nolo.json" driver_step_self_check 301 2>&1) || 
 want "it is green"                               "0" "$rc"
 want "changed list then pre-push, as before"     "lint typecheck TEST-CHANGED FULL-PRE-PUSH" "$(ran)"
 want "no local-set head"                         "" "$(driver_state_get 301 local_gates_head)"
-want_not_in "and no localOnly line in the facts" 'gates.localOnly' "$(HARNESS_CFG="$FIX/lg-nolo.json" driver_fact_project)"
+want_not_in "and no localOnly line in the facts" 'gates.localOnly' "$(DRIVER_BRIEFS="$HERE/../../briefs" HARNESS_CFG="$FIX/lg-nolo.json" driver_fact_project build)"
 
 echo "--- localOnly with no local list refuses, rather than fall back to the changed list ---"
 : > "$FIX/ran"

@@ -52,6 +52,13 @@ For each step, read `facts.json`:
 Project facts come from the consuming repo's `.claude/harness.json`. Nothing in
 this directory names a project.
 
+A step is handed the settings it declares, never the whole file. `settings` in
+`facts.json` lists the config paths a step's `{{PROJECT_FACTS}}` holds (`gates`,
+`design`, `tests.patterns`), and the driver hands it those and nothing else: the
+rest of a project's config is read by scripts, hooks and CI. A brief that names a
+setting in its own words declares it, and a step that declares none is handed none
+(`driver/tests/step-settings.test.sh`).
+
 ## Checking an answer
 
 ```

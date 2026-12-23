@@ -103,7 +103,7 @@ case_tighten() { # a ratchet's headroom on a gate's output: R is "<rc> <leaks>"
 
 case_facts() { # what every model step is told: R is "proof=<0|1> project=<0|1>"
   local p f want='CI is the one gate\. The driver runs gates\.local .*never a gates\.local command.*never a ratchet or check script \(check:clone-ratchet\), never verify:push'
-  p=$(k driver_fact_proof_limits 2>/dev/null); f=$(k driver_fact_project 2>/dev/null)
+  p=$(k driver_fact_proof_limits 2>/dev/null); f=$(DRIVER_BRIEFS="$ROOT/briefs" k driver_fact_project build 2>/dev/null)
   R="proof=$(printf '%s' "$p" | grep -cE "$want") project=$(printf '%s' "$f" | grep -cE "$want")"
 }
 

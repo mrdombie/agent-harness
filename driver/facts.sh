@@ -110,11 +110,32 @@ driver_fact_ticket_items() { # <ticket>
   printf 'Each id below is in some feature'"'"'s `covers` (the behaviour that delivers it), or in `outside` with why when no behaviour can carry it:\n%s' "$out"
 }
 
-# The project's own facts file. It IS the answer to "this project": the kit names
-# no project, so there is nothing here to compose.
+# driver_step_settings <step> — the config paths that step is handed, one a line, as its
+# declaration says (`steps.<step>.settings` in briefs/facts.json). Nothing when it declares none.
+driver_step_settings() {
+  local f="${DRIVER_BRIEFS:-}/facts.json"
+  [ -n "${1:-}" ] && [ -f "$f" ] || return 0
+  jq -r --arg s "$1" '.steps[$s].settings // [] | .[] | strings' "$f" 2>/dev/null
+}
+
+# driver_fact_project <step> — the project settings that step reads, and no others.
+# The project's config is the build system's own file: most of it is read by scripts,
+# hooks and CI. Handed whole to every step it was 69 KB of each prompt on the origin
+# project, 39 KB of it one list a write guard already enforces. A step is handed what
+# its declaration names; a part no step declares reaches no model.
 driver_fact_project() {
   if [ -n "${HARNESS_CFG:-}" ] && [ -f "$HARNESS_CFG" ]; then
-    jq -S . "$HARNESS_CFG" 2>/dev/null || cat "$HARNESS_CFG"
+    local want out
+    want=$(driver_step_settings "${1:-}" | jq -Rsc 'split("\n") | map(select(length > 0))')
+    if [ -z "$want" ] || [ "$want" = "[]" ]; then
+      _driver_fact_none "this step reads no project setting"
+      return 0
+    fi
+    out=$(jq -S --argjson want "$want" '. as $c
+      | reduce ($want[] | split(".")) as $p ({};
+          ($c | try getpath($p) catch null) as $v | if $v == null then . else setpath($p; $v) end)' "$HARNESS_CFG" 2>/dev/null) \
+      || { _driver_fact_none "the project's config could not be read"; return 0; }
+    printf 'The settings of this project that this step reads (the rest of its config is read by the build system, not by this step):\n%s\n' "$out"
     # The model reads gates.changed above too, and would run its tests as the checks.
     if driver_gates_local_only; then
       printf '\nLocal checks are gates.local and nothing more (gates.localOnly), and the driver runs them, once, on the finished branch: you run the one test file you wrote, never a gates command or the whole suite. Every other test runs once, in CI.'
@@ -523,10 +544,12 @@ driver_fact_evidence_tasks() { # <ticket>
 # driver_facts_common <ticket> <slot> — the ten every step may ask for. Cheap ones
 # are always written; the expensive reads are the two gh calls, and they are the
 # same two the step would make anyway. The polish list is read once a run.
-driver_facts_common() { # <ticket> <slot>
-  local t="$1" s="$2"
+driver_facts_common() { # <ticket> <slot> [step]
+  local t="$1" s="$2" st="${3:-}"
+  # A slot is its step, or its step with what the run added to tell two calls apart.
+  [ -n "$st" ] || { st="${s%%-task-*}"; st="${st%-hunter}"; }
   driver_fact_put "$t" "$s" TICKET          "$(driver_fact_ticket "$t")"
-  driver_fact_put "$t" "$s" PROJECT_FACTS   "$(driver_fact_project)"
+  driver_fact_put "$t" "$s" PROJECT_FACTS   "$(driver_fact_project "$st")"
   driver_fact_put "$t" "$s" DESIGN          "$(driver_fact_design "$t")"
   driver_fact_put "$t" "$s" PROGRAMME_BRIEF "$(driver_fact_programme "$t")"
   driver_fact_put "$t" "$s" PREMISE_REPORT  "$(driver_fact_premise "$t")"
