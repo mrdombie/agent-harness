@@ -53,8 +53,14 @@ echo "the workflow"
   || bad "sparse-checkout-cone-mode is '$(with sparse-checkout-cone-mode)', want false: cone mode takes folders only"
 [ -z "$(with filter)" ] && ok "leaves the filter to the sparse checkout, which fetches no file contents" \
   || bad "filter is set to '$(with filter)': it replaces the no-contents filter a sparse checkout brings"
-grep -qE '^        run: rm -rf repo kit$' "$WORKFLOW" && ok "still starts from an empty folder" \
-  || bad "the empty-folder start is gone: a copy left by another job is reused"
+EMPTY_AT=$(grep -nE '^        run: rm -rf repo kit$' "$WORKFLOW" | head -1 | cut -d: -f1)
+STEP_AT=$(grep -nE "^      - name: Check out the pull request.s merge commit$" "$WORKFLOW" | head -1 | cut -d: -f1)
+[ -n "$EMPTY_AT" ] && [ -n "$STEP_AT" ] && [ "$EMPTY_AT" -lt "$STEP_AT" ] && ok "still starts from an empty folder, before the checkout" \
+  || bad "the empty-folder start is gone or runs after the checkout: a copy left by another job is reused"
+[ "$(with persist-credentials)" != false ] && ok "keeps the sign-in for the fetches the check makes later" \
+  || bad "persist-credentials is false: every file the check opens later is fetched with no sign-in"
+grep -qE '^    timeout-minutes: [0-9]+$' "$WORKFLOW" && ok "gives the job a time limit, so a fetch that hangs cannot hold a runner" \
+  || bad "the job has no timeout-minutes: a fetch that hangs holds the runner for hours"
 
 # ── the check on such a copy ────────────────────────────────────────────────────────
 # A project: two test files and a file that is not a test. It keeps no config file, as
@@ -72,6 +78,7 @@ describe('desk', () => {
 });
 TS
   printf "it('lists messages', () => {});\nit('marks one read', () => {});\n" > "$O/src/inbox.test.tsx"
+  printf "it('keeps the desk', () => {});\n" > "$O/src/keep.test.ts"
   printf 'export const desk = 1\n' > "$O/src/desk.ts"
   git -C "$O" add -A && git -C "$O" commit -qm trunk
   git -C "$O" checkout -q -b work
@@ -142,6 +149,15 @@ check "$SB/small" "$SB/accounted.md"
 [ "$RC" -eq "$FULL_RC" ] && [ "$OUT" = "$FULL_OUT" ] && ok "passes an accounted deletion, as a full copy does" \
   || { bad "accounted: rc $RC against $FULL_RC, or different words"; diff <(printf '%s\n' "$FULL_OUT") <(printf '%s\n' "$OUT") | sed 's/^/        /'; }
 
+printf 'A change.\n\n## Deleted tests\n- `src/desk.test.ts` → covered by `src/keep.test.ts`\n' > "$SB/covered.md"
+copy full full
+copy small small
+check "$SB/full" "$SB/covered.md";  FULL_RC=$RC; FULL_OUT=$OUT
+check "$SB/small" "$SB/covered.md"
+[ "$FULL_RC" -eq 0 ] || bad "fixture: the full copy should pass a deletion covered by a live test (rc $FULL_RC)"
+[ "$RC" -eq "$FULL_RC" ] && [ "$OUT" = "$FULL_OUT" ] && ok "passes a deletion covered by a test the change does not touch, fetching it" \
+  || { bad "covered: rc $RC against $FULL_RC, or different words"; diff <(printf '%s\n' "$FULL_OUT") <(printf '%s\n' "$OUT") | sed 's/^/        /'; }
+
 echo
 echo "a file that cannot be fetched"
 copy small small
@@ -150,6 +166,20 @@ check "$SB/small" "$SB/accounted.md"
 mv "$O.gone" "$O"
 [ "$RC" -eq 2 ] && ok "refuses: an unread file is never an empty one" \
   || { bad "rc $RC with the remote gone, want 2 (a refusal)"; printf '%s\n' "$OUT" | sed 's/^/        /'; }
+printf '%s' "$OUT" | grep -q 'could not read' && ok "saying what it could not read" \
+  || { bad "the refusal does not say what could not be read"; printf '%s\n' "$OUT" | sed 's/^/        /'; }
+printf '%s' "$OUT" | grep -q 'test files deleted or losing cases' && bad "a refusal still reported a count" || ok "and reports no count"
+
+# The remote goes after the change's own files are in hand: only the cover is left unfetched.
+copy small small
+check "$SB/small" "$SB/silent.md"
+mv "$O" "$O.gone"
+check "$SB/small" "$SB/covered.md"
+mv "$O.gone" "$O"
+[ "$RC" -eq 2 ] && ok "refuses when the test named as the cover cannot be fetched" \
+  || { bad "rc $RC with the cover unfetched, want 2 (a refusal)"; printf '%s\n' "$OUT" | sed 's/^/        /'; }
+printf '%s' "$OUT" | grep -q 'does not exist at head' && bad "and calls a file it could not fetch one that does not exist" \
+  || ok "and never calls it a file that does not exist"
 
 echo
 [ "$fail" -eq 0 ] && echo "check-deleted-tests-small-fetch: all cases pass" || echo "check-deleted-tests-small-fetch: FAILURES above"

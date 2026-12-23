@@ -428,7 +428,11 @@ while IFS='	' read -r path what; do
   case "$kind" in
     "") why="no line for it under '## Deleted tests'" ;;
     covered)
-      if ! g cat-file -e "$H:$val" 2>/dev/null; then why="'covered by $val' — that file does not exist at head"
+      # A cover git could not open is not a cover that is absent: on a copy with no
+      # file contents, opening it is a fetch, and a failed fetch is a refusal.
+      has_path "$H" "$val"; there=$?
+      [ "$there" -le 1 ] || refuse "could not read $val at $H"
+      if [ "$there" -eq 1 ]; then why="'covered by $val' — that file does not exist at head"
       elif ! is_test "$val"; then why="'covered by $val' — that is not a test file (patterns: $PATTERNS)"
       else
         c=$(cases_at "$H" "$val") || refuse "could not read $val at $H"
