@@ -813,6 +813,9 @@ _driver_ai_run() {
   [ -z "$sid" ] || resume=(--resume "$sid")
   _driver_ran_model=$(driver_step_model "$step")
   [ -z "$_driver_ran_model" ] || mf=(--model "$_driver_ran_model")
+  # The effort the launch names: no longer the logged-in operator's own setting.
+  local effort; effort=$(driver_step_effort "$step" "$_driver_ran_model")
+  [ -z "$effort" ] || mf+=(--effort "$effort")
   # The steps that run the project's tests get the throwaway database the proof gets.
   case "$step" in build|fix) dbw=(driver_with_test_db --soft "$out.db" "$wt") ;; esac
   rm -f "$out.db"
@@ -844,6 +847,8 @@ _driver_ai_run() {
     # The Stop hook stands down for a driver step: the sign-off banner is an
     # instruction to a person's terminal, and here it rewrites a machine's answer.
     export HARNESS_DRIVER_RUN="${DRIVER_TICKET:-$t}:$step"
+    # The launch carried the standing rules whole: the SessionStart hook stands down.
+    [ "${DRIVER_RULES_IN_LAUNCH:-0}" != 1 ] || export HARNESS_RULES_IN_LAUNCH=1
     # The config this run reads, for hooks/whole-set-once.sh: the gate commands a writing
     # session may not run are the ones the driver will run, not the tree's own copy.
     [ -z "${HARNESS_CFG:-}" ] || [ ! -f "$HARNESS_CFG" ] || export HARNESS_STEP_CFG="$HARNESS_CFG"

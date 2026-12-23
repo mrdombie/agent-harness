@@ -271,6 +271,29 @@ DRIVER_PROJECT_INSTRUCTIONS="${DRIVER_PROJECT_INSTRUCTIONS-$(driver_opt_early dr
 # measured. It is excluded by path, so user settings, the plugin and its hooks still load.
 # "load" restores it (driver.userMemory).
 DRIVER_USER_MEMORY="${DRIVER_USER_MEMORY-$(driver_opt_early driver.userMemory skip)}"
+# A STEP LOADS WHAT ITS LAUNCH NAMES, NOT WHAT THE MACHINE HAS. A step used to start under
+# the settings of whoever was logged in on the machine it ran on. Read from a build's own
+# start record on the origin project: 23 plugins, 139 skills, 25 agents, the operator's
+# output style, memory folder and effort levels, where the briefs name five skills. A step
+# now loads the project's settings only, and the launch adds the plugins behind the skills
+# that step's brief declares (briefs/facts.json, `steps.<step>.skills`), so the project's
+# own skills, agents and hooks reach it as before and a second machine starts the same
+# session. "all" loads every source again, as before (driver.settingSources).
+DRIVER_SETTING_SOURCES="${DRIVER_SETTING_SOURCES-$(driver_opt_early driver.settingSources project,local)}"
+# THE STANDING RULES RIDE IN THE LAUNCH. The SessionStart hook hands them to a session as
+# hook output, and Claude Code keeps hook output over a size in a file and sends the first
+# 2 KB: read on the origin project, 299 of 300 builder sessions held the cut copy and none
+# opened the file. In the system prompt they arrive whole and stay through a compaction;
+# the hook stands down for a step whose launch carried them (HARNESS_RULES_IN_LAUNCH).
+# "hook" leaves them to the hook, as before (driver.standingRules).
+DRIVER_STANDING_RULES="${DRIVER_STANDING_RULES-$(driver_opt_early driver.standingRules launch)}"
+# THE EFFORT A STEP ASKS FOR. It came from the operator's settings, per model (on the
+# origin machine: high for the thinking model, medium for the writing one). A step that
+# loads project settings only would take the session's default instead, so the launch
+# names it: a step on the thinking model asks for the first, any other step the second.
+# Empty names none. DRIVER_STEP_EFFORT_<STEP> sets one step outright.
+DRIVER_THINK_EFFORT="${DRIVER_THINK_EFFORT-$(driver_opt_early driver.effort.think high)}"
+DRIVER_WRITE_EFFORT="${DRIVER_WRITE_EFFORT-$(driver_opt_early driver.effort.write medium)}"
 
 # driver_bounded <seconds> <command> — run a command with a ceiling on its life.
 #
@@ -760,10 +783,54 @@ driver_lean_args() {
     DRIVER_LEAN_ARGS+=(--disallowed-tools "${list[@]}")
   fi
   driver_md_exclude_args "$wt"
-  DRIVER_LEAN_ARGS+=(${DRIVER_MD_ARGS[@]+"${DRIVER_MD_ARGS[@]}"})
+  # One --settings: the instruction files left out by path, and the plugins the launch names.
+  local settings='{}' plug="" sys=""
+  [ -z "${DRIVER_MD_ARGS[1]+x}" ] || settings="${DRIVER_MD_ARGS[1]}"
+  if [ "$DRIVER_SETTING_SOURCES" != all ]; then
+    plug=$(driver_launch_plugins "$step" | jq -Rsc 'split("\n") | map(select(length > 0) | {key: ., value: true}) | from_entries')
+    [ -z "$plug" ] || [ "$plug" = "{}" ] || settings=$(jq -c --argjson p "$plug" '. + {enabledPlugins: $p}' <<<"$settings")
+    DRIVER_LEAN_ARGS+=(--setting-sources "$DRIVER_SETTING_SOURCES")
+  fi
+  [ "$settings" = "{}" ] || DRIVER_LEAN_ARGS+=(--settings "$settings")
   files="$DRIVER_MD_FILES"
-  [ -n "$files" ] || return 0
-  DRIVER_LEAN_ARGS+=(--append-system-prompt "This project's instruction files are not preloaded, to keep every call small: $files, at the root of the tree you are working in. Before you change code, read the parts of them that bear on the change. You do not need them to answer from what you were given.")
+  [ -z "$files" ] || sys="This project's instruction files are not preloaded, to keep every call small: $files, at the root of the tree you are working in. Before you change code, read the parts of them that bear on the change. You do not need them to answer from what you were given."
+  DRIVER_RULES_IN_LAUNCH=0
+  if [ "$DRIVER_STANDING_RULES" = launch ] && [ -s "${KIT_ROOT:-}/rules/standing-rules.md" ]; then
+    sys="$sys${sys:+$'\n\n'}$(cat "$KIT_ROOT/rules/standing-rules.md")"; DRIVER_RULES_IN_LAUNCH=1
+  fi
+  [ -z "$sys" ] || DRIVER_LEAN_ARGS+=(--append-system-prompt "$sys")
+}
+
+# driver_launch_plugins <step> — the installed plugin ids ("<name>@<marketplace>") behind the
+# kit itself and the skills that step's brief declares as "<plugin>:<skill>", one a line. A machine that holds a
+# plugin from two marketplaces means the one its operator switched on. A plugin the machine
+# does not hold is not named: the step then says so itself, in the skills it reports.
+driver_launch_plugins() {
+  local f="${DRIVER_BRIEFS:-}/facts.json" home="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" name on id
+  [ -n "${1:-}" ] && [ -f "$f" ] && [ -f "$home/plugins/installed_plugins.json" ] || return 0
+  on=$(jq -c '.enabledPlugins // {} | objects' "$home/settings.json" 2>/dev/null); [ -n "$on" ] || on='{}'
+  # The kit's own plugin first: its hooks are the guards, whether or not the project's
+  # settings switch it on.
+  { jq -r '.name // empty | strings' "${KIT_ROOT:-}/.claude-plugin/plugin.json" 2>/dev/null
+    jq -r --arg s "$1" '.steps[$s].skills // [] | .[] | strings | select(contains(":")) | split(":")[0]' "$f" 2>/dev/null; } | sort -u |
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    id=$(jq -r --arg n "$name" --argjson on "$on" '
+      [ (.plugins // {}) | keys[] | select(startswith($n + "@")) ] as $have
+      | ([ $have[] | select($on[.] == true) ] | first) // ($have | first) // empty' "$home/plugins/installed_plugins.json" 2>/dev/null)
+    [ -z "$id" ] || printf '%s\n' "$id"
+  done
+}
+
+# driver_step_effort <step> [model] — the effort the launch names for a step: the thinking
+# effort when the step runs on the thinking model (the model driver_step_model gave it), the
+# writing effort otherwise. Empty names none, and the session keeps its own.
+driver_step_effort() {
+  local v="DRIVER_STEP_EFFORT_$(printf '%s' "$1" | tr 'a-z-' 'A-Z_')"
+  if [ -n "${!v+x}" ]; then printf '%s' "${!v}"; return 0; fi
+  [ "$DRIVER_SETTING_SOURCES" != all ] || return 0
+  if [ -n "${2:-}" ] && [ "${2:-}" = "${DRIVER_THINK_MODEL-claude-fable-5-2}" ]; then printf '%s' "$DRIVER_THINK_EFFORT"
+  else printf '%s' "$DRIVER_WRITE_EFFORT"; fi
 }
 
 # driver_ensure_hooks <repo> <tree> — the tree runs its own .husky hooks, or this

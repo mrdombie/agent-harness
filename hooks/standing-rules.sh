@@ -42,6 +42,11 @@
 #
 # Self-test: hooks/standing-rules.test.sh
 set -u
+# A DRIVER STEP WHOSE LAUNCH CARRIED THE RULES is given nothing: they are in its system
+# prompt, whole, where a compaction leaves them. Handed over as hook output they were cut
+# to their first 2 KB (Claude Code keeps hook output over a size in a file), and after a
+# compaction the cut copy was what came back.
+[ -z "${HARNESS_DRIVER_RUN:-}" ] || [ "${HARNESS_RULES_IN_LAUNCH:-}" != 1 ] || exit 0
 if [ -n "${HARNESS_DRIVER_RUN:-}" ] && [ ! -t 0 ]; then
   [ "$(jq -r '.source? // empty' 2>/dev/null)" != resume ] || exit 0
 fi
