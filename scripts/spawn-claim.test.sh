@@ -271,6 +271,36 @@ CANON="" REGISTRY="$SB/registry.json" run --fg 4246
   && ok "and never the project's own spawner" \
   || bad "the spawner handed the run to the project's own copy"
 
+# --- 5a. A newer install whose spawner did not change is still the one that runs ---
+# THE GUARD. The spawner used to move to the installed kit only when its own file
+# differed. A session holds the kit it opened with, and most releases never touch
+# the spawner: on 2026-12-23 four builders started four minutes after an update
+# all ran the driver of the install before it, review step and all. So the test
+# here is the installed kit's PLACE: a byte-identical spawner in another install
+# is still another kit, and its own parts are the ones that load.
+SAME="$SB/installed-same"; mkdir -p "$SAME/scripts"
+cp "$SUT/spawn-claim.sh" "$SAME/scripts/spawn-claim.sh"
+cat > "$SAME/scripts/toolkit-env.sh" <<'MARK'
+printf 'the installed kit loaded its own parts\n' > "$SPAWN_TEST_INSTALLED_MARKER"
+exit 0
+MARK
+cmp -s "$SUT/spawn-claim.sh" "$SAME/scripts/spawn-claim.sh" && ok "fixture: the installed spawner is byte for byte the invoked one" \
+  || bad "fixture: the two spawners differ, so this case proves nothing"
+jq -n --arg id "$KIT_ID" --arg p "$SAME" '{plugins: {($id): [{scope: "user", installPath: $p}]}}' > "$SB/registry-same.json"
+rm -f "$OUT/marker" "$OUT/installed" "$OUT/seen"
+CANON="" REGISTRY="$SB/registry-same.json" run --fg 4247 >/dev/null
+[ -f "$OUT/installed" ] \
+  && ok "an unchanged spawner in a newer install: the run moves to that install" \
+  || bad "the run stayed on the kit it was invoked from, though the registry names another install"
+[ ! -f "$OUT/seen" ] && ok "and nothing is started from the older kit" || bad "the older kit started a builder: $(head -1 "$OUT/seen")"
+# The copy the registry names is the one running: it goes on, it does not start itself again.
+# (The registry names it by another path, as a link does: the same file is the same kit.)
+mkdir -p "$SB/self"; ln -s "$SUT" "$SB/self/scripts"
+jq -n --arg id "$KIT_ID" --arg p "$SB/self" '{plugins: {($id): [{scope: "user", installPath: $p}]}}' > "$SB/registry-self.json"
+rm -f "$OUT/marker" "$OUT/installed" "$OUT/seen"
+CANON="" REGISTRY="$SB/registry-self.json" run --fg 4248 >/dev/null
+[ -f "$OUT/seen" ] && ok "invoked from the installed kit itself, it runs on" || bad "the installed kit never started its builder"
+
 # --- 5b. A spawned builder runs the kit's claim, never a bare /claim -----------
 # THE GUARD. Until 2026-10-17 the spawner handed every run to the project's own
 # scripts/spawn-claim.sh, which built "/claim N" — the project's fork of the skill,

@@ -107,7 +107,10 @@ case " $* " in *" --fg "*) ;; *)
 esac
 
 # The spawner refreshes ITSELF: a caller holding an older install of the kit re-execs
-# the copy Claude Code has installed now. Never the project's own scripts/spawn-claim.sh:
+# the copy Claude Code has installed now. The test is WHICH FILE, never what is in it:
+# a release that leaves this file alone is still another kit, and a caller left on the
+# older one runs that kit's driver and review (four builders did, 2026-12-23, four
+# minutes after an update). Never the project's own scripts/spawn-claim.sh:
 # a project's fork names its own bare /claim, and on 2026-10-17 every coordinator
 # builder was handed to one and ran the project's claim instead of the kit's.
 _kit_installed() { # the kit's installPath in Claude Code's plugin registry, else nothing
@@ -120,7 +123,7 @@ _kit_installed() { # the kit's installPath in Claude Code's plugin registry, els
 if [ -z "${SPAWN_CLAIM_CANONICAL:-}" ]; then
   export SPAWN_CLAIM_CANONICAL=1
   _spawn_canon="$(_kit_installed)/scripts/spawn-claim.sh"
-  if [ -f "$_spawn_canon" ] && ! cmp -s "$_spawn_canon" "${BASH_SOURCE[0]}"; then
+  if [ -f "$_spawn_canon" ] && ! [ "$_spawn_canon" -ef "${BASH_SOURCE[0]}" ]; then
     exec bash "$_spawn_canon" "$@"
   fi
   unset _spawn_canon
