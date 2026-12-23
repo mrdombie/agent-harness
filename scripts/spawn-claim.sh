@@ -29,6 +29,16 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# A SPAWNER WORKS FROM THE KIT IT SITS IN. The driver it starts is "$KIT_ROOT/driver/build-ticket",
+# and a KIT_ROOT handed in from outside can name another install: a caller that exported an
+# older install's folder, or an older spawner that handed the run on with that folder still
+# set, got the installed spawner starting the OLDER kit's driver (every builder one script
+# started on 2026-12-23, through three releases). So the folder is this file's own kit,
+# whoever named another; only a spawner that sits in no whole kit keeps what it was handed.
+if [ -f "$SCRIPT_DIR/../driver/build-ticket" ]; then
+  KIT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"; export KIT_ROOT
+  [ -z "${HARNESS_KIT_ROOT:-}" ] || export HARNESS_KIT_ROOT="$KIT_ROOT"
+fi
 . "$SCRIPT_DIR/toolkit-env.sh" || exit 1
 TICKETS_DIR="$STATE_DIR"
 RUNS_DIR="$TICKETS_DIR/runs"
@@ -122,15 +132,14 @@ _kit_installed() { # the kit's installPath in Claude Code's plugin registry, els
 }
 if [ -z "${SPAWN_CLAIM_CANONICAL:-}" ]; then
   export SPAWN_CLAIM_CANONICAL=1
-  _kit_now="$(_kit_installed)"; _spawn_canon="$_kit_now/scripts/spawn-claim.sh"
-  # The installed kit WHOLE: its spawner and the driver that spawner starts. A caller that
-  # named an older kit's folder in KIT_ROOT is moved off it too, or the installed spawner
-  # would start the older kit's driver. SPAWN_CLAIM_CANONICAL=1 is the way to hold a run
-  # to the kit it was invoked from.
-  if [ -f "$_spawn_canon" ] && { ! [ "$_spawn_canon" -ef "${BASH_SOURCE[0]}" ] || ! [ "$_kit_now" -ef "$KIT_ROOT" ]; }; then
-    KIT_ROOT="$_kit_now" exec bash "$_spawn_canon" "$@"
+  _spawn_canon="$(_kit_installed)/scripts/spawn-claim.sh"
+  # The copy moved to works from its own kit (the top of this file), so the driver it
+  # starts is the installed kit's. SPAWN_CLAIM_CANONICAL=1 holds a run to the spawner
+  # that was invoked, and to that spawner's own kit.
+  if [ -f "$_spawn_canon" ] && ! [ "$_spawn_canon" -ef "${BASH_SOURCE[0]}" ]; then
+    exec bash "$_spawn_canon" "$@"
   fi
-  unset _spawn_canon _kit_now
+  unset _spawn_canon
 fi
 
 FG=0

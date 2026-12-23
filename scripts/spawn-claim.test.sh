@@ -308,34 +308,42 @@ want_n=$(TRACE=1 CANON="" REGISTRY="$SB/registry-same.json" run --help | moves)
 [ "$want_n" = 1 ] && ok "fixture: the same reading shows the one move from an older kit" || bad "fixture: an older kit's move reads as $want_n, want 1, so the line above proves nothing"
 
 # --- 5a2. A caller that names an older kit by hand still gets the installed driver ---
-# THE GUARD. The spawner moved to the installed kit and kept the caller's KIT_ROOT, so
-# the driver it started was the older kit's: a script that exported the folder of one
-# install started every builder on that install's review step, after the spawner had
-# "refreshed" (2026-12-23). The kit a builder runs is the installed one, whole: the
-# spawner and the driver it starts, whatever folder the caller named.
+# THE GUARD, as it really happens. A script exported one install's folder as KIT_ROOT and
+# ran that install's spawner. That older spawner marks the run as moved and hands it to the
+# installed copy, with the folder the caller named riding along untouched; the installed
+# spawner, told it was already the right copy, started the OLDER kit's driver. Every builder
+# that script started on 2026-12-23 ran the review step of the install it named, after three
+# releases. A spawner works from the kit it sits in: its driver is that kit's, whatever
+# folder it was handed and however it was reached.
 OLDKIT="$SB/oldkit"; NEWKIT="$SB/newkit"
-mkdir -p "$OLDKIT/driver" "$OLDKIT/shared" "$NEWKIT/driver" "$NEWKIT/shared" "$NEWKIT/scripts"
+mkdir -p "$OLDKIT/driver" "$OLDKIT/shared" "$OLDKIT/scripts" "$NEWKIT/driver" "$NEWKIT/shared" "$NEWKIT/scripts"
 cp "$SB/shared/signoff-last.md" "$OLDKIT/shared/"; cp "$SB/shared/signoff-last.md" "$NEWKIT/shared/"
 cp "$SUT"/*.sh "$NEWKIT/scripts/"
 for k in old new; do
   d="$SB/${k}kit/driver/build-ticket"
   printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s" > "$SPAWN_TEST_WHICH_DRIVER"\necho "⏸ #$1 parked: stub"\nexit 20\n' "$k" > "$d"; chmod +x "$d"
 done
-OLD_ID="$(basename "$SB")@$(basename "$(dirname "$SB")")"   # the id the spawner works out from the folder the caller named
-jq -n --arg id "$OLD_ID" --arg p "$NEWKIT" '{plugins: {($id): [{scope: "user", installPath: $p}]}}' > "$SB/registry-pinned.json"
-rm -f "$OUT/which-driver" "$OUT/seen"
-SPAWN_TEST_WHICH_DRIVER="$OUT/which-driver" KIT_ROOT="$OLDKIT" CANON="" REGISTRY="$SB/registry-pinned.json" run 4249 >/dev/null
-for _ in $(seq 1 60); do [ -s "$OUT/which-driver" ] && break; sleep 0.5; done
-[ "$(cat "$OUT/which-driver" 2>/dev/null)" = new ] \
-  && ok "an older kit named by hand: the builder runs the installed kit's driver" \
-  || bad "the driver that ran was '$(cat "$OUT/which-driver" 2>/dev/null || echo none)', want the installed kit's (new)"
-# The explicit switch still holds a run to the kit it was invoked from.
-rm -f "$OUT/which-driver"
-SPAWN_TEST_WHICH_DRIVER="$OUT/which-driver" KIT_ROOT="$OLDKIT" CANON=1 REGISTRY="$SB/registry-pinned.json" run 4250 >/dev/null
-for _ in $(seq 1 60); do [ -s "$OUT/which-driver" ] && break; sleep 0.5; done
-[ "$(cat "$OUT/which-driver" 2>/dev/null)" = old ] \
-  && ok "marked as already the right copy, it runs the kit it was handed" \
-  || bad "with the switch set the driver was '$(cat "$OUT/which-driver" 2>/dev/null || echo none)', want old"
+# An older install's spawner, in the lines that matter: it marks the run and hands it on.
+cat > "$OLDKIT/scripts/spawn-claim.sh" <<OLD
+#!/usr/bin/env bash
+export SPAWN_CLAIM_CANONICAL=1
+exec bash "$NEWKIT/scripts/spawn-claim.sh" "\$@"
+OLD
+which_driver() { # [env…] run args — the driver a detached spawn started
+  rm -f "$OUT/which-driver"
+  SPAWN_TEST_WHICH_DRIVER="$OUT/which-driver" run "$@" >/dev/null
+  for _ in $(seq 1 60); do [ -s "$OUT/which-driver" ] && break; sleep 0.5; done
+  cat "$OUT/which-driver" 2>/dev/null || echo none
+}
+got=$(SPAWNER="$OLDKIT/scripts/spawn-claim.sh" KIT_ROOT="$OLDKIT" CANON="" which_driver 4249)
+[ "$got" = new ] && ok "an older kit named by hand and its spawner run: the builder runs the installed kit's driver" \
+                 || bad "handed over by an older spawner, the driver that ran was '$got', want the installed kit's (new)"
+got=$(SPAWNER="$NEWKIT/scripts/spawn-claim.sh" KIT_ROOT="$OLDKIT" CANON=1 which_driver 4250)
+[ "$got" = new ] && ok "the installed spawner, handed an older kit's folder, still runs its own driver" \
+                 || bad "the installed spawner ran the driver '$got' of the folder it was handed, want its own (new)"
+got=$(SPAWNER="$NEWKIT/scripts/spawn-claim.sh" HARNESS_KIT_ROOT="$OLDKIT" CANON=1 which_driver 4251)
+[ "$got" = new ] && ok "and the same when the folder is named the other way" \
+                 || bad "with HARNESS_KIT_ROOT naming an older kit the driver was '$got', want new"
 
 # --- 5b. A spawned builder runs the kit's claim, never a bare /claim -----------
 # THE GUARD. Until 2026-10-17 the spawner handed every run to the project's own
