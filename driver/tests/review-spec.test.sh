@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # review-spec.test.sh — the review reads the ticket and the approved picture beside the diff.
-# Before the pull request opens, a fresh session reviews the diff against what was asked:
-# the ticket as filed and the picture a person approved. Handed
-# the diff alone it can only judge the code, never whether the code is the change asked for.
+# What is wrong data in a change is a fact about what was asked, not about the code, so the
+# review session is handed the ticket as filed and the picture a person approved. They add
+# no kind of finding: the review raises only the harm on its closed list.
 # Run: bash "$0"
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/tests/lib/suite.sh" || exit 1
@@ -22,7 +22,9 @@ rc=0; driver_step_review 301 >/dev/null 2>&1 || rc=$?
 want "the review runs"                      "0" "$rc"
 want_in "the ticket's words are in its prompt" 'TOTAL-OF-OPEN-ITEMS, never a capped 99\+' "$(sent)"
 want_in "under a heading that says to judge the diff against it" '^## What this change was asked to do' "$(sent)"
-want_in "a missed part of the ticket is a finding" 'does not do.* is a finding' "$(sent)"
+want_in "it says what the ticket is there for" 'what this change is for and what its data must be' "$(sent)"
+want_in "and that it adds no kind of finding" 'adds no kind of finding: raise only the harm the brief lists' "$(sent)"
+want_not_in "a missed part of the ticket is not raised by the review" 'does not do.* is a finding' "$(sent)"
 want_in "with no picture, it says the ticket stands in" 'No approved picture' "$(sent)"
 
 echo "--- and the approved picture, with what compare made of it ---"
@@ -39,7 +41,7 @@ want "the review runs"                      "0" "$rc"
 want_in "the picture is named"              'Approved picture: \.design/badge-mock\.html' "$(sent)"
 want_in "with the file to open in the tree"  "$REPO/.design/badge-mock.html" "$(sent)"
 want_in "and compare's reading of the renders" 'the badge sat 2px low' "$(sent)"
-want_in "a departure from it is a finding"  'departs from the approved picture' "$(sent)"
+want_not_in "a departure from it is not the review's to raise" 'departs from the approved picture' "$(sent)"
 
 echo "--- no other step is sent it ---"
 fix_brief plan superpowers:writing-plans

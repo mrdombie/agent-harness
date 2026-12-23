@@ -1,4 +1,4 @@
-**Sign-off comes last:** on a PR the owner has already signed, a finding that would change pixels becomes a follow-up ticket, not a fix here. Only a fix the PR cannot merge without (a red check, a Critical) changes them, with `pixel-change-after-signoff: <why>` in its commit, and the owner signs again.
+**Sign-off comes last:** on a PR the owner has already signed, a finding that would change pixels becomes a follow-up ticket, not a fix here. Only a fix the PR cannot merge without (a red check, harm the review names) changes them, with `pixel-change-after-signoff: <why>` in its commit, and the owner signs again.
 
 # Step 5b · Check the review's findings
 
@@ -26,7 +26,9 @@ It is **not real** only on evidence in the code:
 - the case it names is already handled, here or where this code is called;
 - the line does not exist, or says something other than the claim says;
 - the claim misreads what the code does;
-- the failure it describes cannot happen.
+- the failure it describes cannot happen;
+- the code does what the claim says and the harm it names does not follow: no
+  person's data is wrong, exposed, lost or sent out because of it.
 
 When the code fits the claim and you cannot disprove it, it is real. Do not
 regrade, reword or merge claims: real or not real is the whole answer.

@@ -182,14 +182,7 @@ Read the rest in the worktree — do NOT review the part above as if it were the
     driver_say "   review: round $((round + 1)) of $maxr — ${again#run }"
     diff="$diff
 
-[ROUND $((round + 1)): only $(driver_blocking_grades 2) block$(! driver_fix_all_in_change "$t" || printf ', and on this ticket every major and minor in a file this change touches does too: report each one'). ${again#run }]"
-  fi
-  # THE BUILD IS HELD TO ITS SCREEN CHECKLIST, written up front by the plan or quick step.
-  local scl; scl=$(driver_state_get "$t" screen_checklist)
-  if [ -n "$scl" ] && [ "$scl" != "[]" ]; then diff="${diff}
-
-[SCREEN CHECKLIST the plan committed to — check the shipped code against each line. A line it does not meet is a finding; a person misled or stuck is Major:
-$(printf '%s' "$scl" | jq -r '.[]? | "- \(.state): loading — \(.loading); failed — \(.failed); retry in flight — \(.retry); empty — \(.empty); phone — \(.phone)"' 2>/dev/null)]"
+[ROUND $((round + 1)): ${again#run }]"
   fi
   # A PERSON'S STOP IS READ BY THE REVIEW TOO: a Critical a person named since the last
   # hand-off is an open blocking finding, not history. Ship refuses on it regardless.
@@ -197,7 +190,7 @@ $(printf '%s' "$scl" | jq -r '.[]? | "- \(.state): loading — \(.loading); fail
   pstop=$(bash "${DRIVER_PERSON_STOP:-$KIT_ROOT/scripts/person-stop.sh}" check "$t" $(driver_state_get "$t" pr) 2>&1) || pstoprc=$?
   [ "$pstoprc" -ne 1 ] || diff="${diff}
 
-[A PERSON HAS STOPPED THIS — each line is an open blocking finding of theirs. Report each as a Critical finding unless this change visibly fixes it, and say which. Ship will not land it while their stop stands, whatever your verdict:
+[A PERSON HAS STOPPED THIS — each line is an open blocking finding of theirs. Report each as a finding with harm person-stop unless this change visibly fixes it, and say which. Ship will not land it while their stop stands, whatever your verdict:
 $(printf '%s\n' "$pstop" | sed 's/^/- /')]"
   # NEVER RAISED TWICE: the next review is told what this change was already handed.
   local posted; posted="$(driver_state_dir "$t")/steps/review.posted.jsonl"
@@ -208,8 +201,8 @@ $(jq -r '"- \(.file // "?") — \(.summary // "")"' "$posted" 2>/dev/null)]"
   driver_fact_put "$t" review DIFF \
     "${diff:-(none — nothing to diff: no $INTEGRATION_BRANCH resolves in $wt, or the branch carries no change)}"
   # THE REVIEWER IS CLAUDE CODE'S OWN code-review, at review.effort (default high: one
-  # forked context, no agents of its own; max only when configured), against the base this
-  # change is judged on: the repair's own base, else the trunk.
+  # forked context, no agents of its own; max only when configured), over the range this
+  # change is judged on: since the repair's own base, else since it left the trunk.
   local effort; effort=$(driver_opt review.effort high)
   case "$effort" in
     low|medium|high|xhigh|max) : ;;
@@ -217,9 +210,17 @@ $(jq -r '"- \(.file // "?") — \(.summary // "")"' "$posted" 2>/dev/null)]"
        effort=high ;;
   esac
   driver_fact_put "$t" review EFFORT "$effort"
-  local target="$trunk"
-  [ "$(driver_state_get "$t" mode)" != repair ] || [ -z "$rbase" ] || driver_adopted "$t" || target="$rbase"
-  driver_fact_put "$t" review TARGET "${target:-HEAD~1}"
+  # IT IS HANDED THE RANGE THE DRIVER ITSELF READ, never a bare ref. The reviewer takes a
+  # bare ref as the thing to review and diffs it against the default branch: the trunk
+  # against itself, which is empty. On one CLI version 38 of 64 stored reviewers answered
+  # that there was nothing to review; the rest noticed and read the checkout instead.
+  local target="${dargs[0]:-}"
+  driver_fact_put "$t" review TARGET "${target:-HEAD~1..HEAD}"
+  # What that range touches: a reviewer that reports nothing and opened none of it has
+  # not read the change (driver/reviewer-answer.jq).
+  : > "$(driver_state_dir "$t")/steps/review.asked.txt"
+  [ "${#dargs[@]}" -eq 0 ] || git -C "$wt" diff --name-only "${dargs[@]}" 2>/dev/null | sed '/^$/d' | sort -u \
+    > "$(driver_state_dir "$t")/steps/review.asked.txt"
   # RENDERS is a fact about a screen, and the driver takes none. Saying so is the
   # point: the reviewer is told there are no renders rather than shown the word
   # {{RENDERS}} and left to guess whether that meant a clean screen.
@@ -276,6 +277,8 @@ $(jq -r '"- \(.file // "?") — \(.summary // "")"' "$posted" 2>/dev/null)]"
     driver_say "✋ review: '$ungraded' is not a grade. It is one of: $DRIVER_GRADES. A finding the scale does not name has no effect defined for it."
     return "$DRIVER_E_REFUSED"
   fi
+
+  _driver_review_person_stop "$t" "$ans_file" "$round" "$pstoprc"
 
   # THE CHECK, THE TAG AND NEVER TWICE, before any grade has an effect.
   _driver_review_panel "$t" "$ans_file" "$round" || return "$DRIVER_E_REFUSED"
@@ -388,10 +391,31 @@ _driver_review_hunt() {
   _driver_review_capped "$t" review-hunter "the hunter" || return "$DRIVER_E_REFUSED"
   [ "$rc" -eq 0 ] || return "$rc"
   # One id per finding: the check's judgements are matched to findings by it.
+  # AND THE GRADE IS THE DRIVER'S, NOT THE REVIEWER'S. The contract's closed list of harm
+  # (wrong data, a security hole, lost work, an unapproved publish) is what a Critical
+  # is, so a finding that names its harm is graded here, in the one place: the reviewer
+  # does not grade, and its grades never told a real fault from another (of 5,636
+  # findings nobody acted on, a later bug fix landed on 4.5% of the Criticals, 3.3% of
+  # the Majors and 2.6% of the Nits).
   jq '.findings = ((.findings // []) as $fs | [range(0; $fs | length) as $i | $fs[$i]
         | (.id // "f" | tostring) as $id
-        | .id = (if ([$fs[0:$i][] | (.id // "f" | tostring)] | index($id)) == null then $id else "\($id)-\($i + 1)" end)])' \
+        | .id = (if ([$fs[0:$i][] | (.id // "f" | tostring)] | index($id)) == null then $id else "\($id)-\($i + 1)" end)
+        | if has("harm") and (has("grade") | not) then .grade = "critical" else . end])' \
     "$d/review.json" > "$d/review.json.t" && mv "$d/review.json.t" "$d/review.json"
+}
+
+# _driver_review_person_stop <ticket> <review.json> <round> <stop rc> — a finding whose
+# harm is person-stop stands only when a person stopped this change (person-stop.sh
+# check answered 1, and the review was handed their lines). With no stop it names
+# nothing on the closed list, so it leaves the answer and the drop is said.
+_driver_review_person_stop() {
+  local t="$1" f="$2" round="$3" stoprc="$4" n
+  [ "$stoprc" -ne 1 ] || return 0
+  n=$(jq '[.findings[]? | select(.harm == "person-stop")] | length' "$f" 2>/dev/null)
+  [ "${n:-0}" -gt 0 ] 2>/dev/null || return 0
+  jq '.findings = [(.findings // [])[] | select(.harm != "person-stop")]' "$f" > "$f.t" && mv "$f.t" "$f" || return 0
+  _driver_review_verdict_off_grades "$f" "$(driver_blocking_grades "$round")" 1
+  driver_say "   review: $n finding(s) named a person's stop and no person has stopped this change — dropped; the closed list is what is raised"
 }
 
 # _driver_review_check_on — review.check (default true); DRIVER_REVIEW_CHECK outranks it.
@@ -450,7 +474,9 @@ _driver_review_check() {
       fl=$(printf '%s' "$cand" | jq -r --argjson i "$i" '.[$i].file // "" | tostring')
       ln=$(printf '%s' "$cand" | jq -r --argjson i "$i" '.[$i].line // 0 | tostring')
       # The claim and where it is, never the hunter's reasoning: a check handed the argument inherits it.
-      block="${block}$(printf '%s' "$cand" | jq -r --argjson i "$i" '.[$i] | "### \(.id)\n- file: \(.file // "?"), line \(.line // 0)\n- claim: \(.summary // "")"')
+      # Which harm it names is part of the claim (its `reason` is the argument, and stays out).
+      block="${block}$(printf '%s' "$cand" | jq -r --argjson i "$i" '.[$i] | "### \(.id)\n- file: \(.file // "?"), line \(.line // 0)\n- claim: \(.summary // "")"
+          + (if .harm then "\n- the harm it names: \(.harm)" else "" end)')
 - the code around it:
 \`\`\`
 $(_driver_review_context "$wt" "$fl" "$ln")

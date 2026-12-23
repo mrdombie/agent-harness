@@ -357,20 +357,20 @@ fakes quick
 rm -rf "$STATE/driver/1006"; DRIVER_STEPS_DIR="$FAKE" bash "$BT" 1006 --steps "start size plan" >/dev/null 2>&1
 want "an order given with --steps is walked as given" "start size plan" "$(ran)"
 
-echo "--- review: on the quick route a Minor does not block ---"
+echo "--- review: on the quick route harm that was there before the change does not block, harm the change causes does ---"
 issue 805 "status:ready" "Make lint strict" "$CONFIG_BODY"
 git -C "$REPO" worktree add -q "$FIX/wt805" -b tkt-805/x develop
 printf '{ "lint": "strict" }\n' > "$FIX/wt805/config/app.json"; git -C "$FIX/wt805" commit -qam "config"
 driver_state_init 805 --worktree "$FIX/wt805" --branch tkt-805/x
 driver_state_set 805 route quick
-fix_ai review "$(jq -c '.findings = [.findings[] | select(.grade == "minor")]' "$DRIVER_BRIEFS/examples/review.valid-blocked.json")" code-review
+fix_ai review "$(jq -c . "$DRIVER_BRIEFS/examples/review.valid-ship-beside-pre-existing.json")" code-review
 . "$HERE/../steps/review.sh" || exit 1
 rc=0; out=$(driver_step_review 805 2>&1) || rc=$?
-want "a quick change with only a Minor is not sent back" 0 "$rc"
+want "a quick change beside harm that was already there is not sent back" 0 "$rc"
 want "its verdict is SHIP" SHIP "$(jq -r .verdict "$(driver_state_dir 805)/steps/review.json")"
 driver_state_set 806 route quick 2>/dev/null; driver_state_init 806 --worktree "$FIX/wt805" --branch tkt-805/x; driver_state_set 806 route quick
 fix_ai review "$(jq -c . "$DRIVER_BRIEFS/examples/review.valid-blocked.json")" code-review
 rc=0; out=$(driver_step_review 806 2>&1) || rc=$?
-want "a Major sends it back" "$DRIVER_E_REWORK" "$rc"
+want "harm the change causes sends it back" "$DRIVER_E_REWORK" "$rc"
 
 suite_end "$FAILED"

@@ -1,0 +1,10 @@
+{
+  "step": "review",
+  "skills": [
+    "code-review"
+  ],
+  "status": "reviewed",
+  "round": 1,
+  "verdict": "BLOCKED",
+  "findings": []
+}

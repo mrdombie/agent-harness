@@ -15,7 +15,7 @@
       "id": "f2",
       "file": "src/queue/reader.ts",
       "line": 30,
-      "grade": "major",
+      "harm": "wrong-data",
       "tag": "pre-existing",
       "summary": "the reader drops a 500 as an empty page, in code this change did not touch",
       "reason": "a person whose list failed to load sees no rows and no error",
