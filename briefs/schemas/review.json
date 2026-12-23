@@ -43,7 +43,7 @@
       ]
     },
     "panel": {
-      "description": "How the review was run: the reviewer skill and its effort; the driver adds how many findings its check judged (`checked`) and how many it kept (`kept`). Present, every finding must carry its tag.",
+      "description": "How the review was run: the reviewer skill and its effort. Present, every finding must carry its tag.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -63,14 +63,6 @@
             "xhigh",
             "max"
           ]
-        },
-        "checked": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "kept": {
-          "type": "integer",
-          "minimum": 0
         }
       }
     },

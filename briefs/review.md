@@ -94,8 +94,6 @@ Every field the contract has; `additionalProperties` is false, so no other.
 - `panel`: object
 - `panel.skill` (required): string
 - `panel.effort` (required): one of "low", "medium", "high", "xhigh", "max"
-- `panel.checked`: integer
-- `panel.kept`: integer
 - `findings` (required): list of object
 - `findings[].id` (required): string
 - `findings[].file` (required): string
@@ -123,8 +121,7 @@ finding that is not `pre-existing`, and `BLOCKED` with none, are both refused.
 Every finding carries its file, its line (0 when it is on no line of a file, such as
 the pull request's body), its `harm`, its `tag`, the one-line `reason` in a user's
 words, and the fix; a class adds `class` and `instances`. `panel` names the reviewer
-you ran: `{"skill": "code-review", "effort": "{{EFFORT}}"}`; the driver adds what
-its check judged and kept.
+you ran: `{"skill": "code-review", "effort": "{{EFFORT}}"}`.
 
 A question names who answers it in `questionFor` (`owner`: pixels, product, data
 model; `pm`: repo, split, order, acceptance; unsure is `owner`)

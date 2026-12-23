@@ -78,10 +78,9 @@ if suite_case "the quick route, which has no plan step, is asked in its one sess
   want_in "steps/quick.sh runs it in the quick slot" '^[1-9]' "$(grep -cE -- 'driver_ai_step "\$t" quick( |$)' "$ROOT/driver/steps/quick.sh")"
 fi
 
-if suite_case "the build, the fix and the findings check are not asked"; then
+if suite_case "the build and the fix are not asked"; then
   want_in "a build step is not" '^\(none — ' "$(k driver_fact_architecture build)"
   want_in "nor a fix" '^\(none — ' "$(k driver_fact_architecture fix)"
-  want_in "nor the check that judges the review's findings" '^\(none — ' "$(k driver_fact_architecture review-check)"
 fi
 
 if suite_case "the briefs ask the driver for it"; then

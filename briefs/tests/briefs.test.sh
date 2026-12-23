@@ -115,9 +115,8 @@ grep -qF '{{EFFORT}}' "$BRIEFS/review.md" && ok "review.md runs code-review at t
 grep -qF 'Start no subagents' "$BRIEFS/review.md" && grep -qF 'Agent or Task tool' "$BRIEFS/review.md" \
   && ok "review.md tells the hunter to start no subagents" || bad "review.md never bars the hunter's own subagents"
 want "the review step is given no Agent tool" "" "$(jq -r '.steps.review.tools // ["(unset: every tool)"] | map(select(. == "Agent" or . == "Task" or . == "(unset: every tool)")) | join(" ")' "$FACTS")"
-# The check reads and judges; it runs nothing and starts nothing.
-want "the review check is given Read, Grep and Glob only" "Read Grep Glob" "$(jq -r '.steps["review-check"].tools // ["(unset: every tool)"] | join(" ")' "$FACTS")"
-want "the review check declares no skill" "" "$(jq -r '.steps["review-check"].skills | join(" ")' "$FACTS")"
+# The review is one session: no step is declared to judge its findings after it.
+want "no review check step is declared" "false" "$(jq -r '.steps | has("review-check")' "$FACTS")"
 want "the accounting round is given Read, Grep and Glob only" "Read Grep Glob" "$(jq -r '.steps["account-tests"].tools // ["(unset: every tool)"] | join(" ")' "$FACTS")"
 
 # --- the copy probe ------------------------------------------------------------

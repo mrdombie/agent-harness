@@ -205,9 +205,6 @@ SH
   # Every tree's own install and dev server are recorded inside the fixture, never in ~/.cache.
   export BUILDER_INSTALL_STORE="$FIX/install-store" BUILDER_DEV_DIR="$FIX/dev-servers"
   export DRIVER_CLAUDE="$BIN/claude"
-  # NO REVIEW CHECK IN THE FIXTURE, so a suite counts one review call per round as it always
-  # has; the shipped default is a hunter then a check, which review-panel.test.sh runs unset.
-  export DRIVER_REVIEW_CHECK=false
   export DRIVER_BRIEFS="$FIX/briefs"
   mkdir -p "$DRIVER_BRIEFS/schemas"
   # A person's stop (scripts/person-stop.sh) answers from $FIX/person-stop.{rc,out}:

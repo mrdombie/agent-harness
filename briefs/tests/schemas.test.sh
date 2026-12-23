@@ -139,13 +139,14 @@ jq 'del(.notQuick)' "$BRIEFS/examples/quick.invalid-edited-and-not-quick.json" >
 jq 'del(.notQuick)' "$BRIEFS/examples/quick.invalid-park-and-not-quick.json" > "$QT/e.json"
 "$V" quick "$QT/e.json" >/dev/null 2>&1; rc=$?; want "park without notQuick passes" 0 "$rc"
 rm -rf "$QT"
-# THE REVIEW CHECK'S CONTRACT, by name: a judgement is a yes or no with its reason, and the
-# check runs no skill.
-for ex in real-not-boolean no-reason runs-a-skill; do
-  f="$BRIEFS/examples/review-check.invalid-$ex.json"
-  if [ -f "$f" ]; then "$V" review-check "$f" >/dev/null 2>&1; rc=$?; want "review-check refuses $ex" 1 "$rc"
-  else bad "review-check has no examples/review-check.invalid-$ex.json"; fi
-done
+# NO SECOND SESSION JUDGES A REVIEW'S FINDINGS: its contract is gone with it, and the
+# review's own record has no place for its counts.
+want "no contract is left for a review check" "" "$(ls "$BRIEFS"/schemas/review-check.json "$BRIEFS"/review-check.md "$BRIEFS"/examples/review-check.* 2>/dev/null)"
+RCD=$(mktemp -d)
+"$V" review "$BRIEFS/examples/review.valid-panel.json" >/dev/null 2>&1; rc=$?; want "the panel example itself passes" 0 "$rc"
+jq '.panel.checked = 2 | .panel.kept = 1' "$BRIEFS/examples/review.valid-panel.json" > "$RCD/counts.json"
+"$V" review "$RCD/counts.json" >/dev/null 2>&1; rc=$?; rm -rf "$RCD"
+want "a review answer carrying a check's counts is refused" 1 "$rc"
 
 # --- the refusals. Exit 2, distinct from 1, so the driver can tell "this answer
 # is wrong" from "I could not check the answer at all". A validator that answers
