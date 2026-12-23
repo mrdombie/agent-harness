@@ -81,7 +81,9 @@ want "exactly one call: the hunter"                    "review" "$(calls)"
 want "the hunter's effort defaults to high"            "high" "$(fact 701 EFFORT review)"
 want "the target is the change since the trunk"         "develop...HEAD" "$(fact 701 TARGET review)"
 want "the hunter's tools carry no Agent and no Task"   "Bash Read Grep Glob Skill" "$(toolsof review)"
-want "the hunter runs at no session effort of its own" "" "$(effortof review)"
+# The session's effort is the launch's, named for the model it runs on; the review's own
+# level (review.effort) goes to the skill and is the fact above, never this flag.
+want "the hunter's session runs at the effort its launch names" "high" "$(effortof review)"
 want "every finding of this change counts"             "a1 b1" "$(ids 701)"
 want_in "the session's cost is its own line"           "review-hunter: [$][0-9]" "$out"
 want_not_in "no check is spoken of"                    "check kept|review-check" "$out"
