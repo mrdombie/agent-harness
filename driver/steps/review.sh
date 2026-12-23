@@ -201,8 +201,8 @@ $(jq -r '"- \(.file // "?") — \(.summary // "")"' "$posted" 2>/dev/null)]"
   driver_fact_put "$t" review DIFF \
     "${diff:-(none — nothing to diff: no $INTEGRATION_BRANCH resolves in $wt, or the branch carries no change)}"
   # THE REVIEWER IS CLAUDE CODE'S OWN code-review, at review.effort (default high: one
-  # forked context, no agents of its own; max only when configured), against the base this
-  # change is judged on: the repair's own base, else the trunk.
+  # forked context, no agents of its own; max only when configured), over the range this
+  # change is judged on: since the repair's own base, else since it left the trunk.
   local effort; effort=$(driver_opt review.effort high)
   case "$effort" in
     low|medium|high|xhigh|max) : ;;
@@ -210,9 +210,17 @@ $(jq -r '"- \(.file // "?") — \(.summary // "")"' "$posted" 2>/dev/null)]"
        effort=high ;;
   esac
   driver_fact_put "$t" review EFFORT "$effort"
-  local target="$trunk"
-  [ "$(driver_state_get "$t" mode)" != repair ] || [ -z "$rbase" ] || driver_adopted "$t" || target="$rbase"
-  driver_fact_put "$t" review TARGET "${target:-HEAD~1}"
+  # IT IS HANDED THE RANGE THE DRIVER ITSELF READ, never a bare ref. The reviewer takes a
+  # bare ref as the thing to review and diffs it against the default branch: the trunk
+  # against itself, which is empty. On one CLI version 38 of 64 stored reviewers answered
+  # that there was nothing to review; the rest noticed and read the checkout instead.
+  local target="${dargs[0]:-}"
+  driver_fact_put "$t" review TARGET "${target:-HEAD~1..HEAD}"
+  # What that range touches: a reviewer that reports nothing and opened none of it has
+  # not read the change (driver/reviewer-answer.jq).
+  : > "$(driver_state_dir "$t")/steps/review.asked.txt"
+  [ "${#dargs[@]}" -eq 0 ] || git -C "$wt" diff --name-only "${dargs[@]}" 2>/dev/null | sed '/^$/d' | sort -u \
+    > "$(driver_state_dir "$t")/steps/review.asked.txt"
   # RENDERS is a fact about a screen, and the driver takes none. Saying so is the
   # point: the reviewer is told there are no renders rather than shown the word
   # {{RENDERS}} and left to guess whether that meant a clean screen.

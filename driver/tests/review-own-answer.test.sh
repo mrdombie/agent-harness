@@ -11,6 +11,10 @@
 #
 # So: the reviewer's own answer is the review; the session's answer stands only when the
 # review reached it as text; a reviewer that left neither is run again, never asked about.
+# So is one that reported nothing and opened no file the change touches (41 stored
+# reviews, 38 of them on one CLI version, handed the bare trunk as the thing to review).
+# And the reviewer is handed the range the driver itself diffed, so there is a change in
+# front of it.
 # And the contract's closed list (wrong data, a security hole, lost work, an unapproved
 # publish) is all a finding can be: the reviewer does not grade, the driver grades each
 # one Critical.
@@ -53,20 +57,21 @@ STOP='{"id":"p1","file":"a.sh","line":1,"harm":"person-stop","tag":"important","
 # session's own answer.
 #
 # reviewer <n> <handed text> [<answer> <ok|refused>]… — one Skill call and the context
-# it ran in. <handed text> empty: the reviewer ended on a tool call, so the CLI hands
+# it ran in. Its one command is the diff of the range it was handed; SAW is what that
+# printed (default: the change, which touches a.sh). <handed text> empty: the reviewer ended on a tool call, so the CLI hands
 # the session "Skill execution completed". Each <answer> is a call of the answer tool
 # in the reviewer's own context, accepted or refused by it.
 reviewer() {
   local n="$1" text="$2" sk="toolu_skill$1" i=0 own how; shift 2
   jq -nc --arg id "$sk" '{type: "assistant", parent_tool_use_id: null, message: {role: "assistant", content: [
-      {type: "tool_use", id: $id, name: "Skill", input: {skill: "code-review", args: "high origin/develop"}}]}}'
+      {type: "tool_use", id: $id, name: "Skill", input: {skill: "code-review", args: "high develop...HEAD"}}]}}'
   jq -nc --arg id "$sk" '{type: "system", subtype: "task_started", tool_use_id: $id, task_type: "local_agent", spawn_depth: 1}'
   jq -nc --arg id "$sk" '{type: "user", parent_tool_use_id: $id, message: {role: "user", content: [
-      {type: "text", text: "Review target: `origin/develop`\n\nYou are reviewing for recall at high effort."}]}}'
+      {type: "text", text: "Review target: `develop...HEAD`\n\nYou are reviewing for recall at high effort."}]}}'
   jq -nc --arg id "$sk" '{type: "assistant", parent_tool_use_id: $id, message: {role: "assistant", content: [
-      {type: "tool_use", id: ($id + "-bash"), name: "Bash", input: {command: "git diff origin/develop...HEAD"}}]}}'
-  jq -nc --arg id "$sk" '{type: "user", parent_tool_use_id: $id, message: {role: "user", content: [
-      {type: "tool_result", tool_use_id: ($id + "-bash"), content: "diff --git a/a.sh b/a.sh"}]}}'
+      {type: "tool_use", id: ($id + "-bash"), name: "Bash", input: {command: "git diff develop...HEAD"}}]}}'
+  jq -nc --arg id "$sk" --arg saw "${SAW-diff --git a/a.sh b/a.sh}" '{type: "user", parent_tool_use_id: $id, message: {role: "user", content: [
+      {type: "tool_result", tool_use_id: ($id + "-bash"), content: $saw}]}}'
   while [ "$#" -ge 2 ]; do
     own="$1"; how="$2"; shift 2; i=$((i + 1))
     jq -nc --arg id "$sk" --arg so "$sk-so$i" --argjson a "$own" '{type: "assistant", parent_tool_use_id: $id,
@@ -139,6 +144,37 @@ want "  the review ran twice, and the session was not asked again" "2" "$(calls)
 want "  no round is counted"                           "0" "$(driver_state_count 805 review)"
 want_in "  parked as the machine's"                    "machine fault" "$(driver_state_get 805 park_note)"
 
+echo "--- the reviewer is handed the range the driver read, never the bare trunk ---"
+want "the target is the change since it left the trunk" "develop...HEAD" "$(cat "$(driver_state_dir 801)/steps/review.facts/TARGET")"
+want "  and the paths that range touches are written down" "a.sh" "$(cat "$(driver_state_dir 801)/steps/review.asked.txt")"
+
+echo "--- a reviewer that says it reviewed nothing is run again, never read as clean ---"
+# What 38 of 64 reviewers answered on one CLI version, handed the trunk as their target.
+GAVE_UP=$(ans SHIP | jq -c '.status = "park" | .question = "git diff origin/HEAD...develop is empty: there was no change to review"')
+tree 812
+{ SAW="" reviewer 1 "" "$GAVE_UP" ok; session "$(ans SHIP)"; } | sent
+rc=0; out=$(driver_step_review 812 2>&1) || rc=$?
+want "its SHIP with nothing on it is not a review"     "$DRIVER_E_MACHINE" "$rc"
+want_in "  the run says the change was not read, in the reviewer's words" "the reviewer did not read the change — the reviewer reported nothing, and nothing it ran or read names a file this change touches; it said: git diff origin/HEAD...develop is empty" "$out"
+want "  the review ran twice"                          "2" "$(calls)"
+want "  no round is counted"                           "0" "$(driver_state_count 812 review)"
+
+echo "--- a clean answer from a reviewer that opened none of the change is no review ---"
+tree 813
+{ SAW="" reviewer 1 "" "$(ans SHIP)" ok; session "$(ans SHIP)"; } | sent
+rc=0; out=$(driver_step_review 813 2>&1) || rc=$?
+want "nothing reported and nothing opened: run again, then the machine's" "$DRIVER_E_MACHINE" "$rc"
+want_in "  the run says why"                           "nothing it ran or read names a file this change touches" "$out"
+tree 814
+{ SAW="" reviewer 1 "" "$(ans BLOCKED "[$H1]")" ok; session "$(ans SHIP)"; } | sent
+rc=0; out=$(driver_step_review 814 2>&1) || rc=$?
+want "a finding is never set aside for it"             "$DRIVER_E_REWORK h1" "$rc $(ids 814)"
+# A reviewer that opened the change and has a question for a person: the question stands.
+tree 815
+{ reviewer 1 "" "$(ans BLOCKED "[$H1]" | jq -c '.status = "park" | .question = "develop already carries this same edit: close the ticket as already fixed?"')" ok; session "$(ans SHIP)"; } | sent
+rc=0; out=$(driver_step_review 815 2>&1) || rc=$?
+want "a reviewer's own question, having read the change, is asked" "$DRIVER_E_QUESTION" "$rc"
+
 echo "--- an answer the tool refused is not the reviewer's answer ---"
 tree 806
 { reviewer 1 "" "$(ans BLOCKED "[$H1,$H2]")" refused "$(ans BLOCKED "[$H2]")" ok; session "$(ans SHIP)"; } | sent
@@ -203,6 +239,10 @@ case_text()    { N=$((N + 1)); tree "$N"; { reviewer 1 "One defect: a failed sav
                  local rc; rc=$(in_kit "$N"); R="rc=$rc kept=$(ids "$N")"; }
 case_stop()    { N=$((N + 1)); tree "$N"; { reviewer 1 "" "$(ans BLOCKED "[$STOP]")" ok; session "$(ans SHIP)"; } | sent; R="rc=$(in_kit "$N")"; }
 case_last()    { N=$((N + 1)); tree "$N"; { reviewer 1 "" "$(ans BLOCKED "[$H1]")" ok; reviewer 2 "" "$(ans SHIP)" ok; session "$(ans SHIP)"; } | sent; R="rc=$(in_kit "$N")"; }
+case_gaveup()  { N=$((N + 1)); tree "$N"; { SAW="" reviewer 1 "" "$GAVE_UP" ok; session "$(ans SHIP)"; } | sent; R="rc=$(in_kit "$N")"; }
+case_blind()   { N=$((N + 1)); tree "$N"; { SAW="" reviewer 1 "" "$(ans SHIP)" ok; session "$(ans SHIP)"; } | sent; R="rc=$(in_kit "$N")"; }
+case_target()  { N=$((N + 1)); tree "$N"; { reviewer 1 "" "$(ans SHIP)" ok; session "$(ans SHIP)"; } | sent
+                 local rc; rc=$(in_kit "$N"); R="rc=$rc target=$(cat "$(driver_state_dir "$N")/steps/review.facts/TARGET")"; }
 case_list()    { N=$((N + 1)); tree "$N"; { reviewer 1 "" "$(ans BLOCKED "[$POLISH]")" ok; session "$(ans SHIP)"; } | sent; R="rc=$(in_kit "$N")"; }
 kit_copy
 case_own;     want "the unplanted kit: the reviewer's answer is the review"      "rc=30 kept=h1 h2 grades=critical critical" "$R"
@@ -213,6 +253,9 @@ case_text;    want "the unplanted kit: a review handed over as text is the sessi
 case_stop;    want "the unplanted kit: no stop, no person-stop finding"          "rc=0" "$R"
 case_last;    want "the unplanted kit: the last reviewer run is the review"      "rc=0" "$R"
 case_list;    want "the unplanted kit: harm off the list is refused"             "rc=22" "$R"
+case_gaveup;  want "the unplanted kit: a reviewer that gave up is the machine's" "rc=33" "$R"
+case_blind;   want "the unplanted kit: a reviewer that opened nothing is the machine's" "rc=33" "$R"
+case_target;  want "the unplanted kit: the reviewer is handed the range"         "rc=0 target=develop...HEAD" "$R"
 # plant <label> <file under the kit> <exact text> <replacement> <case> <the result the line prevents>
 plant() {
   kit_copy
@@ -238,6 +281,19 @@ plant "the first reviewer run is read" driver/reviewer-answer.jq \
 plant "the verdict is taken as typed" driver/reviewer-answer.jq \
   '    | .verdict = (if ([.findings[] | select(type == "object" and .tag != "pre-existing")] | length) > 0 then "BLOCKED" else "SHIP" end)' '' \
   case_typed "rc=22"
+# A review that read nothing. Planted, a reviewer that gave up reaches a person as their
+# question (it is the machine's: the review is run again), and one that opened nothing
+# ships its empty SHIP.
+plant "a reviewer that gave up is asked about" driver/reviewer-answer.jq \
+  'and ($own | opened($files) | not)' 'and false' case_gaveup "rc=20"
+plant "a reviewer that opened nothing is read as a clean review" driver/reviewer-answer.jq \
+  'and ($own | opened($files) | not)' 'and false' case_blind "rc=0"
+plant "the reader is not told which paths the change touches" driver/ai-step.sh \
+  '--argjson files "${files:-[]}"' "--argjson files '[]'" case_blind "rc=0"
+plant "the driver believes a review that read nothing" driver/ai-step.sh \
+  '      unread)' '      never)' case_blind "rc=0"
+plant "the reviewer is handed the bare trunk" driver/steps/review.sh \
+  '  local target="${dargs[0]:-}"' '  local target="$trunk"' case_target "rc=0 target=develop"
 # The list: only named harm, graded by the driver. Ungraded, the step refuses to go on:
 # nothing downstream reads a finding with no grade as one that blocks.
 plant "the driver does not grade" driver/steps/review.sh \

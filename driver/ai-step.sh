@@ -248,15 +248,16 @@ driver_log_result() {
     | sed -e '/^[[:space:]]*```[a-zA-Z]*[[:space:]]*$/d'
 }
 
-# driver_log_reviewer <log> [skills, one per line] — WHOSE ANSWER A REVIEW SESSION'S IS, as
-# one JSON object: {"how": "own", "answer": {…}} | {"how": "session"} | {"how": "silent"}
-# | {"how": "none"}. The reading, and why the session's last answer is not the review, is
+# driver_log_reviewer <log> [skills, one per line] [file of the change's paths] — WHOSE
+# ANSWER A REVIEW SESSION'S IS, as one JSON object: {"how": "own", "answer": {…}} |
+# {"how": "session"} | {"how": "unread", "why": …} | {"how": "silent"} | {"how": "none"}. The reading, and why the session's last answer is not the review, is
 # driver/reviewer-answer.jq. A transcript that cannot be read answers "session": the
 # checks that follow then judge the session's answer as they always did.
 driver_log_reviewer() {
-  local want out
+  local want out files='[]'
   want=$(printf '%s\n' "${2:-}" | grep -v '^$' | jq -R . | jq -sc .)
-  out=$(driver_log_events "$1" | jq -c -s --argjson want "${want:-[]}" -f "$DRIVER_HOME/reviewer-answer.jq" 2>/dev/null)
+  [ ! -s "${3:-}" ] || files=$(grep -v '^$' "$3" | jq -R . | jq -sc .)
+  out=$(driver_log_events "$1" | jq -c -s --argjson want "${want:-[]}" --argjson files "${files:-[]}" -f "$DRIVER_HOME/reviewer-answer.jq" 2>/dev/null)
   [ -n "$out" ] || out='{"how":"session","why":"the transcript could not be read for its reviewer"}'
   printf '%s' "$out"
 }
@@ -1011,7 +1012,7 @@ EOW
   # runs it again: the session is not asked once more, since it has nothing to say.
   if [ "$step" = review ]; then
     local rv rv_how
-    rv=$(driver_log_reviewer "$log" "$want"); rv_how=$(printf '%s' "$rv" | jq -r '.how // "session"' 2>/dev/null)
+    rv=$(driver_log_reviewer "$log" "$want" "$(driver_state_dir "$t")/steps/review.asked.txt"); rv_how=$(printf '%s' "$rv" | jq -r '.how // "session"' 2>/dev/null)
     case "$rv_how" in
       own)
         driver_say "   $step: the reviewer answered in its own context with $(printf '%s' "$rv" | jq -r '(.answer.findings // []) | length') finding(s); that answer is the review, and the session's own $(printf '%s' "${result:-null}" | jq -r '(.findings? // []) | length' 2>/dev/null || echo '?') are not read"
@@ -1019,6 +1020,13 @@ EOW
         rv_typed=$(printf '%s' "$rv" | jq -r '.typed // ""'); rv_read=$(printf '%s' "$rv" | jq -r '.answer.verdict // ""')
         result=$(printf '%s' "$rv" | jq -c '.answer')
         [ "$rv_typed" = "$rv_read" ] || driver_say "   $step: its verdict is read off its findings: $rv_read, not the ${rv_typed:-nothing} it typed" ;;
+      unread)
+        # A REVIEW THAT READ NOTHING IS NOT A CLEAN ONE. Taken as the review it is SHIP
+        # with no findings, which is the one answer nothing downstream questions.
+        local rv_why; rv_why=$(printf '%s' "$rv" | jq -r '.why // ""' | tr '\n' ' ' | cut -c1-300)
+        driver_say "✋ $step: the reviewer did not read the change — $rv_why. Its answer is not a review."
+        driver_state_set "$t" park_note "the $step step ended without an answer: the reviewer did not read the change ($rv_why)"
+        return "$DRIVER_E_SCHEMA" ;;
       silent)
         driver_say "✋ $step: the reviewer ended without an answer — its Skill call handed the session no review, so the session's own answer is not one."
         driver_state_set "$t" park_note "the $step step ended without an answer: the reviewer's own context left neither an answer nor a review for the session to report"

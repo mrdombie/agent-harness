@@ -25,6 +25,14 @@
 #   {"how": "session"}              the reviewer ran in the session itself (no context
 #                                   of its own), or ended on its review as text, which
 #                                   the Skill call handed the session: its answer stands
+#   {"how": "unread", "why": …}     the reviewer answered with no finding, and nothing
+#                                   its context ran or read names a file the change
+#                                   touches. A clean review of a change nobody opened is
+#                                   no review. 41 stored reviews, 38 of them on one CLI
+#                                   version: the brief named the trunk as the thing to
+#                                   review, and the trunk against itself is empty. A
+#                                   reviewer that opened the change and has a question
+#                                   is "own": its question is handled as any other
 #   {"how": "silent"}               the reviewer's context ended on neither: the Skill
 #                                   call came back with no result, or with none of the
 #                                   reviewer's words. The session had nothing to report
@@ -32,6 +40,7 @@
 #   {"how": "none"}                 no reviewer was called at the session's own level
 #
 # $want: the skills that are the reviewer. Empty: any Skill call the session made.
+# $files (optional): the paths the change touches, as the driver diffed it.
 # The LAST such call is the review; an earlier one is a review the session ran again.
 
 def blocks: (.message.content // []) | if type == "array" then .[] else empty end | select(type == "object");
@@ -61,7 +70,12 @@ def read_off:
     | .verdict = (if ([.findings[] | select(type == "object" and .tag != "pre-existing")] | length) > 0 then "BLOCKED" else "SHIP" end)
   end;
 
-[.[] | select(type == "object")] as $ev
+# Everything the reviewer's context ran and was shown: its tool calls and their results.
+def worked: [.[] | blocks | if .type == "tool_use" then (.input | tojson) elif .type == "tool_result" then result_text else empty end] | join("\n");
+def opened($files): worked as $w | any($files[]; . as $f | ($f | type) == "string" and ($f | length) > 0 and ($w | contains($f)));
+
+($ARGS.named.files // []) as $files
+| [.[] | select(type == "object")] as $ev
 | ([$ev[] | select(.type == "assistant" and (.parent_tool_use_id // null) == null) | blocks
     | select(.type == "tool_use" and .name == "Skill")
     | select(($want | length) == 0 or (skill_name as $n | $want | index($n)) != null)
@@ -83,7 +97,10 @@ def read_off:
         | ([$own[] | select(.type == "assistant") | blocks
             | select(.type == "tool_use" and .name == "StructuredOutput")
             | select(.id as $i | ($accepted | index($i)) != null) | .input] | last) as $answer
-        | if $answer != null then {how: "own", typed: ($answer.verdict // "" | tostring | ascii_upcase), answer: ($answer | read_off)}
+        | if $answer != null and (($answer.findings // []) | length) == 0 and ($files | length) > 0 and ($own | opened($files) | not)
+          then {how: "unread", why: ("the reviewer reported nothing, and nothing it ran or read names a file this change touches"
+                 + (($answer.question // $answer.notes // "" | tostring | .[0:300]) as $it | if ($it | test("\\S")) then "; it said: " + $it else "" end))}
+          elif $answer != null then {how: "own", typed: ($answer.verdict // "" | tostring | ascii_upcase), answer: ($answer | read_off)}
           elif ($said | test("\\S")) then {how: "session", why: "the reviewer ended on its review as text"}
           else {how: "silent"} end
       end

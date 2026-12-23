@@ -59,8 +59,11 @@ answer() {
 transcript() {
   local f="$1" a="$2"; shift 2
   : > "$f"
-  jq -nc '{type:"assistant", parent_tool_use_id:null, message:{content:[{type:"tool_use", id:"toolu_skill", name:"Skill", input:{skill:"code-review", args:"high develop"}}]}}' >> "$f"
+  jq -nc '{type:"assistant", parent_tool_use_id:null, message:{content:[{type:"tool_use", id:"toolu_skill", name:"Skill", input:{skill:"code-review", args:"high develop...HEAD"}}]}}' >> "$f"
   jq -nc '{type:"system", subtype:"task_started", task_id:"a1", tool_use_id:"toolu_skill", description:"/code-review", spawn_depth:1}' >> "$f"
+  # The reviewer opened the change: a clean answer from one that did not is no review.
+  jq -nc '{type:"assistant", parent_tool_use_id:"toolu_skill", message:{content:[{type:"tool_use", id:"toolu_diff", name:"Bash", input:{command:"git diff develop...HEAD"}}]}}' >> "$f"
+  jq -nc '{type:"user", parent_tool_use_id:"toolu_skill", message:{content:[{type:"tool_result", tool_use_id:"toolu_diff", content:"diff --git a/a.sh b/a.sh"}]}}' >> "$f"
   local e; for e in "$@"; do printf '%s\n' "$e" >> "$f"; done
   jq -nc --argjson a "$a" '{type:"assistant", parent_tool_use_id:"toolu_skill", message:{content:[{type:"tool_use", id:"toolu_so", name:"StructuredOutput", input:$a}]}}' >> "$f"
   jq -nc '{type:"user", parent_tool_use_id:"toolu_skill", message:{content:[{type:"tool_result", tool_use_id:"toolu_so", content:"Structured output provided successfully"}]}}' >> "$f"
@@ -92,7 +95,7 @@ rc=0; out=$(on driver_step_review 701 2>&1) || rc=$?
 want "the real Major goes back to fix"                 "30" "$rc"
 want "exactly two calls: the hunter, then the check"   "review review-check" "$(calls)"
 want "the hunter's effort defaults to high"            "high" "$(fact 701 EFFORT review)"
-want "the target is the trunk"                         "develop" "$(fact 701 TARGET review)"
+want "the target is the change since the trunk"         "develop...HEAD" "$(fact 701 TARGET review)"
 want "the hunter's tools carry no Agent and no Task"   "Bash Read Grep Glob Skill" "$(toolsof review)"
 want "the check's tools are Read, Grep and Glob only"  "Read Grep Glob" "$(toolsof review-check)"
 want "the check runs at medium by default"             "medium" "$(effortof review-check)"
