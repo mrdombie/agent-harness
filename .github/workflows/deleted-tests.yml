@@ -52,6 +52,10 @@ jobs:
   deleted-tests:
     name: Deleted tests are accounted for
     runs-on: ${{ fromJSON(inputs.runs-on) }}
+    # The check fetches files as it opens them, one fetch each, with no retry and no
+    # limit of their own: a fetch that hangs must not hold a runner. A fetch that
+    # fails is a red check to run again, never a pass.
+    timeout-minutes: 20
     steps:
       - name: Only a pull request has a body to account in
         if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
@@ -69,9 +73,20 @@ jobs:
       - name: Check out the pull request's merge commit
         if: github.event_name == 'pull_request' || github.event_name == 'pull_request_target'
         uses: actions/checkout@v4
+        # No file contents up front. The check reads commits and trees, the files it
+        # compares (the test files a change touches, and every file the change adds
+        # or deletes, which git reads to tell a move from a deletion), and one file
+        # from disk: the config that names the test patterns. A sparse checkout
+        # fetches with no file contents, and git fetches each file the check opens
+        # as it opens it. Fetched whole, the two commits were 1.8 GB on one project,
+        # from an empty folder, twice per push: twenty runs an hour filled the
+        # runners' line and the check took 20 to 40 minutes. This way a usual change
+        # is a few MB. A file git cannot fetch fails the check.
         with:
           fetch-depth: 2
           path: repo
+          sparse-checkout: .claude/harness.json
+          sparse-checkout-cone-mode: false
       - name: Check out the check
         if: github.event_name == 'pull_request' || github.event_name == 'pull_request_target'
         uses: actions/checkout@v4
