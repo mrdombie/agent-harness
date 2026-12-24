@@ -33,6 +33,8 @@
 # both, so a second copy cannot start disagreeing with it.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/build.sh" || exit 1
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/base-red.sh" || exit 1
+# ticket_parts_check: a stored ticket row is read off the ticket again (_driver_fix_ticket_rows).
+declare -F ticket_parts_check >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/ticket-parts.sh" || exit 1
 command -v driver_branch_files >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/format.sh" || exit 1
 # The review's own defer: what a round does not block leaves one way.
 command -v _driver_review_defer >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/review.sh" || exit 1
@@ -48,20 +50,47 @@ command -v _driver_review_defer >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SO
 #   - one red on the trunk commit the branch merged too (driver/base-red.sh, cached per
 #     check and commit) is base-red: noted for the one develop-red ticket, not handed on.
 # What is left is the branch's own, and blocks as before.
+#   - a row read off the TICKET (gate "ticket": a file or an item it names that the branch
+#     lacks) is read off the ticket again, as it reads now. Its input is the ticket, not the
+#     head, so none of the three above can clear it: when the ticket was wrong, correcting it
+#     is the one right answer, and that answer changed nothing this step looked at. #942
+#     (2026-12-24): a build parked three times in two hours on a path its ticket had stopped
+#     naming, each resume handing the fix session the row written before the correction.
+# _driver_fix_ticket_rows <ticket> <tree> — prints the ids the ticket check reports NOW, one a
+# line, built as _driver_ticket_parts builds them; 1 when the ticket cannot be read, and then
+# every stored row stands. Git and jq only: no session is paid for.
+_driver_fix_ticket_rows() {
+  local t="$1" wt="$2" bf out
+  bf="$(driver_state_dir "$t")/steps/self-check.ticket-body.md"
+  driver_ticket_view "$t" body '.body // ""' > "$bf.now" 2>/dev/null || { rm -f "$bf.now"; return 1; }
+  mv "$bf.now" "$bf" || return 1
+  out=$(ticket_parts_check "$wt" "$bf" "$t" "$(driver_state_dir "$t")/features.json") || true
+  printf '%s\n' "$out" | jq -R -r 'select(length > 0) | split("\t") as $r
+    | "gate-ticket-" + $r[0] + "-" + ($r[1] | gsub("[^A-Za-z0-9._-]"; "-"))'
+}
+
 # _driver_fix_gate_reds <ticket> <tree> <findings> — rewrites <findings> to what is left;
 # 1 when nothing is.
 _driver_fix_gate_reds() {
-  local t="$1" wt="$2" f="$3" head now keep="" i n row id cmd of bred
+  local t="$1" wt="$2" f="$3" head now keep="" i n row id cmd of bred live="" liveread=""
   head=$(cat "$f.head" 2>/dev/null); now=$(git -C "$wt" rev-parse HEAD 2>/dev/null)
   if [ -n "$head" ] && [ "$head" != "$now" ]; then
     driver_say "   fix: the self-check reds on file are of $(printf '%s' "$head" | cut -c1-10), not this head $(printf '%s' "$now" | cut -c1-10) — another run's, so none is handed on; self-check runs every gate next"
     rm -f "$f" "$f.head"; return 1
   fi
   n=$(jq -r 'length' "$f" 2>/dev/null); case "$n" in ''|*[!0-9]*) n=0 ;; esac
+  if jq -e 'any(.[]?; .gate == "ticket")' "$f" >/dev/null 2>&1; then
+    if live=$(_driver_fix_ticket_rows "$t" "$wt"); then liveread=1
+    else driver_say "   fix: #$t could not be read, so what it named is handed on as it was recorded"; fi
+  fi
   i=0
   while [ "$i" -lt "$n" ]; do
     row=$(jq -c --argjson i "$i" '.[$i]' "$f"); i=$((i+1))
     id=$(jq -r '.id // ""' <<<"$row"); cmd=$(jq -r '.command // ""' <<<"$row"); of=$(jq -r '.outFile // ""' <<<"$row")
+    if [ -n "$liveread" ] && [ "$(jq -r '.gate // ""' <<<"$row")" = ticket ] && ! grep -qxF -- "$id" <<<"$live"; then
+      driver_say "   fix: $id is no longer what #$t says — the ticket was corrected since this was recorded, so it is not handed on"
+      continue
+    fi
     if driver_cmd_ci_only "$cmd"; then
       driver_say "   fix: $id (\`$cmd\`) is not in gates.local, and gates.localOnly keeps it for CI — not run here, not handed on"
       continue
