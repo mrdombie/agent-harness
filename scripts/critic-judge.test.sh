@@ -75,7 +75,7 @@ cat > "$FIX/claude" <<SH
 cat > "$D/prompt-seen"; printf '%s\n' "\$*" > "$D/argv"; cat "$D/answer"
 SH
 chmod +x "$FIX/claude"
-export CRITIC_JUDGE_EVIDENCE="$FIX/ev" CRITIC_JUDGE_CLAUDE="$FIX/claude" CRITIC_JUDGE_DIR="$FIX/judge" CRITIC_JUDGE_LAUNCHER=coordinator
+export CRITIC_JUDGE_EVIDENCE="$FIX/ev" CRITIC_JUDGE_CLAUDE="$FIX/claude" CRITIC_JUDGE_DIR="$FIX/judge" CRITIC_JUDGE_LAUNCHER=sweep
 # Sign-offs, stood in for: $D/signed present means the PR's screens are signed.
 printf '#!/usr/bin/env bash\n[ "$1" = signed-head ] && [ -f "%s/signed" ]\n' "$FIX/d" > "$FIX/ak"; chmod +x "$FIX/ak"; export CRITIC_JUDGE_APPROVAL="$FIX/ak"
 export CRITIC_JUDGE_FINDINGS="$FIX/sf"; printf '#!/usr/bin/env bash\n[ "$1" = critic ] && printf "major\\t#7\\tnine narration lines on the voices page\\n"; [ "$1" = screens ] && [ -f "%s/d/screen" ] && cat "%s/d/screen"; exit 0\n' "$FIX" "$FIX" > "$FIX/sf"; chmod +x "$FIX/sf"
@@ -115,10 +115,10 @@ answer() { # <verdict> [<live findings, one a line>]
 status_line() { tail -1 "$D/statuses" 2>/dev/null; }
 
 echo "critic-judge"
-# 0 Only the coordinator (or a person) starts it.
+# 0 Only its own sweep (or a person) starts it.
 reset; answer SHIP
 out=$(CRITIC_JUDGE_LAUNCHER= bash "$J" run 7 2>&1); rc=$?
-[ $rc -eq 2 ] && [ ! -s "$D/statuses" ] && ok "started by anything but the coordinator, it refuses" || bad "launcher: rc=$rc $out"
+[ $rc -eq 2 ] && [ ! -s "$D/statuses" ] && ok "started by anything but its own sweep, it refuses" || bad "launcher: rc=$rc $out"
 
 # 1 A build run cannot judge.
 reset; answer SHIP

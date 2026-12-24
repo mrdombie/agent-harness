@@ -2,7 +2,7 @@
 # polish-list.test.sh — a Minor finding lands on its screen's one open list, never
 # a ticket of its own: the list is found by its labels or opened once, an item is
 # appended under "## Items" once however often it is added, and the free items are
-# what a builder and the coordinator read. An item is ticked only when the PR that
+# what a builder reads. An item is ticked only when the PR that
 # fixed it merges; a PR closed unmerged frees it; a list closes when nothing is left.
 # Run: bash "$0"
 set -uo pipefail
@@ -10,7 +10,7 @@ set -uo pipefail
 for v in $(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../swarm/tests/fixture.sh"
-swarm_fixture; on_exit_keep_status 'rm -rf "$FIX"'
+swarm_fixture; on_exit_keep_status 'fix_stop_builds; rm -rf "$FIX"'
 P="$HERE/polish-list.sh"
 
 # A gh whose issues are files that create, edit and list really change.
@@ -148,9 +148,9 @@ bash "$P" take 900 513 "Empty state icon is off-kit" >/dev/null; bash "$P" sweep
 want "a take touched today stays"          "- [ ] Empty state icon is off-kit (taken by #513)" "$(body 900 | grep 'Empty state')"
 bash "$P" forget 513 >/dev/null
 bash "$P" take 900 514 "Empty state icon is off-kit" >/dev/null
-echo "2026-01-01T00:00:00Z" > "$FIX/store/upd-514"; fix_running 514; bash "$P" sweep >/dev/null
+echo "2026-01-01T00:00:00Z" > "$FIX/store/upd-514"; fix_building 514; bash "$P" sweep >/dev/null
 want "an old take whose run is still live stays" "- [ ] Empty state icon is off-kit (taken by #514)" "$(body 900 | grep 'Empty state')"
-rm -f "$STATE/runs/claim-514-t.json"; bash "$P" forget 514 >/dev/null
+fix_stop_builds; bash "$P" forget 514 >/dev/null
 
 echo "--- housekeeping settles it: merged ticks, closed unmerged frees ---"
 bash "$P" reserve 900 43 "Empty state icon is off-kit" >/dev/null

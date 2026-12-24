@@ -4,7 +4,7 @@
 # holds, no call at all while the shared one holds, and the last good read served.
 #
 # Measured 2026-10-27: 342 calls in 2 h from the live view, 60 of them search/issues,
-# into the same 30-a-minute bucket the coordinator was being refused on.
+# into the same 30-a-minute bucket everything else on the login is refused on.
 # Run: bash "$0"     LIVE_VIEW_DIR=<dir> runs it against another copy of the page.
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/tests/lib/suite.sh" || exit 1
@@ -23,8 +23,8 @@ PRS_STATES="$STATE/swarm/pr-states.json"
 
 snap() { # [server dir]
   local mjs="${1:-$LV}/server.mjs"
-  SWARM_RUNS_DIR="$STATE/runs" SWARM_REPO=acme/widgets SWARM_TITLES="$FIX/titles.json" SWARM_GH="$BIN/gh" \
-  SWARM_PROGRESS_SYNC=1 SWARM_HOST=laptop SWARM_HOLD_SCRIPT="$FIX/hold.sh" SWARM_GH_BACKOFF="$BACKOFF" \
+  SWARM_REPO=acme/widgets SWARM_TITLES="$FIX/titles.json" SWARM_GH="$BIN/gh" \
+  SWARM_PROGRESS_SYNC=1 SWARM_HOST=laptop SWARM_GH_BACKOFF="$BACKOFF" \
   SWARM_PR_STATES_FILE="$PRS_STATES" SWARM_SERVER_MJS="$mjs" \
   node --input-type=module -e "
     import { pathToFileURL } from 'node:url'
@@ -39,7 +39,6 @@ kept_read() {
     "$(node -e 'console.log(new Date(Date.now() - 3600e3).toISOString())')" "$SINCE" "$SINCE" > "$PRS_STATES"
   touch -t "$(date -r $(( NOW_S - 3600 )) +%Y%m%d%H%M.%S 2>/dev/null || date -d "@$(( NOW_S - 3600 ))" +%Y%m%d%H%M.%S)" "$PRS_STATES"
 }
-printf '#!/usr/bin/env bash\necho "{}"\n' > "$FIX/hold.sh"; chmod +x "$FIX/hold.sh"
 printf '{"total_count":2,"items":[]}\n' > "$FIX/gh/api-search_issues.json"
 printf '[]\n' > "$FIX/gh/api-repos_acme_widgets_pulls_state_closed_sort_updated_direction_desc_per_page_100.json"
 

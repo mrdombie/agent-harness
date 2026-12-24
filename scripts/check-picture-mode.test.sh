@@ -15,7 +15,6 @@ fresh() {
   local d; d="$(mktemp -d)"
   cp -R "$KIT/skills" "$KIT/agents" "$KIT/rules" "$d/"
   [ -d "$KIT/shared" ] && cp -R "$KIT/shared" "$d/"
-  [ -d "$KIT/briefs" ] && cp -R "$KIT/briefs" "$d/"
   printf '%s' "$d"
 }
 run() { bash "$SUT" "$1" 2>&1; }
@@ -23,10 +22,10 @@ run() { bash "$SUT" "$1" 2>&1; }
 out="$(run "$KIT")"; rc=$?
 [ $rc -eq 0 ] && ok "the kit as shipped passes" || bad "the kit as shipped is refused: $out"
 n="$(printf '%s' "$out" | sed -n 's/.*ok (\([0-9]*\) skill.*/\1/p')"
-[ "${n:-0}" -ge 3 ] && ok "it finds the senders ($n)" || bad "it found ${n:-0} senders; auto, bug and needsme all hand the operator a picture"
+[ "${n:-0}" -ge 2 ] && ok "it finds the senders ($n)" || bad "it found ${n:-0} senders; bug and needsme both hand the operator a picture"
 
 # Plant the absence in each real sender: every picture-mode line deleted.
-for s in auto bug needsme; do
+for s in bug needsme; do
   d="$(fresh)"; f="$d/skills/$s/SKILL.md"
   grep -viE 'picture mode|KIT: MATCH' "$f" > "$f.new" && mv "$f.new" "$f"
   grep -qi 'picture mode' "$f" && bad "plant did not land in $s" && continue
@@ -58,7 +57,7 @@ out="$(run "$d")"; rc=$?
 rm -rf "$d"
 
 # Real data: each sender loses its hold on the picture rules; the critic loses the real-data grade.
-for s in auto bug needsme; do
+for s in bug needsme; do
   d="$(fresh)"; f="$d/skills/$s/SKILL.md"
   grep -vF 'picture-rules.md' "$f" > "$f.new" && mv "$f.new" "$f"
   out="$(run "$d")"; rc=$?
@@ -76,7 +75,7 @@ out="$(run "$d")"; rc=$?
 rm -rf "$d"
 
 # The flow audit: each sender loses the skill name, then the gate call.
-for s in auto bug needsme; do
+for s in bug needsme; do
   for want in 'agent-harness:flows' 'flow-audit.sh gate'; do
     d="$(fresh)"; f="$d/skills/$s/SKILL.md"
     grep -vF "$want" "$f" > "$f.new" && mv "$f.new" "$f"

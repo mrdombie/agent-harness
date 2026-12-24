@@ -9,8 +9,8 @@
 #     a new read with no URL yet is still work a UI-only PR would orphan;
 #   - or it names a route (/api/..., an app/api/ route file) that is not marked
 #     EXISTS — and "EXISTS — extended/changed" is a change, so it counts.
-# Not the heading itself: /agent-harness:claim requires it on every screen ticket,
-# including the ones whose contract is "None". Measured against 400 tickets on the
+# Not the heading itself: every screen ticket carries it, including the ones whose
+# contract is "None". Measured against 400 tickets on the
 # origin project (review of this script, 2026-10-02): 130 counted, and every
 # sampled one dropped had a contract saying no endpoint or only existing ones.
 ROUTE='(^|[^A-Za-z0-9_])/api/|app/api/'

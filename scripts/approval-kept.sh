@@ -16,7 +16,7 @@
 #       the marker line clear-hold.sh ends a sign-off with.
 #   approval-kept.sh screens
 #       paths on stdin, the screens a sign-off covers on stdout — the one screen set
-#       the push guard, the briefs and the batch share (below).
+#       the push guard, the skills and the batch share (below).
 #   approval-kept.sh own-changed <from> <to> <trunk-ref>
 #       paths on stdin (local git), the ones whose own change differs between the two
 #       heads on stdout — `check`'s rule for a caller with a clone; exit 1 unreadable.
@@ -148,7 +148,7 @@ screen_set() { # paths on stdin, the screen set on stdout
 }
 
 # A file at a commit never changes, so its answer is kept on disk by (commit, path):
-# the tick re-checks the same held PRs every pass, and re-asked ~60 files a check.
+# the same held PRs are checked again and again, and each check re-asked ~60 files.
 blob_cache() { printf '%s' "${APPROVAL_BLOB_CACHE:-$(dirname "$(gh_backoff_file)")/blobs}"; }
 blob_at() { # <sha> <path> — the file's blob, "absent" when the commit has none, 1 unreadable
   local enc out key=""

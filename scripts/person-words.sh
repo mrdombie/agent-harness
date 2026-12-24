@@ -1,7 +1,6 @@
 # shellcheck shell=bash
 # person-words.sh — how a person's comment is read, in one place. Sourced by
-# scripts/person-stop.sh (does a person's word stop the work?) and driver/ai-step.sh
-# (which answers bind every step?), so the two read the same comment the same way.
+# scripts/person-stop.sh (does a person's word stop the work?).
 #
 # PERSON_WORDS_JQ is jq definitions, prepended to a filter:
 #   person_opener   the body opens, after whitespace or markdown, with "Cleared:" or
@@ -13,7 +12,7 @@
 #                   "## PM answer: Fix these in #21712, then ship" was read as clearing
 #                   the Critical it asked to have fixed; the resumed run shipped with
 #                   nothing pushed, and auto-merge took the Critical to develop.
-#   owner_answered  the body opens with the driver's "**The owner answered**" relay.
+#   owner_answered  the body opens with a build's "**The owner answered**" relay.
 #   finding_line    a line that GRADES a Critical: "Critical:", "Critical (why):",
 #                   "Critical —", "[Critical]", "grade: Critical". Not a count of none
 #                   ("0 Critical", "Critical: 0").

@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # gh-backoff.test.sh — the shared backoff checks the real limit before it stops every
 # caller. A refusal while `gh api rate_limit` shows the allowance healthy is a
-# secondary limit: seconds (Retry-After when GitHub gives it), not minutes, and a
-# build's start read waits it out instead of exiting. A spent or unreadable allowance
+# secondary limit: seconds (Retry-After when GitHub gives it), not minutes, and the next
+# read past them answers. A spent or unreadable allowance
 # keeps the 4-to-32-minute backoff. The file names the refusal that started it. The
-# search bucket spent on its own holds search calls alone, never a start or a spawn.
+# search bucket spent on its own holds search calls alone.
 #
 # On 2026-10-27 one refusal held every host for 16 minutes with GraphQL at 4759/5000,
-# and 36 of 124 builds died at start: three 5-second tries all fell inside it.
+# and 36 of 124 builds died at start: every try fell inside it.
 # Run: bash "$0"
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/lib/suite.sh" || exit 1
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../driver/tests/fixture.sh"
-driver_fixture; on_exit_keep_status 'rm -rf "$FIX"'
-. "$HERE/../driver/driver-env.sh" || exit 1
+. "$HERE/../swarm/tests/fixture.sh"
+swarm_fixture; on_exit_keep_status 'rm -rf "$FIX"'
+. "$HERE/toolkit-env.sh" || exit 1
+. "$HERE/gh-batch.sh" || exit 1
 
 # The forge. $FIX/refuse holds how many `issue view` calls GitHub refuses, with the
 # text in $FIX/refusal; $FIX/rl.json is what `gh api rate_limit` answers (absent: it fails).
@@ -38,23 +39,24 @@ SH
 chmod +x "$BIN/gh"
 
 BO="$STATE/swarm/gh-backoff"
-export GH_BACKOFF_FILE="$BO" GH_ALLOWANCE_FILE="$FIX/allowance" GH_FLEET_FILE="$FIX/fleet.json"
-export DRIVER_LOOKUP_RETRY_SEC=0 DRIVER_LOOKUP_TRIES=3
+export GH_BACKOFF_FILE="$BO" GH_ALLOWANCE_FILE="$FIX/allowance"
 reset=$(( $(date +%s) + 3000 ))
 healthy() { printf '{"resources":{"core":{"limit":5000,"remaining":4800,"reset":%s},"graphql":{"limit":5000,"remaining":4759,"reset":%s}}}\n' "$reset" "$reset" > "$FIX/rl.json"; }
 spent()   { printf '{"resources":{"core":{"limit":5000,"remaining":4800,"reset":%s},"graphql":{"limit":5000,"remaining":0,"reset":%s}}}\n' "$reset" "$reset" > "$FIX/rl.json"; }
 fresh() { rm -f "$BO" "$BO.search" "$FIX/rl.json" "$FIX/allowance" "$FIX/search-spent"; echo 0 > "$FIX/refuse"; : > "$GH_LOG"; unset SWARM_NOW; }
-start_read() { # the start step's own read (driver/steps/start.sh), which waits out no spent allowance
-  DRIVER_BUDGET_WAITS=0 driver_gh_read swarm_gh issue view 7 --repo acme/widgets --json state,labels,title \
+ticket_read() {
+  gh_call issue view 7 --repo acme/widgets --json state,labels,title \
     -q '.state + "\u0001" + ([.labels[].name]|join(",")) + "\u0001" + .title' 2>/dev/null
 }
 field() { cut -f"$1" "$BO" 2>/dev/null; }
 
-echo "--- the guard: one refusal with a healthy allowance does not stop a start read ---"
+echo "--- the guard: one refusal with a healthy allowance is a wait of seconds ---"
 fresh; healthy; export GH_BACKOFF_SECONDARY_SEC=1
 echo 1 > "$FIX/refuse"; echo "GraphQL: API rate limit already exceeded for user ID 1." > "$FIX/refusal"
-meta=$(start_read); rc=$?
-want "the start read answers"                         "0" "$rc"
+ticket_read >/dev/null; rc=$?
+want "the refused read is a wait, not an answer"      "75" "$rc"
+sleep 2; meta=$(ticket_read); rc=$?
+want "past it, the read answers"                      "0" "$rc"
 want "with the ticket"                                "OPEN" "$(printf '%s' "$meta" | cut -d$'\001' -f1)"
 want "the refusal was treated as secondary"           "secondary" "$(field 4)"
 want_in "and the file names the refusal"              'API rate limit already exceeded for user ID 1' "$(field 5)"
@@ -101,11 +103,11 @@ spent; export SWARM_NOW=1000700; gh_backoff_note "API rate limit exceeded"
 want "the next primary doubles from the last primary" "480" "$(( $(field 1) - SWARM_NOW ))"
 unset SWARM_NOW
 
-echo "--- a long backoff is not slept out at start: the read gives up in seconds ---"
+echo "--- a long backoff is not slept out: every read is told to wait at once ---"
 fresh; spent
 echo 99 > "$FIX/refuse"; echo "API rate limit exceeded" > "$FIX/refusal"
-s=$SECONDS; start_read >/dev/null; rc=$?
-want "it fails"                                       "1" "$rc"
+s=$SECONDS; ticket_read >/dev/null; ticket_read >/dev/null; ticket_read >/dev/null; rc=$?
+want "it is a wait"                                   "75" "$rc"
 want "without waiting the 4 minutes out"              "1" "$([ $((SECONDS - s)) -lt 30 ] && echo 1 || echo 0)"
 want "and asks GitHub once: the backoff refuses the rest" "1" "$(grep -c '^issue view' "$GH_LOG" | tr -d ' ')"
 
@@ -120,41 +122,9 @@ gh_call search issues "is:open label:x" >/dev/null 2>&1
 want "the refused search sets no shared backoff"      "1" "$(gh_backoff_active >/dev/null && echo 0 || echo 1)"
 want "but a search one, until the search reset"       "$sreset" "$(gh_backoff_search_active)"
 want_in "naming the refusal"                          '^[0-9]+	search	gh: API rate limit exceeded for user ID 1\.$' "$(cat "$BO.search" 2>/dev/null)"
-cp "$BO.search" "$FIX/search-backoff.kept" 2>/dev/null; cp "$BO" "$FIX/shared-backoff.kept" 2>/dev/null
-# The tick runs on the backoff files that refusal left, while they still hold.
-OUTER_FIX="$FIX"
-( . "$HERE/../swarm/tests/fixture.sh"; swarm_fixture; on_exit_keep_status 'rm -rf "$FIX"'
-  mkdir -p "$STATE/swarm"
-  cp "$OUTER_FIX/search-backoff.kept" "$STATE/swarm/gh-backoff.search" 2>/dev/null
-  cp "$OUTER_FIX/shared-backoff.kept" "$STATE/swarm/gh-backoff" 2>/dev/null
-  cat > "$BIN/noop" <<'SH'
-#!/usr/bin/env bash
-exit 0
-SH
-  chmod +x "$BIN/noop"
-  export COORDINATOR_RECONCILE="$BIN/noop" COORDINATOR_SWEEP="$BIN/noop" COORDINATOR_WORKTREE_SWEEP="$BIN/noop"
-  export COORDINATOR_JUDGE="$BIN/noop" COORDINATOR_LANE="$BIN/noop" COORDINATOR_NOTIFY_CMD="$BIN/noop"
-  export COORDINATOR_UNBLOCK="$BIN/noop" COORDINATOR_MACHINE_PARKS="$BIN/noop" COORDINATOR_RELEASE_BATCH="$BIN/noop" COORDINATOR_FEATURE_CLOSE="$BIN/noop"
-  export COORDINATOR_HOUSEKEEPING=inline COORDINATOR_HOUSEKEEPING_EVERY_MIN=0
-  export COORDINATOR_REFRESH=0 COORDINATOR_FREE_GB=500 COORDINATOR_CLAIMS_CMD="cat $FIX/claims.txt"
-  unset COORDINATOR_SHADOW COORDINATOR_CAP SWARM_NOW GH_BACKOFF_FILE GH_ALLOWANCE_FILE GH_FLEET_FILE
-  export SWARM_FREE_MEM_GB=16 SWARM_IDLE=90 SWARM_CORES=10 TEST_PID=$$
-  cat > "$BIN/spawn-live" <<'SH'
-#!/usr/bin/env bash
-printf '%s\t%s\n' "$1" "${CLAIM_CLASS:-}" >> "$SPAWNS"
-printf '{"run_id":"claim-%s-live","ticket":"%s","child_pid":%s}\n' "$1" "$1" "$TEST_PID" > "$STATE/runs/claim-$1-live.json"
-SH
-  chmod +x "$BIN/spawn-live"
-  : > "$FIX/claims.txt"; : > "$SPAWNS"; printf '[]\n' > "$FIX/gh/prs-all.json"
-  fix_issue 501 OPEN "status:ready"; bash "$HERE/coordinator-queue.sh" add 501 >/dev/null
-  out=$(SWARM_SPAWN="$BIN/spawn-live" COORDINATOR_SHADOW=0 bash "$HERE/coordinator-tick.sh" 2>&1)
-  want_in "the coordinator spawns"                    '^501' "$(cat "$SPAWNS")"
-  want_not_in "and does not hold for it"              'spawn: holding' "$out"
-  exit "$FAILED" ) || FAILED=1
-
 : > "$GH_LOG"; s=$SECONDS
-meta=$(start_read); rc=$?
-want "a start read returns the ticket"                "0 OPEN" "$rc $(printf '%s' "$meta" | cut -d$'\001' -f1)"
+meta=$(ticket_read); rc=$?
+want "a ticket read answers"                          "0 OPEN" "$rc $(printf '%s' "$meta" | cut -d$'\001' -f1)"
 want "at once, with no wait"                          "1" "$([ $((SECONDS - s)) -lt 3 ] && echo 1 || echo 0)"
 gh_call issue list --repo acme/widgets --label x >/dev/null 2>&1
 want "a list with no search goes ahead"               "1" "$(grep -c '^issue list --repo acme/widgets --label x' "$GH_LOG" | tr -d ' ')"

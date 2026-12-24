@@ -2,14 +2,14 @@
 # no-self-design-verdict.sh — no agent session records a design verdict.
 #
 # The design status is set only by the independent critic (scripts/critic-judge.sh),
-# which the coordinator starts outside any agent session. On one PR the build's own
+# which its own sweep, or a person, starts outside any agent session. On one PR the build's own
 # repair run ran the critic, committed `Design-Critic: SHIP` and the project's CI
 # turned that trailer into a green status; an independent critic on CI's shots of the
 # same fingerprint said SLOP with four Majors. So, from any session, this denies:
 #   - running the project's recorder for the design critic (`record-verdict.sh design-critic`)
 #   - a git commit whose message carries the design-verdict trailer (review.judge.trailer,
 #     default Design-Critic), however the message is passed — -m, -F, or a heredoc
-#   - starting the judge itself (`critic-judge.sh run|sweep`): it belongs to the coordinator
+#   - starting the judge itself (`critic-judge.sh run|sweep`): never from an agent session
 #   - a repository dispatch (`repos/<o>/<r>/dispatches`): the judge's verdict reaches the
 #     project's relay that way, and the relay can only check the sender is the owner,
 #     which every session on this machine is
@@ -28,11 +28,11 @@ S='[[:space:]]'
 # Here-strings, not pipes: under pipefail `printf | grep -q` on a long command fails
 # when grep matches early and stops reading, and the match read as "no match".
 has() { grep -qE -- "$1" <<<"$cmd"; }
-WHY="Only the independent critic sets the design status, on CI's pinned shots after the push (scripts/critic-judge.sh, started by the coordinator). A verdict a build writes is the build clearing its own sign-off, and it counts for nothing. Push the change; read the critic's comment on the PR for what to fix."
+WHY="Only the independent critic sets the design status, on CI's pinned shots after the push (scripts/critic-judge.sh, started outside any agent session). A verdict a build writes is the build clearing its own sign-off, and it counts for nothing. Push the change; read the critic's comment on the PR for what to fix."
 has "record-verdict(\.sh)?[\"']?$S+[\"']?design-critic" \
   && deny "Recording a design-critic verdict from a session. $WHY"
 has "critic-judge\.sh[\"']?$S+(run|sweep)" \
-  && deny "The independent critic is started by the coordinator, never from a session that builds. $WHY"
+  && deny "The independent critic is started by its own sweep or by a person, never from an agent session. $WHY"
 has "repos/[^/[:space:]\"']+/[^/[:space:]\"']+/dispatches" \
   && deny "A repository dispatch from a session: that is how the independent critic's verdict reaches the design status. $WHY"
 if has "statuses/[0-9a-fA-F\$]" \

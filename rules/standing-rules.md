@@ -19,7 +19,7 @@ the estate this came from: 9 of the 12 most-rejected tickets had no approved
 design, and both agents and reviewers looped on taste because there was nothing
 to hold the work against.
 
-**Approve once, then review diffs** (the owner, 2026-10-21). Pictures and the AI design review are for new or redesigned screens: a ticket labelled `screen:new` or `screen:redesign` (`design.baselineRoute.pictureLabels`). Every other screen change takes the baseline route: no picture is bound, no critic verdict is owed, and the project's CI holds its shots against each route's last approved shots, posting the diff for the PM, who still signs off every one: what it saves is the picture and the critic rounds, never the human look. A route with no approved shot yet is a new screen, and the measured checks (widths, contrast, labels) stay on every screen. On with `design.baselineRoute.enabled` (`driver/tier.sh`, `scripts/critic-judge.sh`). Measured that day: overnight picture and critic work cost ~3M tokens against 0 product merges.
+**Approve once, then review diffs** (the owner, 2026-10-21). Pictures and the AI design review are for new or redesigned screens: a ticket labelled `screen:new` or `screen:redesign` (`design.baselineRoute.pictureLabels`). Every other screen change takes the baseline route: no picture is bound, no critic verdict is owed, and the project's CI holds its shots against each route's last approved shots, posting the diff for the PM, who still signs off every one: what it saves is the picture and the critic rounds, never the human look. A route with no approved shot yet is a new screen, and the measured checks (widths, contrast, labels) stay on every screen. On with `design.baselineRoute.enabled` (`scripts/critic-judge.sh`). Measured that day: overnight picture and critic work cost ~3M tokens against 0 product merges.
 
 **A picture is checked against the kit before the owner sees it** (the owner, 2026-10-17): the design critic runs in picture mode against the project's `design.reference`, and a picture that comes back `KIT: DRIFT` (flat cards, off-kit controls, a primary not drawn as the primary, the current screen redrawn) is redrawn first, never sent; 5 of 8 approved pictures measured that day had drawn the flat look, and the builds copied it.
 
@@ -46,7 +46,7 @@ review on pictures with a short thread, single-digit counts or an unscrolled
 page: the page scrolling away from its input, a count of 246, cards cut off by
 a sticky band.
 
-**Only an independent critic records a design verdict** (the owner, 2026-10-20). The design status is set by a critic the build never started, judging CI's pinned shots of the exact head and naming the shot set it judged (`scripts/critic-judge.sh`, run by the coordinator). A build, fix or repair run never runs the design critic to record its verdict and never commits a design-verdict trailer; one that does is ignored and named on the PR. On the PR that set this rule, the builder's own critic said SHIP and an independent one on CI's shots of the same fingerprint said SLOP with four Majors.
+**Only an independent critic records a design verdict** (the owner, 2026-10-20). The design status is set by a critic the build never started, judging CI's pinned shots of the exact head and naming the shot set it judged (`scripts/critic-judge.sh`). A build, fix or repair run never runs the design critic to record its verdict and never commits a design-verdict trailer; one that does is ignored and named on the PR. On the PR that set this rule, the builder's own critic said SHIP and an independent one on CI's shots of the same fingerprint said SLOP with four Majors.
 
 **What you touch, you fix** (the owner, 2026-10-20). A change that touches a screen takes on that screen's open polish items and the critic's open findings: Critical, Major and Minor block and are fixed in that change, whoever put them there.
 
@@ -150,8 +150,8 @@ merges, and a red CI brings an agent back — so a local full-suite run is the
 same work done twice, at the cost of the machine every other agent is sharing.
 
 Take the commands from `gates.changed` in the repo's `.claude/harness.json`.
-Inside a driver build, fix or quick step, run none of them: only the test file
-the task names. The driver runs the gates once, on the finished branch.
+Inside a build (`scripts/plain-build.sh`), run none of them: only the test file
+you are working on. The build runs the gates once, on the finished branch.
 A type check or a changed-suite run goes through the machine gate, never bare:
 
 ```bash
@@ -165,7 +165,7 @@ an unattended run a bare type check or changed suite is refused
 (`hooks/no-repo-wide-format.sh`), and the refusal prints the gate's path. The
 hook reads the command's words, so it is the reminder, not the guarantee. The
 guarantee is a heavy script that takes its own slot, where a project has
-written one: when `CLAIM_RUN_LOG` is set and `MACHINE_GATE_HELD` is not, the
+written one: when `HARNESS_DRIVER_RUN` is set and `MACHINE_GATE_HELD` is not, the
 script starts itself again through the gate. The gate sets
 `MACHINE_GATE_HELD=1` for everything started under a slot, and a gated run
 started inside one goes straight through.
@@ -176,9 +176,8 @@ Measured when this rule landed: load sat at 32-40 on 10 cores because every
 agent ran a whole-app typecheck and a full suite that the push hook and CI then
 ran again.
 
-**Heavy local work waits for the machine.** Before claiming, building or
-reproducing — `/agent-harness:claim`, `:work`, `:auto`, `:bug` — run
-`scripts/machine-gate.sh wait`; run the local gate commands through
+**Heavy local work waits for the machine.** Before building or reproducing by
+hand (`/agent-harness:bug`), run `scripts/machine-gate.sh wait`; run the local gate commands through
 `scripts/machine-gate.sh run -- <cmd>`. Busy means sampled CPU idle under
 the floor (`swarm.minCpuIdle`, default 15%), with the load average only a
 backstop (`swarm.maxLoad`, default 8 x cores): macOS counts blocked threads into
@@ -187,8 +186,7 @@ idle. When busy it prints `machine busy (cpu idle N%, floor F%), waiting` and
 re-checks; the gates also take one of the machine's gate slots
 (`swarm.gateSlots`, default 2, shared by every session). Exit 75 means it is
 still waiting and nothing ran: run it again. Waiting never fails a ticket, and
-nothing starts heavy work around it — the scheduler's own load check covers only
-the agents it spawns, and on 2026-10-15 sessions starting agents by hand put the
+nothing starts heavy work around it: on 2026-10-15 sessions starting agents by hand put the
 load at 77 on 10 cores.
 
 ## Replacing something retires the old one

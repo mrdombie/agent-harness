@@ -10,7 +10,7 @@
 # Prints one line per child: "closed #n", "already closed #n" or "FAILED #n".
 # A ticket that lists no children closes nothing. Exits 1 when a close failed.
 #
-# Sourced, it defines batch_children only (close-merged.sh reads a batch with it).
+# Sourced, it defines batch_children only.
 
 # The same lines the pr-body-matches-branch hook reads a batch's children from.
 batch_children() { # [ticket] <body on stdin> — one number per line, in the order listed

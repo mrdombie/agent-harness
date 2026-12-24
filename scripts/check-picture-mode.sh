@@ -19,7 +19,7 @@ while IFS= read -r f; do
   grep -q 'picture-rules.md' "$f" || { echo "check-picture-mode: $rel hands the operator a picture and never holds it to shared/picture-rules.md (evidence regions, real data)" >&2; fail=1; }
   grep -qF 'agent-harness:flows' "$f" || { echo "check-picture-mode: $rel hands the operator a picture and never runs the agent-harness:flows audit on it" >&2; fail=1; }
   grep -qF 'flow-audit.sh gate' "$f" || { echo "check-picture-mode: $rel hands the operator a picture and never holds it on flow-audit.sh gate (open STRANDS or LIES)" >&2; fail=1; }
-done < <(find "$ROOT/skills" "$ROOT/shared" "$ROOT/briefs" -name '*.md' -type f 2>/dev/null | sort)
+done < <(find "$ROOT/skills" "$ROOT/shared" -name '*.md' -type f 2>/dev/null | sort)
 
 CRITIC="$ROOT/agents/design-critic.md"
 if [ ! -f "$CRITIC" ]; then

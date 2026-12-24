@@ -8,8 +8,8 @@
 # output and exit code ignored — so a hook is the only thing still running.
 #
 # It records the reset in $STATE_DIR/usage-hold (`<epoch>\t<text>\t<account>\t`). The limit is
-# account-wide, so the coordinator tick and the scheduler read the same file
-# (swarm_usage_hold in swarm/swarm-env.sh) and spawn nothing until it passes.
+# account-wide, so the live page and the status bar show it from the same file
+# (swarm_usage_hold in swarm/swarm-env.sh). A running build waits a wall out by itself.
 #
 # Always exits 0: it can change nothing about the turn, only leave a note.
 #

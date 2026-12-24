@@ -11,11 +11,11 @@ export TMPDIR="$TDIR"; NDIR="$TDIR/claude-heartbeat"
 # A transcript whose newest wakeup is $1: live | stopped | none.
 transcript(){
   f="$TDIR/t$RANDOM.jsonl"
-  printf '%s\n' '{"type":"user","message":{"role":"user","content":"/loop /work pulse"}}' > "$f"
+  printf '%s\n' '{"type":"user","message":{"role":"user","content":"/loop watch the builds"}}' > "$f"
   case "$1" in
-    live) printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"ScheduleWakeup","input":{"delaySeconds":1200,"prompt":"/loop /work pulse"}}]}}' >> "$f" ;;
+    live) printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"ScheduleWakeup","input":{"delaySeconds":1200,"prompt":"/loop watch the builds"}}]}}' >> "$f" ;;
     stopped)
-      printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"ScheduleWakeup","input":{"delaySeconds":1200,"prompt":"/loop /work pulse"}}]}}' >> "$f"
+      printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"ScheduleWakeup","input":{"delaySeconds":1200,"prompt":"/loop watch the builds"}}]}}' >> "$f"
       printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"ScheduleWakeup","input":{"stop":true}}]}}' >> "$f" ;;
   esac
   printf '%s' "$f"
@@ -143,7 +143,7 @@ HJ="$(dirname "$0")/hooks.json"
 ok 'hooks.json runs heartbeat.sh on UserPromptSubmit' sh -c 'jq -e "[.hooks.UserPromptSubmit[]?.hooks[]?.command] | any(test(\"hooks/heartbeat.sh\"))" "$1" >/dev/null' _ "$HJ"
 ok 'hooks.json still runs heartbeat.sh on Stop' sh -c 'jq -e "[.hooks.Stop[]?.hooks[]?.command] | any(test(\"hooks/heartbeat.sh\"))" "$1" >/dev/null' _ "$HJ"
 
-HARNESS_DRIVER_RUN=1 t quiet 'a driver step'             'No change.'                                    false "$LIVE"
+HARNESS_DRIVER_RUN=1 t quiet 'a build session'           'No change.'                                    false "$LIVE"
 HARNESS_HEADLESS=judge:red-pr:41:sha41 t quiet 'a headless judge'  'No change.'                                false "$LIVE"
 
 suite_end "$fail"

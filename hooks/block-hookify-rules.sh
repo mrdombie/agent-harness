@@ -145,5 +145,5 @@ pr_targets_elsewhere() {
 }
 if has "${START}gh$S+pr$S+create" && ! hasF "# via /finish" && ! pr_targets_elsewhere; then deny "Opening a PR against ${REPO_SLUG:-the configured project} is /agent-harness:finish's job (gates, changelog, claim release). Run /agent-harness:finish. If you ARE /agent-harness:finish, append '# via /finish' to the command. A PR against another repo needs an explicit --repo <owner>/<name>."; fi
 branch_re='[A-Za-z]{1,12}-[0-9]+/'; [ -n "${BRANCH_PREFIX:-}" ] && branch_re="${BRANCH_PREFIX}[0-9]+/|$branch_re"
-if has "${START}git$S+worktree$S+add[^|;&]*-b$S+($branch_re)" && ! hasF "# via /claim"; then deny "Ticket branches are /agent-harness:claim's job (claim ref, spec gate, anti-orphan gates, husky shims). Run /agent-harness:claim <n>. If you ARE /agent-harness:claim, append '# via /claim'."; fi
+if has "${START}git$S+worktree$S+add[^|;&]*-b$S+($branch_re)" && ! hasF "# claimed by hand"; then deny "A ticket's branch and worktree are made by its build, which takes the claim first: scripts/plain-build.sh <n> in the kit. Working one by hand: take the claim (scripts/claim-lock.sh acquire <n> --branch <b> --worktree <w>), then append '# claimed by hand'."; fi
 exit 0

@@ -4,9 +4,9 @@
 #
 #   . "$(dirname "${BASH_SOURCE[0]}")/claim-proc.sh"
 #
-# A claim is only as good as the pid it records: reconcile-claims.sh tests that
-# pid to decide whether the holder is alive, and a holder that reads dead with no
-# pushed branch is RELEASED to the next agent. On Windows all three questions had
+# A claim is only as good as the pid it records: every reader tests that pid to
+# decide whether the holder is alive, and one that reads dead has its servers stopped
+# and its worktree offered for removal. On Windows all three questions had
 # a Unix-only answer, and together they made every claim read dead on arrival:
 # `hostname -s` is refused, MSYS `ps` has no -o (so the walk to the claude
 # ancestor fell back to $PPID), and a bash whose parent is the native claude.exe
@@ -30,7 +30,7 @@ claim_host() {
 # A Windows claim may carry a NATIVE pid (see claim_win_session_pid), which only
 # the Windows process table knows; `ps -W` lists it in its WINPID column. A
 # native pid that equals a live MSYS pid reads alive — the safe direction, since
-# the reconciler treats alive as leave-it-alone.
+# every reader treats alive as leave-it-alone.
 claim_pid_alive() { # <pid>
   case "${1:-}" in ''|null|*[!0-9]*) return 1 ;; esac
   kill -0 "$1" 2>/dev/null && return 0
@@ -126,7 +126,7 @@ claim_win_session_pid() {
   printf '%s' "$out"
 }
 
-# The pid a claim records, which reconcile-claims.sh tests to decide whether the
+# The pid a claim records, which readers test to decide whether the
 # holder is still alive. It therefore has to name a process that lives as long
 # as the AGENT, not as long as the command.
 #
@@ -134,11 +134,10 @@ claim_win_session_pid() {
 # call returns, so a claim stamped with `$$` reads as abandoned within seconds
 # of being taken. Measured: a claim recorded pid 75901; one call later that pid
 # was already dead. An agent that had claimed a ticket but not yet pushed a
-# branch fell straight through the reconciler's evidence checks to RELEASED, and
+# branch was released by the check of the day, and
 # a peer picked up work already in progress — twice in one session.
 claim_session_pid() {
-  # A spawned run names its session outright: spawn-claim.sh exports the pid of
-  # the wrapper subshell that `wait`s on the agent, alive exactly as long as it.
+  # A caller that knows its session names it outright, with a pid alive as long as it.
   if [ -n "${CLAIM_SESSION_PID:-}" ] && claim_pid_alive "$CLAIM_SESSION_PID"; then
     printf '%s' "$CLAIM_SESSION_PID"; return 0
   fi
@@ -155,6 +154,25 @@ claim_session_pid() {
   p=$(claim_win_session_pid) && { printf '%s' "$p"; return 0; }
   # No claude ancestor (a cron or a bare shell). $PPID at least outlives the
   # innermost subshell, and a wrong-but-live pid is safer here than a dead one:
-  # the reconciler treats "alive" as leave-it-alone.
+  # every reader treats "alive" as leave-it-alone.
   printf '%s' "$PPID"
+}
+
+# ---- builds running on this machine -------------------------------------------
+# scripts/plain-build.sh keeps `pid` and `wt` (its worktree) in <state>/plain/<ticket>/.
+# The pid is a build only while its process is that ticket's plain-build.sh.
+plain_build_live() { # <state-dir> <ticket>
+  local p
+  p=$(cat "$1/plain/$2/pid" 2>/dev/null) && [ -n "$p" ] || return 1
+  case "$(ps -p "$p" -o command= 2>/dev/null) " in *"plain-build.sh $2 "*) return 0 ;; esac
+  return 1
+}
+plain_build_trees() { # <state-dir> — "<ticket>\t<worktree>" for each one running
+  local f t
+  for f in "$1"/plain/*/wt; do
+    [ -f "$f" ] || continue
+    t=${f%/wt}; t=${t##*/}
+    plain_build_live "$1" "$t" && printf '%s\t%s\n' "$t" "$(cat "$f")"
+  done
+  return 0
 }

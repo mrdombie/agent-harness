@@ -22,6 +22,11 @@ alive() {
   c=$(ps -p "$p" -o command= 2>/dev/null) || return 1
   case "$c " in *"plain-build.sh $1 "*) return 0 ;; *) return 1 ;; esac
 }
+# The owner's floor, 2026-10-20: nothing new starts under 30 GB free. Builds already running go on.
+free="${PLAIN_FREE_GB:-$(df -Pk "$P" | awk 'NR == 2 { print int($4 / 1048576) }')}"
+[ "$free" -ge "${PLAIN_MIN_FREE_GB:-30}" ] || {
+  osascript -e "display notification \"$free GB free on the disk: no new build starts\" with title \"Builds are waiting\"" >/dev/null 2>&1
+  echo "$free GB free on the disk: nothing starts"; exit 0; }
 running=0; died=""
 for d in "$P"/*/; do
   t=$(basename "$d"); case "$t" in *[!0-9]*) continue ;; esac

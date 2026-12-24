@@ -1,11 +1,9 @@
 // live-view — one page of what every agent on this machine is doing right now,
-// read from the run records and the logs beside them.
+// read from the plain builds' own records ($STATE_DIR/plain/<ticket>/).
 //
 // It exists because nothing else can answer the question. A status page rebuilt
-// from the forge sees merged work, not work in progress; the logs on this
+// from the forge sees merged work, not work in progress; the records on this
 // machine are the only place "what is it doing at this moment" is written down.
-// Everything else in the swarm asks THIS for the agent count, which is why a
-// missing answer has to mean busy — see swarm_live_count.
 //
 // Configuration arrives as environment variables, set by swarm/live-view.sh,
 // which resolves them the one way the whole layer resolves anything.
@@ -18,41 +16,29 @@ import { execFileSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { gather as gatherProgress, plansOf, progressOf, shortTitle, allowanceLow, noteGh, ghHeld } from './progress.mjs'
 
-const RUNS = process.env.SWARM_RUNS_DIR || path.join(os.homedir(), '.swarm/runs')
+// One directory per ticket plain-build.sh has built: its pid, phase, log and sessions.
+const BUILDS = process.env.SWARM_PLAIN_DIR || path.join(os.homedir(), '.swarm', 'plain')
+const STATE = path.dirname(BUILDS)
+
 const PORT = Number(process.env.SWARM_PORT || 4777)
 const REPO = process.env.SWARM_REPO || ''
 const GH = process.env.SWARM_GH || 'gh'
 const PREFIX = process.env.SWARM_PROGRAMME_PREFIX || 'project:'
-const TITLES = process.env.SWARM_TITLES || path.join(RUNS, '..', 'live-view-titles.json')
+const TITLES = process.env.SWARM_TITLES || path.join(STATE, 'live-view-titles.json')
 const KEEP_HOURS = Number(process.env.SWARM_DONE_HOURS || 6)
 const TAIL = 400_000
 // How far along, cached: the facts are git and forge reads, far too slow for a
 // request that every other part of the swarm polls. Refreshed off the request
 // path, and a snapshot taken before the first refresh lands says `unknown` on
 // every step rather than inventing one.
-const PROGRESS_CACHE = process.env.SWARM_PROGRESS_CACHE
-  || path.join(RUNS, '..', 'swarm', 'progress.json')
+const PROGRESS_CACHE = process.env.SWARM_PROGRESS_CACHE || path.join(STATE, 'swarm', 'progress.json')
 const PROGRESS_MS = Number(process.env.SWARM_PROGRESS_MS || 60_000)
-const DRIVER_DIR = process.env.DRIVER_DIR || path.join(RUNS, '..', 'driver')
 const QUEUE_REPO = process.env.SWARM_QUEUE_REPO || ''
-const PLAIN = process.env.SWARM_PLAIN_TITLES || path.join(RUNS, '..', 'plain-titles.json')
-// The coordinator's queue and whether anything holds its spawns. The queue is a
-// state file read as it stands; the hold is asked of hold-status.sh, which runs
-// the same functions the coordinator decides with.
-const COORD_QUEUE = process.env.SWARM_COORD_QUEUE || path.join(RUNS, '..', 'coordinator', 'queue.json')
-// The last tick's ceiling, the reading behind it and the live builds.
-const COORD_CAPACITY = path.join(path.dirname(COORD_QUEUE), 'capacity.json')
-// Every machine's heartbeat and the sheet's version floor, as the last tick knew them.
-const COORD_FLEET = path.join(path.dirname(COORD_QUEUE), 'fleet.json')
-const HOLD_SCRIPT = process.env.SWARM_HOLD_SCRIPT
-  || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'hold-status.sh')
-const HOLD_MS = Number(process.env.SWARM_HOLD_MS || 30_000)
+const PLAIN = process.env.SWARM_PLAIN_TITLES || path.join(STATE, 'plain-titles.json')
 const BASH = process.env.SWARM_BASH || 'bash'
-// Where a finished ticket stands NOW, read from what the coordinator already
-// keeps: its issue snapshot and the open pull requests the tick shares. No call
-// per row. A run's exit says how the run ended, not where the ticket is.
-const COORD_ISSUES = process.env.SWARM_COORD_ISSUES || path.join(path.dirname(COORD_QUEUE), 'snapshot', 'issues.json')
-const PRS_FILE = process.env.SWARM_PRS_FILE || path.join(RUNS, '..', 'swarm', 'prs.json')
+const KIT = process.env.KIT_ROOT || fileURLToPath(new URL('../..', import.meta.url))
+// The open pull requests, in the one copy every script shares (gh_open_prs).
+const PRS_FILE = process.env.SWARM_PRS_FILE || path.join(STATE, 'swarm', 'prs.json')
 const OWNER = process.env.SWARM_OWNER_NAME || 'the owner'
 const BRANCH_PREFIX = process.env.BRANCH_PREFIX || ''
 const LBL = (k, d) => process.env[k] || d
@@ -116,7 +102,7 @@ function refreshProgress(tickets, ids, now) {
   if (gathering || now - progressAt < PROGRESS_MS) return
   progressAt = now
   if (allowanceLow() || ghHeld(['api'])) return
-  const args = { tickets, ids, repo: REPO, queueRepo: QUEUE_REPO, driverDir: DRIVER_DIR, prefix: PREFIX }
+  const args = { tickets, ids, repo: REPO, queueRepo: QUEUE_REPO, prefix: PREFIX }
   const keep = (next) => {
     if (!next || typeof next !== 'object' || !next.tickets || !next.plans) return
     progress = next
@@ -135,124 +121,37 @@ function refreshProgress(tickets, ids, now) {
     })
 }
 
-let holdAt = 0, hold = { held: false }, holding = false
-function refreshHold(now) {
-  if (holding || now - holdAt < HOLD_MS) return
-  holdAt = now
-  const take = (out) => { try { const j = JSON.parse(out); if (j && typeof j === 'object') hold = j } catch {} }
-  if (process.env.SWARM_PROGRESS_SYNC) {
-    try { take(execFileSync(BASH, [HOLD_SCRIPT], { timeout: 20_000, encoding: 'utf8' })) } catch {}
-    return
-  }
-  holding = true
-  runChild('hold', BASH, [HOLD_SCRIPT], { timeout: 20_000 }, (err, out) => { holding = false; if (!err) take(out) })
+// The shared copy of the open pull requests, asked for again through gh_open_prs, which
+// reads GitHub only when the copy is older than PRS_SEC. A test plants the copy itself.
+// The same pass takes the free reading of what is left of the allowance, which every
+// reader of the copy holds back on, and keeps the call log to its last two hours.
+const PRS_SEC = Math.max(60, Number(process.env.SWARM_PRS_SEC || 300))
+let prsTried = 0, prsBusy = false
+function refreshPrs(now) {
+  if (!REPO || process.env.SWARM_PROGRESS_SYNC || prsBusy || now - prsTried < PRS_SEC * 1000) return
+  prsTried = now
+  prsBusy = true
+  runChild('open pull requests', BASH, ['-c', '. "$1/swarm/swarm-env.sh" || exit 1; gh_calls_trim; gh_allowance_read >/dev/null; gh_open_prs "$2" >/dev/null', '_', KIT, String(PRS_SEC)],
+    { timeout: 120_000 }, (err) => { prsBusy = false; if (err) warn('open pull requests', err) })
 }
 
-// A process fix runs first of all (coord_process, owner call 2026-10-20).
-const PROCESS = process.env.SWARM_PROCESS_LABEL || 'process'
-const KIND = { 'half-built': 0, feature: 1, other: 2, polish: 3 }
-// The labels that mean nobody can start a row (coord_stopped): every row is new work.
-const STOP_ALL = [LBL('LBL_BATCHED', 'status:batched'), LBL('LBL_PARKED', 'status:parked'), LBL('LBL_BLOCKED', 'status:blocked'),
-  LBL('LBL_EXTERNAL_BLOCKED', 'status:external-blocked'), LBL('LBL_GATED', 'status:gated'), LBL('LBL_DRAFTING', 'status:drafting'),
-  LBL('LBL_PM_DECISION', 'status:pm-decision'), LBL('LBL_PM_TRACK', 'status:pm-track')]
-const STOP_NEW = [...STOP_ALL, LBL('HOLD_LABEL', 'needs:human-approval'), LBL('LBL_NEEDS_HUMAN', 'status:needs-human'),
-  LBL('LBL_OWNER_DECISION', 'needs:owner-decision')]
-// There is no repair class: a row an older version wrote as repair or approved-merge is new
-// work (coord_class). A PR that cannot merge is closed and its ticket rebuilt (rebuild.sh).
-export const classOf = () => 'new'
-// A row somebody can start: its ticket open and wearing no stop label. Unread, it counts.
-export function startable(cls, issue) {
-  if (!issue) return true
-  if (issue.state && issue.state !== 'OPEN') return false
-  const stop = cls === 'new' ? STOP_NEW : STOP_ALL
-  return !(issue.labels || []).some((l) => stop.includes(l))
+// The ready tickets in the order plain-start.sh takes them: P-label, then oldest. With an
+// only.txt, just the ones on it. `pause` in the same directory stops new starts.
+export function readyOf(open, only = path.join(BUILDS, 'only.txt')) {
+  let list = null
+  try { list = new Set(fs.readFileSync(only, 'utf8').split('\n').map((x) => x.trim())) } catch {}
+  const ready = LBL('LBL_READY', 'status:ready')
+  const prio = (i) => i.labels.filter((l) => /^P[0-9]$/.test(l)).sort()[0] || 'P9'
+  return (open || []).filter((i) => (i.labels || []).includes(ready) && (!list || list.has(String(i.number))))
+    .sort((a, b) => prio(a).localeCompare(prio(b)) || a.number - b.number)
+    .map((i) => ({ ticket: String(i.number), title: i.title, tag: scopeTag(i.raw), priority: PRIO_NAMES[prio(i)] || 'None' }))
 }
-// The queue in the order the coordinator runs it (coord_queue_ordered): a process fix first, then every
-// P0, then the tiers (focus areas P0/P1 in their order, screens P0/P1, the rest, last in the release),
-// then an entry the PM put on top, priority, a front entry, product before tooling, kind, position.
-// Priority is read off the ticket's live labels when the tick's read has them.
-// Only rows somebody can start are listed, so the count is the work there is.
-// P0..P3 from the ticket's labels, else the queue row's stored figure, else 9 (none).
-export function prinOf(issue, row) {
-  const m = ((issue && issue.labels) || []).map((l) => /^P([0-3])$/.exec(l)).find(Boolean)
-  if (m) return Number(m[1])
-  return Number.isInteger(row && row.prin) ? row.prin : 9
-}
-// coord_tier: focus areas P0/P1 (1), screens P0/P1 (2), the rest (3), last in the release (4).
-export function tierOf(prin, last, focus, screen) {
-  if (last) return 4
-  if (focus != null && prin <= 1) return 1
-  if (screen && prin <= 1) return 2
-  return 3
-}
-export function queueOf(file = COORD_QUEUE, issues = issuesByTicket()) {
-  let q
-  try { q = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return { scopes: [], tickets: [], processFirst: 0 } }
-  const fallback = q.label || q.scope || ''
-  const rows = (Array.isArray(q.tickets) ? q.tickets : [])
-    .filter((t) => t && t.n != null)
-    .map((t) => ({ ...t, class: classOf(t) }))
-    .filter((t) => startable(t.class, issues[String(t.n)]))
-    .map((t, pos) => { const prin = prinOf(issues[String(t.n)], t), last = !!t.last && prin !== 0
-      return { t, pos, proc: (issues[String(t.n)] ? (issues[String(t.n)].labels || []).includes(PROCESS) : !!t.process) ? 0 : 1,
-                        p0: prin === 0 ? 0 : 1, tier: tierOf(prin, last, t.focus, !!t.screen),
-                        fk: Number.isInteger(t.focus) ? t.focus : 0, scr: t.screen ? 0 : 1,
-                        top: t.top ? 0 : 1, front: t.front ? 0 : 1, prin,
-                        tool: t.tooling ? 1 : 0, kind: KIND[t.kind] ?? 2 } })
-    .sort((a, b) => a.proc - b.proc || a.p0 - b.p0 || a.tier - b.tier
-                    || (a.tier === 1 ? a.fk - b.fk || a.scr - b.scr : 0) || a.top - b.top || (a.top === 0 ? a.pos - b.pos : 0) || a.prin - b.prin
-                    || a.front - b.front || (a.front === 0 ? a.pos - b.pos : 0)
-                    || a.tool - b.tool || a.kind - b.kind || a.pos - b.pos)
-    .map(({ t, proc }) => ({ ticket: String(t.n), class: String(t.class || 'new'), note: String(t.note || ''),
-                       scope: String(t.scope || fallback), pinned: !!t.pinned, process: proc === 0 }))
-  const scopes = Array.isArray(q.scopes) ? q.scopes.map((s) => String(s.label || s.scope || s))
-    : [...new Set(rows.map((r) => r.scope).filter(Boolean))]
-  return { scopes, seededAt: q.seeded_at || null, tickets: rows, processFirst: rows.filter((r) => r.process).length }
-}
+const paused = () => fs.existsSync(path.join(BUILDS, 'pause'))
 
-// Free disk, read now: under the guard's floor nothing new starts (scripts/disk-guard.sh). The
-// floor and the resume mark come from live-view.sh; the hold is the guard's own file.
-const DISK_STOP = Number(process.env.SWARM_DISK_STOP_BELOW_GB || 30)
-const DISK_RESUME = Number(process.env.SWARM_DISK_RESUME_AT_GB || 50)
-const DISK_HOLD = process.env.SWARM_DISK_HOLD_FILE || path.join(path.dirname(COORD_QUEUE), 'disk-hold')
-const DISK_AT = process.env.HARNESS_STATE_DIR || path.join(RUNS, '..')
-// Under WSL the guard names the Windows drive too (disk-guard.sh host): Linux's figure is the
-// virtual disk's, which can show 831 GB free on a host drive with 37. The lower one counts.
-function freeGbAt(at, planted) {
-  if (planted != null && planted !== '') return /^\d+$/.test(planted) ? Number(planted) : null
-  try { const st = fs.statfsSync(at); return Math.floor(Number(st.bavail) * Number(st.bsize) / 2 ** 30) } catch { return null }
-}
 export function diskOf() {
-  const linux = freeGbAt(fs.existsSync(DISK_AT) ? DISK_AT : os.homedir(), process.env.SWARM_FREE_DISK_GB)
-  const hostPath = process.env.SWARM_DISK_HOST_PATH || ''
-  let free = linux, where = ''
-  if (hostPath) {
-    const host = freeGbAt(hostPath, process.env.SWARM_HOST_FREE_DISK_GB)
-    if (host != null && (linux == null || host < linux)) { free = host; where = linux == null ? 'on the Windows host' : `on the Windows host (Linux shows ${linux})` }
-    else if (linux != null) where = host == null ? `on Linux (the Windows host at ${hostPath} could not be read)` : `on Linux (the Windows host shows ${host})`
-  }
-  return { freeGb: free, stopBelowGb: DISK_STOP, resumeAtGb: DISK_RESUME, held: fs.existsSync(DISK_HOLD),
-           low: free != null && free < DISK_STOP, ...(where ? { where } : {}) }
-}
-
-// One row per machine: its harness, disk, builds and how long since its last tick.
-export function fleetOf(file = COORD_FLEET, now = Date.now()) {
-  let f
-  try { f = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null }
-  if (!f || !Array.isArray(f.hosts)) return null
-  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
-  return {
-    minHarness: f.minHarness || null,
-    owner: f.owner || null,
-    hosts: f.hosts.filter((h) => h && h.host).map((h) => ({
-      host: String(h.host), version: h.version || null, freeGb: num(h.freeGb), builds: num(h.builds) ?? 0,
-      tickAgoMin: num(h.tick) == null ? null : Math.max(0, Math.round((now / 1000 - h.tick) / 60)), behind: !!h.behind,
-      tick: num(h.tick), runs: Array.isArray(h.runs) ? h.runs.filter((r) => r && r.t != null) : [] })),
-  }
-}
-
-export function capacityOf(file = COORD_CAPACITY) {
-  try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); return c && typeof c === 'object' ? c : null } catch { return null }
+  const planted = process.env.SWARM_FREE_DISK_GB
+  if (planted) return { freeGb: /^\d+$/.test(planted) ? Number(planted) : null }
+  try { const st = fs.statfsSync(fs.existsSync(STATE) ? STATE : os.homedir()); return { freeGb: Math.floor(Number(st.bavail) * Number(st.bsize) / 2 ** 30) } } catch { return { freeGb: null } }
 }
 
 let titles = {}
@@ -297,16 +196,6 @@ function plainTitle(t) {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
-const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
-
-// On Windows the spawner runs under Git Bash, whose pids and '/c/…' paths mean
-// nothing to a native node: process.kill() answers ESRCH for a running agent,
-// which reads the machine as empty and lets the scheduler fill it. The spawner
-// records the native pid beside the MSYS one; read that, and turn a drive path
-// back into one node can open.
-const runPid = (run) => (WIN && (run.child_winpid || run.winpid)) || run.child_pid || run.pid
-const nativePath = (p) => (WIN && typeof p === 'string' ? p.replace(/^\/([a-zA-Z])\//, '$1:/') : p)
-
 function tail(file) {
   try {
     const fd = fs.openSync(file, 'r')
@@ -317,55 +206,6 @@ function tail(file) {
     fs.closeSync(fd)
     return buf.toString('utf8')
   } catch { return '' }
-}
-
-// The coordinator's own log, turned into the few rows a person follows: started,
-// finished, sent back, red, sign-offs, and why nothing is starting. Newest first.
-const COORD_LOG = process.env.SWARM_COORD_LOG || path.join(RUNS, '..', 'logs', 'coordinator.out.log')
-const FEED_ROWS = 24
-let feedMemo = { key: '', val: null }
-export function feedOf(file = COORD_LOG) {
-  let key = ''
-  try { const st = fs.statSync(file); key = `${file}:${st.size}:${st.mtimeMs}` } catch { return null }
-  if (feedMemo.key === key) return feedMemo.val
-  const rows = []
-  let lastCheck = null
-  // Builds running here that the coordinator did not start: its newest live line names them.
-  let untracked = []
-  for (const line of tail(file).split('\n')) {
-    const m = /^(\d\d:\d\d:\d\d) (.*)$/.exec(line)
-    if (!m) continue
-    const [, t, l] = m
-    const ticket = (/#(\d+)/.exec(l) || [])[1] || ''
-    let row = null
-    if (l === 'tick: done') { lastCheck = t; continue }
-    if (l.startsWith('live: ')) { untracked = ((/untracked: ([\d, ]+)/.exec(l) || [])[1] || '').split(/[ ,]+/).filter(Boolean); continue }
-    if (l.startsWith('spawned ')) row = { kind: 'start', text: `Started ${l.slice(8)}` }
-    else if (l.startsWith('ended: ')) {
-      const said = (l.split(' — ').slice(1).join(' — ') || l.slice(7)).trim()
-      const kind = said.startsWith('✓') ? 'done' : said.startsWith('↻') ? 'requeue' : 'stopped'
-      const took = (/claim→PR (\S+)/.exec(said) || [])[1]
-      const text = kind === 'done' ? `#${ticket} pull request opened${took ? `, ${took} after it started` : ''}`
-        : said.replace(/^[✓↻✗■]\s*/, '').replace(/requeued for the next tick, at the front of its priority as new, not parked/, 'back in the queue')
-      row = { kind, text: text.slice(0, 180) }
-    }
-    else if (l.startsWith('event: requeued')) continue
-    else if (l.startsWith('event: red')) row = { kind: 'red', text: l.replace(/^event: red(-2h|-pr)?\s*/, '').slice(0, 180) }
-    else if (l.startsWith('event: signoff')) row = { kind: 'signoff', text: `Sign-offs ready: ${l.slice(15)}`.slice(0, 180) }
-    else if (l.startsWith('event: ')) row = { kind: 'event', text: l.slice(7).slice(0, 180) }
-    else if (l.startsWith('spawn: ')) {
-      row = { kind: 'held', text: `Not starting: ${l.slice(7).replace(/ — from file \S+:/, ' —')}`.slice(0, 180) }
-    }
-    if (row) rows.push({ t, ticket, ...row })
-  }
-  // The same reason given every check is one row, at its newest time.
-  const seen = new Set(), out = []
-  for (const r of rows.reverse()) {
-    if (r.kind === 'held') { if (seen.has(r.text)) continue; seen.add(r.text) }
-    out.push(r)
-  }
-  feedMemo = { key, val: { lastCheck, untracked, rows: out.slice(0, FEED_ROWS) } }
-  return feedMemo.val
 }
 
 function stepFrom(block) {
@@ -390,52 +230,48 @@ function stepFrom(block) {
   return { kind: 'do', text: String(map[block.name] ?? block.name).slice(0, 140) }
 }
 
-// ---- cli-signal reader: begin ----------------------------------------------
-// A run that died on the service, by the CLI's own error result. The same words
-// in a run's ordinary final report (a CI log it quoted) are not a death.
-const INFRA_RE = /API Error|Connection refused|ECONNRESET|ETIMEDOUT|overloaded|Overloaded|529|503 Service|socket hang up/
-const infraDeath = (j) => j.is_error === true && INFRA_RE.test(String(j.result ?? ''))
-// ---- cli-signal reader: end ------------------------------------------------
+const mtimeOf = (f) => { try { return fs.statSync(f).mtimeMs } catch { return 0 } }
+const wordIn = (f) => { try { return fs.readFileSync(f, 'utf8').trim() } catch { return '' } }
 
-// eslint-disable-next-line no-control-regex
-const ANSI_RE = /\x1b\[[0-9;?]*[ -\/]*[@-~]/g
-
-// The driver's own park line: `⏸ #12 parked (pm): reason — the question`.
-const PARK_RE = /⏸ #\d+ parked \((person|pm|driver)\): ([^\n"]*)/g
-function parkOf(text) {
-  let m, last = null
-  PARK_RE.lastIndex = 0
-  while ((m = PARK_RE.exec(text))) last = m
-  if (!last) return null
-  const reason = last[2].split(' — ')[0].trim()
-  return { cause: last[1], reason: reason.length > 120 ? reason.slice(0, 119) + '…' : reason, full: last[2] }
-}
-
-function parseLog(file) {
+// One session's stream-JSON as the steps a person follows.
+function sessionSteps(file) {
   const steps = []
-  let result = null
-  const text = tail(file)
-  for (const line of text.split('\n')) {
-    // The step driver logs plain lines, not stream-JSON; each one is a step.
-    if (!line.startsWith('{')) {
-      const t = line.replace(ANSI_RE, '').trim()
-      if (t) steps.push({ kind: 'say', text: t.slice(0, 220) })
-      continue
-    }
+  for (const line of tail(file).split('\n')) {
     let j
     try { j = JSON.parse(line) } catch { continue }
-    if (j.type === 'assistant') {
-      for (const b of j.message?.content || []) {
-        const s = stepFrom(b)
-        if (s) steps.push(s)
-      }
-    } else if (j.type === 'result') {
-      result = { subtype: j.subtype, cost: j.total_cost_usd, summary: String(j.result ?? '').slice(0, 400), infra: infraDeath(j) }
+    if (j.type !== 'assistant') continue
+    for (const b of j.message?.content || []) {
+      const s = stepFrom(b)
+      if (s) steps.push(s)
     }
   }
-  let mtime = 0
-  try { mtime = fs.statSync(file).mtimeMs } catch {}
-  return { steps: steps.slice(-10), result, mtime, park: parkOf(text) }
+  return steps
+}
+
+// One plain build's record. Its steps are the build's own log lines, then what the newest
+// session did since the last of them; `touched` is the newest write to any file it keeps.
+export function buildRecord(ticket, root = BUILDS) {
+  const dir = path.join(root, ticket)
+  let names
+  try { names = fs.readdirSync(dir) } catch { return null }
+  const at = Object.fromEntries(names.map((n) => [n, mtimeOf(path.join(dir, n))]))
+  const newest = names.filter((n) => n.endsWith('.jsonl') && n !== 'usage.jsonl').sort((a, b) => at[b] - at[a])[0]
+  const log = tail(path.join(dir, 'log')).split('\n').map((l) => l.replace(/^\d{4}-\d\d-\d\dT[\d:]+Z /, '').trim()).filter(Boolean)
+  const steps = log.map((text) => ({ kind: 'say', text: text.slice(0, 220) }))
+  if (newest && at[newest] >= (at.log || 0)) steps.push(...sessionSteps(path.join(dir, newest)))
+  return { pid: Number(wordIn(path.join(dir, 'pid'))) || 0, startedMs: at.pid || 0, phase: wordIn(path.join(dir, 'phase')), pr: wordIn(path.join(dir, 'pr')),
+           stopped: names.includes('stopped') ? wordIn(path.join(dir, 'stopped')) || 'no reason given' : '',
+           endedMs: at.stopped || (wordIn(path.join(dir, 'phase')) === 'merged' ? at.phase : 0) || Math.max(0, ...Object.values(at)),
+           touched: Math.max(0, ...Object.values(at)), steps: steps.slice(-10), last: log[log.length - 1] || '' }
+}
+// pid -> the ticket it is building, for every plain-build.sh running here. A record is live
+// only when its pid is still that ticket's build (plain_build_live in scripts/claim-proc.sh
+// asks the same): the number alone may since belong to another program.
+function buildPids() {
+  let out = ''
+  // Every process, not `-p <list>`: ps refuses the whole list over one number it dislikes.
+  try { out = execFileSync('ps', ['-A', '-ww', '-o', 'pid=,command='], { encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024 * 1024 }) } catch (e) { warn('ps', e) }
+  return new Map(out.split('\n').map((l) => /^\s*(\d+)\s.*plain-build\.sh (\d+)(\s|$)/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]]))
 }
 
 // A state file read as it stands, re-parsed only when it changes: the PR cache
@@ -484,27 +320,19 @@ export function prRowsByTicket(file = PRS_FILE, heads = (readJsonCached(PR_STATE
   return by
 }
 
-function issuesByTicket(file = COORD_ISSUES) {
-  const j = readJsonCached(file)
-  const by = {}
-  const rows = Array.isArray(j) ? j : j && typeof j === 'object' ? Object.values(j) : []
-  for (const i of rows) {
-    if (!i || i.number == null) continue
-    by[String(i.number)] = { state: String(i.state || ''), reason: String(i.stateReason || ''),
-      labels: (i.labels || []).map((l) => (typeof l === 'string' ? l : l && l.name)).filter(Boolean) }
-  }
-  return by
+// The open tickets the board read holds, by number: their labels as they stand.
+function issuesByTicket(open) {
+  return Object.fromEntries((open || []).map((i) => [String(i.number), { labels: i.labels || [] }]))
 }
 
 // ---- the board: every open ticket, counted once per five minutes -------------
 // The queue is only what can start now; the owner asked how much stands between
-// now and launch: the release (releaseOf), read from every open ticket. The issue
-// snapshot holds only the queue's and the recent runs' tickets, so this is one
+// now and launch: the release (releaseOf), read from every open ticket. It is one
 // batched read of them all, off the request path and never more than once in
 // BOARD_MS. A read that stopped part-way is not a count and is not kept.
-const BOARD_FILE = process.env.SWARM_BOARD_FILE || path.join(RUNS, '..', 'swarm', 'board.json')
+const BOARD_FILE = process.env.SWARM_BOARD_FILE || path.join(STATE, 'swarm', 'board.json')
 const BOARD_MS = Math.max(300_000, Number(process.env.SWARM_BOARD_MS || 300_000))
-// Where a finished ticket's pull request stands, beyond the open ones the tick shares:
+// Where a finished ticket's pull request stands, beyond the shared copy of the open ones:
 // the newest closed ones and what merged into the trunk today. Two REST calls, never
 // GraphQL (the shared GraphQL allowance ran out twice on 2026-10-21), never per row,
 // kept PR_STATES_MS and at least a minute.
@@ -514,8 +342,6 @@ const TRUNK = process.env.SWARM_INTEGRATION_BRANCH || process.env.INTEGRATION_BR
 
 const AFTER_LAUNCH = process.env.SWARM_AFTER_LAUNCH_LABEL || 'after-launch'
 const CLAIM_LOCK = process.env.SWARM_CLAIM_LOCK || ''
-// The coordinator's own five-hour readings: <epoch> \t <utilization> \t <reset epoch> \t <builders>.
-const PACE_FILE = process.env.SWARM_PACE_FILE || path.join(path.dirname(COORD_QUEUE), 'pace.tsv')
 // Containers, not work: a batch folds child tickets that stay open on their own, and
 // an epic or programme is the sum of its children. Counted beside them, they count
 // the same work twice. The first prefix names the batch wrappers; the rest and the
@@ -571,9 +397,8 @@ export const scopeClause = () => [`label:${RELEASE_PRIORITIES.join(',')}`, `-lab
 // also depend on which wrappers and milestones there are.
 export const rowsKey = () => JSON.stringify([scopeClause(), POST_LAUNCH_MILESTONES, WRAPPER_PREFIXES, WRAPPER_LABELS])
 
-// Our own build tooling, as the coordinator tells it (coord_tooling in
-// scripts/coordinator-env.sh): one of its labels, or a title scope ("feat(gates): …").
-// The lists arrive from live-view.sh, which reads them from the coordinator's own settings.
+// Our own build tooling: one of its labels, or a title scope ("feat(gates): …"). The lists
+// arrive from live-view.sh.
 const TOOLING_LABELS = listOf(process.env.SWARM_TOOLING_LABELS, [])
 const TOOLING_SCOPES = listOf(process.env.SWARM_TOOLING_SCOPES, []).map((x) => x.toLowerCase())
 export function toolingOf(labels = [], title = '') {
@@ -633,7 +458,7 @@ export function claimsFromList(out) {
     const j = JSON.parse(out)
     if (!Array.isArray(j)) return null
     return j.filter((c) => c && c.issue != null).map((c) => ({ issue: String(c.issue), host: String(c.host || ''),
-      step: c.step ? String(c.step) : null, claimedAt: c.claimed_at ? String(c.claimed_at) : null }))
+      claimedAt: c.claimed_at ? String(c.claimed_at) : null }))
   } catch { return null }
 }
 
@@ -1184,7 +1009,7 @@ const OK_RUN = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED'])
 // Which checks block a merge: the trunk's ruleset, read once in REQUIRED_MS (at least ten
 // minutes). Unread, every check counts. A check the project names report-only
 // (release.nonBlockingChecks, via live-view.sh) never blocks, whatever the ruleset says.
-const REQUIRED_FILE = process.env.SWARM_REQUIRED_CHECKS_FILE || path.join(RUNS, '..', 'swarm', 'required-checks.json')
+const REQUIRED_FILE = process.env.SWARM_REQUIRED_CHECKS_FILE || path.join(STATE, 'swarm', 'required-checks.json')
 // The gather child (progress.mjs) reads the same set for the live card's PR cell.
 process.env.SWARM_REQUIRED_CHECKS_FILE = REQUIRED_FILE
 const REQUIRED_MS = Math.max(600_000, Number(process.env.SWARM_REQUIRED_MS || 600_000))
@@ -1281,8 +1106,8 @@ const STUCK_LABELS = [LBL('LBL_BLOCKED', 'status:blocked'), LBL('LBL_EXTERNAL_BL
   LBL('LBL_GATED', 'status:gated'), LBL('LBL_DRAFTING', 'status:drafting'), LBL('LBL_PARKED', 'status:parked')]
 
 // Where one open ticket stands, first match wins. Owner waits come before review
-// only while its pull request is clean: a red or clashing one is on the rebuild clock first.
-// Building is a live run, never the claimed label: a label outlives the run that set it.
+// only while its pull request is clean: a red or clashing one goes back to its build first.
+// Building is a live build, never the claimed label: a label outlives the build that set it.
 export function bucketOf(labels, pr, building) {
   const has = (l) => labels.includes(l)
   if (building) return 'building'
@@ -1371,7 +1196,7 @@ export function areasOf(board, ctx, sections = SECTIONS) {
     const rel = releaseOf(i.raw ?? i.title, labels, i.milestone)
     // The same split as the headline (boardOf): only 'release' rows are release work; batches,
     // epics and parked tickets are counted beside it, never in it, so the areas add up to it.
-    // Last in the release (owner, 2026-10-23): release work the coordinator builds after everything else.
+    // Last in the release (owner, 2026-10-23): release work built after everything else.
     const bucket = rel === 'release' && labels.includes(LAST_IN_RELEASE) && !ctx.live.has(t) && !away.has(t) && !ctx.prRows[t] ? 'last'
       : rel === 'release' ? bucketOf(labels, ctx.prRows[t], ctx.live.has(t) || away.has(t))
       : rel === 'lower' ? 'later' : rel === 'post' ? 'post' : rel === 'parked' ? 'parked' : 'container'
@@ -1386,51 +1211,6 @@ export function areasOf(board, ctx, sections = SECTIONS) {
   return { labels: { ...BUCKETS, last: 'Last in the release', parked: 'Parked', later: 'After higher priority', container: 'Batch or epic', post: 'After launch' },
            outside: ['parked', 'later', 'container', 'post'],
            groups: groups.map((g) => by[g.key]).filter((g) => g.rows.length) }
-}
-
-// The newest five-hour reading the coordinator took whose window is still open.
-// ---- how the build is doing: the newest row of scripts/build-measures.sh ----
-// One JSON line per day, each figure carrying the proxy it counts. The page shows the
-// newest row beside the frozen baseline; the script is run here, off the request path,
-// once an hour at most (it is ~20 searches), never while the allowance is low or held.
-const MEASURES_FILE = process.env.SWARM_MEASURES_FILE || path.join(path.dirname(BOARD_FILE), 'measures.jsonl')
-const MEASURES_BASELINE = process.env.SWARM_MEASURES_BASELINE || path.join(path.dirname(MEASURES_FILE), 'measures-baseline.jsonl')
-const MEASURES_MS = Math.max(900_000, Number(process.env.SWARM_MEASURES_MS || 3_600_000))
-const MEASURES_SCRIPT = process.env.SWARM_MEASURES_SCRIPT || fileURLToPath(new URL('../../scripts/build-measures.sh', import.meta.url))
-export function lastRowOf(file) {
-  let rows
-  try { rows = fs.readFileSync(file, 'utf8').trim().split('\n') } catch { return null }
-  for (let i = rows.length - 1; i >= 0; i--) {
-    try { const r = JSON.parse(rows[i]); if (r && typeof r === 'object' && typeof r.day === 'string') return r } catch {}
-  }
-  return null
-}
-export function measuresOf(file = MEASURES_FILE, base = MEASURES_BASELINE) {
-  const latest = lastRowOf(file)
-  return latest ? { latest, baseline: lastRowOf(base) } : null
-}
-let measuresTried = 0, measuring = false
-function refreshMeasures(now) {
-  if (!REPO || measuring || now - measuresTried < MEASURES_MS) return
-  // A test's snapshot never runs the real script unless it names one.
-  if (process.env.SWARM_PROGRESS_SYNC && !process.env.SWARM_MEASURES_SCRIPT) return
-  measuresTried = now
-  try { if (now - fs.statSync(MEASURES_FILE).mtimeMs < MEASURES_MS) return } catch {}
-  if (allowanceLow() || ghHeld(['api', 'graphql'])) return
-  measuring = true
-  runChild('measures', BASH, [MEASURES_SCRIPT, '--days', '2'], { timeout: 600_000 }, () => { measuring = false })
-}
-
-export function usageOf(file = PACE_FILE, now = Date.now()) {
-  let rows
-  try { rows = fs.readFileSync(file, 'utf8').trim().split('\n') } catch { return null }
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const [at, u, r] = rows[i].split('\t').map(Number)
-    if (Number.isFinite(u) && Number.isFinite(r) && r * 1000 > now) {
-      return { pct: Math.round(u * 100), resets: new Date(r * 1000).toISOString(), readAt: new Date(at * 1000).toISOString() }
-    }
-  }
-  return null
 }
 
 // A ticket's title: its own read when that named one, else the board's.
@@ -1458,13 +1238,10 @@ export function hostsOf(live, claims) {
   return Object.entries(by).filter(([, n]) => n > 0).map(([host, n]) => ({ host, n })).sort((a, b) => b.n - a.n)
 }
 
-// Another machine's builds, from its claims: one row per ticket that is not running
-// here. Its progress, activity and quiet time live in logs on that machine, so they
-// are absent (null), never guessed. A claim on this host with no run is stale.
-// A host's heartbeat older than this says nothing about its runs: the machine is not reporting.
-const HB_STALE_MIN = Number(process.env.SWARM_HEARTBEAT_STALE_MIN || 15)
-export function elsewhereOf(claims, live, now = Date.now(), title = () => ({}), fleet = null) {
-  const hostBeat = (h) => ((fleet && fleet.hosts) || []).find((x) => String(x.host).toLowerCase() === String(h).toLowerCase()) || null
+// Another machine's builds, from its claims: one row per ticket that is not running here.
+// Its steps and quiet time live in files on that machine, so they are absent, never
+// guessed. A claim on this host with no build is stale.
+export function elsewhereOf(claims, live, now = Date.now(), title = () => ({})) {
   const here = new Set([THIS_HOST, ...live.map((a) => a.host)].filter(Boolean))
   const seen = new Set(live.map((a) => a.ticket))
   const rows = []
@@ -1474,26 +1251,16 @@ export function elsewhereOf(claims, live, now = Date.now(), title = () => ({}), 
     seen.add(c.issue)
     const t = title(c.issue) || {}
     const at = Date.parse(c.claimedAt || '')
-    // Its activity, from that machine's heartbeat: when the run last did anything and
-    // its last line. A heartbeat gone quiet is the machine not reporting, not the run.
-    const hb = hostBeat(host)
-    const beatAt = hb && hb.tick != null ? hb.tick * 1000 : null
-    const beatStale = beatAt == null || now - beatAt > HB_STALE_MIN * 60_000
-    const run = !beatStale ? (hb.runs || []).find((r) => String(r.t) === String(c.issue)) : null
-    const runAt = run && Number(run.at) > 0 ? Number(run.at) * 1000 : null
     rows.push({ ticket: c.issue, title: t.title || `Ticket ${c.issue}`, short: t.short || t.title || `Ticket ${c.issue}`,
-                project: t.project || '', host, remote: true, claimStep: c.step || null,
+                project: t.project || '', host, remote: true,
                 startedAgoMin: Number.isFinite(at) ? Math.max(0, Math.round((now - at) / 60000)) : null,
-                progress: null, quietSec: runAt != null ? Math.max(0, Math.round((now - runAt) / 1000)) : null,
-                steps: run && run.say ? [{ kind: 'say', text: String(run.say) }] : null,
-                beatAt: beatAt != null ? new Date(beatAt).toISOString() : null, beatTime: beatAt != null ? clockOf(beatAt, now) : null,
-                beatStale: hb ? beatStale : null })
+                progress: null, quietSec: null, steps: null })
   }
   return rows.sort((a, b) => (a.startedAgoMin ?? 1e9) - (b.startedAgoMin ?? 1e9))
 }
 
 // The words and tone a finished row's state is shown with, in the order the header
-// counts them. A run that handed off a pull request is not a ticket that shipped:
+// counts them. A build that handed off a pull request is not a ticket that shipped:
 // each row says where the ticket stands NOW, read from GitHub, and only a merge is "merged".
 export const NOW_STATES = {
   merged: { tone: 'ok', count: 'merged' },
@@ -1508,81 +1275,34 @@ export const NOW_STATES = {
   pm: { tone: 'warn', count: 'waiting on PM' },
   owner: { tone: 'warn', count: `waiting on ${OWNER}` },
   stopped: { tone: 'bad', count: 'stopped' },
-  done: { tone: 'neutral', count: 'closed as done' },
-  closed: { tone: 'neutral', count: 'closed' },
   unread: { tone: 'neutral', count: 'not read yet' },
-  finished: { tone: 'neutral', count: 'no pull request' },
 }
 
-// What a run's exit code means, and who moves it on (driver/driver-env.sh's table).
-const EXIT_WHY = {
-  20: ['it asked a question', 'PM'], 21: ['a step it needs is not installed', 'machine fault'],
-  22: ['a step answered in a shape the driver cannot read', 'machine fault'], 23: ['it had no brief to work from', 'machine fault'],
-  24: ['a gate refused the change', 'PM'], 25: ['a step ran out of time', 'machine fault'],
-  26: ['GitHub could not be read', 'the queue'], 27: ['the usage limit was reached', 'the queue, after the usage resets'],
-  28: ['it was put back on the queue', 'the queue'], 29: ['another run holds the ticket', 'the queue'],
-  31: ['its ticket already has an open pull request: it merges, or is rebuilt fresh', 'the rebuild clock'], 33: ['the model service failed twice', 'machine fault'],
-  143: ['it was stopped', 'the queue'], 137: ['it was killed', 'the queue'],
-}
-// Until launch the PM takes the owner's calls (the project config's signoff.untilLaunchPm,
-// via live-view.sh); only a legal or commercial question still goes to the owner.
-const UNTIL_LAUNCH_PM = /^(1|true|yes)$/i.test(process.env.SWARM_UNTIL_LAUNCH_PM || '')
-const OWNER_ONLY_RE = new RegExp(process.env.SWARM_OWNER_ONLY_WORDS || '\\b(legal|commercial|contract|pricing|price|licen[cs]e|terms of|lawyer|GDPR|invoice|billing)\\b', 'i')
-export const ownerAsk = (text) => (UNTIL_LAUNCH_PM && !OWNER_ONLY_RE.test(String(text || '')) ? 'PM' : OWNER)
-// A park's reason in plain words: no exit codes, no "rather than guessing".
-const plainReason = (r) => String(r || '').replace(/\s*\(exit \d+\)/g, '').replace(/ rather than guessing/, '').trim()
 const cut = (x, n) => (x.length > n ? x.slice(0, n - 1) + '…' : x)
 
-// Where a finished ticket stands now, first match wins.
+// Where a ticket whose build has ended stands now, first match wins.
 export function nowOf(d, ctx) {
   const t = String(d.ticket)
   const issue = ctx.issues[t]
   const has = (l) => !!issue && issue.labels.includes(l)
-  const parked = has(LBL('LBL_PARKED', 'status:parked'))
   const open = ctx.prRows[t]
-  const ref = /\/pull\/(\d+)|\bPR #(\d+)/.exec(d.summary || '')
-  const reported = ref ? String(ref[1] || ref[2]) : ''
-  const closed = (ctx.closed || {})[t] || (reported && (ctx.closedNumbers || {})[reported]) || null
-  const ready = has(LBL('LBL_READY', 'status:ready'))
-  const queued = ctx.queued.has(t) || ready
-  const park = d.park
+  const closed = (ctx.closed || {})[t] || (d.pr && (ctx.closedNumbers || {})[d.pr]) || null
   const at = (state, text, extra = {}) => ({ state, text, tone: NOW_STATES[state].tone, ...extra })
-  const stop = (state, why, next, extra = {}) => at(state, `Stopped: ${why} — next: ${next}`, { why, next, ...extra })
   if (ctx.live.has(t)) return at('running', 'Running again')
   // A merge is final; a newer open pull request for the ticket is newer work.
   if (closed && closed.mergedAt && !(open && open.number > closed.number)) {
     return at('merged', `Merged ${clockOf(closed.mergedAt, ctx.now)}`, { pr: closed.number, at: closed.mergedAt })
   }
-  const owner = [LBL('LBL_OWNER_DECISION', 'needs:owner-decision'), LBL('LBL_NEEDS_HUMAN', 'status:needs-human'),
-    LBL('HOLD_LABEL', 'needs:human-approval')].some(has)
-  const pmWait = has(LBL('LBL_PM_DECISION', 'status:pm-decision')) || has(LBL('LBL_PM_TRACK', 'status:pm-track'))
-  const blocked = has(LBL('LBL_BLOCKED', 'status:blocked'))
-  // The newest run parked, and the ticket still sits where the park put it (or is unread):
-  // the park's own reason and who moves it, ahead of any pull request it left behind.
-  if (park && !(issue && issue.state === 'CLOSED') && (!issue || parked || owner || pmWait || blocked || ready)) {
-    const by = /blocked (?:by|on) #(\d+)/i.exec(park.full || '')
-    const why = cut(plainReason(park.reason) || 'it parked', 120)
-    const detail = cut(String(park.full || '').split(' — ').slice(1).join(' — ').trim(), 240)
-    const extra = { ...(detail ? { detail } : {}), ...(open ? { pr: open.number } : {}), ...(by ? { by: Number(by[1]) } : {}) }
-    if (by) return stop('stopped', `blocked by #${by[1]}`, `#${by[1]} finishing`, extra)
-    if (park.cause === 'pm') return stop('pm', why, 'PM', extra)
-    if (park.cause === 'person') { const who = ownerAsk(park.full); return stop(who === 'PM' ? 'pm' : 'owner', why, who, extra) }
-    return stop('stopped', why, queued && !parked ? 'the queue (it tries again)' : 'machine fault', extra)
-  }
+  if (d.merged) return at('merged', 'Merged', { ...(d.pr ? { pr: Number(d.pr) } : {}) })
+  if (has(LBL('LBL_READY', 'status:ready'))) return at('queue', 'Back in the queue')
+  // The build's own reason, ahead of the pull request it left behind.
+  if (d.stopped) return at('stopped', `Stopped: ${cut(d.stopped, 160)}`, open ? { pr: open.number } : {})
   if (open) return at(open.status ? open.status.state : 'checks', open.status ? open.status.text : 'Waiting for checks',
     { pr: open.number, ...(open.status && open.status.notes ? { notes: open.status.notes } : {}) })
-  if (issue && issue.state === 'CLOSED') {
-    return issue.reason === 'COMPLETED' || has(LBL('LBL_DONE', 'status:done')) ? at('done', 'Ticket closed as done') : at('closed', 'Ticket closed')
-  }
-  if (ctx.queued.has(t) || (ready && !parked)) return at('queue', 'Back in the queue')
-  if (pmWait) return stop('pm', 'waiting on a PM decision', 'PM')
-  if (owner) return stop('owner', `waiting on ${OWNER}`, OWNER)
-  if (blocked) return stop('stopped', 'blocked by another ticket', 'that ticket finishing')
-  if (d.exit === 0 && !park && reported) return at('unread', `Handed off PR #${reported} — its state is not read yet`, { pr: Number(reported) })
-  if (d.exit === 0 && !park) return at('finished', 'Finished — no pull request found')
-  const [w, next] = EXIT_WHY[d.exit] || []
-  const why = cut(plainReason(park && park.reason) || d.note || w || (d.exit != null ? `exit ${d.exit}` : 'no reason on record'), 120)
-  return stop('stopped', why, next || (parked ? 'PM' : 'the queue'))
+  if (issue && [LBL('LBL_OWNER_DECISION', 'needs:owner-decision'), LBL('LBL_NEEDS_HUMAN', 'status:needs-human'), LBL('HOLD_LABEL', 'needs:human-approval')].some(has)) return at('owner', `Waiting on ${OWNER}`)
+  if (has(LBL('LBL_PM_DECISION', 'status:pm-decision')) || has(LBL('LBL_PM_TRACK', 'status:pm-track'))) return at('pm', 'Waiting on PM')
+  if (d.pr) return at('unread', `PR #${d.pr}: its state is not read yet`, { pr: Number(d.pr) })
+  return at('stopped', 'Stopped: its process ended — the next start pass picks it up')
 }
 
 // "Finished: 2 merged · 5 waiting for checks · 1 a check failed · 3 stopped".
@@ -1593,141 +1313,79 @@ export function doneSummary(rows) {
   return parts.length ? `Finished: ${parts.join(' · ')}` : 'Finished'
 }
 
-// A run is live when it has no .ended marker AND its agent's process still
-// exists. The marker alone is not enough — a wrapper killed before it could
-// write one leaves a record that looks like a running agent forever, which is
-// how a launcher once reported eight running with three alive.
-// run record file -> its end time, for records that have ended (see snapshot).
-const endedAt = new Map()
-
+// A build is live when its pid file's process is still that ticket's plain-build.sh; one
+// that ended is shown for KEEP_HOURS after its last write.
 export function snapshot(now = Date.now()) {
-  const live = []
-  const claimRows = claimsNow(now) || []
+  const live = [], done = []
   let plainTitles = {}
   try { plainTitles = JSON.parse(fs.readFileSync(PLAIN, 'utf8')) } catch {}
-  const done = []
-  let files = []
-  try { files = fs.readdirSync(RUNS).filter((f) => /^claim-.*\.json$/.test(f)) } catch {}
-  for (const f of files) {
-    // An ended run never changes, so its end time is read once: re-reading every
-    // record ever written (6,173 on 2026-11-29) froze the page for up to 45 s a call.
-    const endedMs = endedAt.get(f)
-    if (endedMs !== undefined && now - endedMs > KEEP_HOURS * 3600_000) continue
-    let run
-    try { run = JSON.parse(fs.readFileSync(path.join(RUNS, f), 'utf8')) } catch { continue }
-    let ended = null
-    try { ended = JSON.parse(fs.readFileSync(path.join(RUNS, f.replace(/\.json$/, '.ended')), 'utf8')) } catch {}
-    if (ended && Number.isFinite(Date.parse(ended.ended_at))) endedAt.set(f, Date.parse(ended.ended_at))
-    const isLive = !ended && alive(runPid(run))
-    if (!isLive && (!ended || now - Date.parse(ended.ended_at) > KEEP_HOURS * 3600_000)) continue
-    guard('title', () => fetchTitle(run.ticket))
-    const log = parseLog(nativePath(run.log || ''))
-    const t = titleOf(run.ticket)
-    // NOT `f`: that is the loop's filename, and a second `const f` in this block
-    // shadows it into its own temporal dead zone — every read then throws into
-    // the catch above and every run record is skipped in silence.
-    const fct = progress.tickets[String(run.ticket)]
-    const claim = (claimRows || []).find((c) => String(c.issue) === String(run.ticket))
-    const drv = fct && fct.driver
-    const prog = progressOf(fct, drv)
-    const claimStep = claim && claim.step ? String(claim.step) : null
+  let tickets = []
+  try { tickets = fs.readdirSync(BUILDS).filter((t) => /^\d+$/.test(t)) } catch {}
+  // A ticket's record is read again only while its build runs or ended lately: the
+  // directory's own times say which, without opening every file ever kept.
+  const running = tickets.length ? buildPids() : new Map()
+  const recent = (t) => ['log', 'phase', 'stopped', 'pid'].some((f) => now - mtimeOf(path.join(BUILDS, t, f)) < KEEP_HOURS * 3600_000)
+  for (const ticket of tickets) {
+    const isLive = running.get(wordIn(path.join(BUILDS, ticket, 'pid'))) === ticket
+    if (!isLive && !recent(ticket)) continue
+    const rec = buildRecord(ticket)
+    if (!rec || (!rec.phase && !isLive)) continue
+    if (!isLive && now - rec.endedMs > KEEP_HOURS * 3600_000) continue
+    guard('title', () => fetchTitle(ticket))
+    const t = titleOf(ticket)
     const row = {
-      ticket: String(run.ticket),
-      title: t.title || `Ticket ${run.ticket}`,
-      short: shortTitle(t.title || `Ticket ${run.ticket}`, plainTitles[String(run.ticket)], t.project, plainName),
+      ticket,
+      title: t.title || `Ticket ${ticket}`,
+      short: shortTitle(t.title || `Ticket ${ticket}`, plainTitles[ticket], t.project, plainName),
       project: t.project || '',
       tag: t.tag || '',
-      progress: prog,
-      // Which record names its step: the driver's own state where it is on this machine,
-      // else the claim's step field, else the facts read from git and the forge.
-      claimStep,
-      stepFrom: drv && Array.isArray(drv.done) && drv.done.length ? 'driver' : claimStep ? 'claim'
-        : prog && prog.of && (prog.unreadable || []).length < prog.of ? 'facts' : null,
-      startedAgoMin: Math.round((now - Date.parse(run.started_at)) / 60000),
-      quietSec: log.mtime ? Math.round((now - log.mtime) / 1000) : null,
-      budget: run.budget_usd,
-      host: hostName(run.host || run.operator) || THIS_HOST,
-      steps: log.steps,
-      // quick or full, off the driver's record (steps/size.sh): null before size has run.
-      route: drv && (drv.route === 'quick' || drv.route === 'full') ? drv.route : null,
+      progress: progressOf(progress.tickets[ticket], rec.phase),
+      phase: rec.phase,
+      startedAgoMin: Math.round((now - rec.startedMs) / 60000),
+      quietSec: rec.touched ? Math.max(0, Math.round((now - rec.touched) / 1000)) : null,
+      host: THIS_HOST,
+      steps: rec.steps,
     }
     if (isLive) live.push(row)
-    else done.push({
-      ...row,
-      exit: ended?.exit_code,
-      endedAgoMin: Math.round((now - Date.parse(ended.ended_at)) / 60000),
-      finishedAt: ended.ended_at || null,
-      // How the RUN ended, never where the ticket is: that is `now`.
-      lastRun: log.result?.subtype === 'error_max_budget_usd' ? 'out-of-budget' : ended?.exit_code === 0 ? 'ended' : 'stopped',
-      cost: log.result?.cost,
-      summary: log.result?.summary || '',
-      infra: !!log.result?.infra,
-      note: String(ended?.note || ''),
-      park: log.park,
-      endedAt: Date.parse(ended.ended_at) || 0,
-    })
+    else done.push({ ...row, pr: rec.pr, stopped: rec.stopped, merged: rec.phase === 'merged', summary: rec.stopped || rec.last,
+      endedAgoMin: Math.round((now - rec.endedMs) / 60000), finishedAt: iso(rec.endedMs) })
   }
   live.sort((a, b) => a.startedAgoMin - b.startedAgoMin)
-  // One row per ticket: its newest run. Twenty runs of five tickets read as twenty failures.
-  const newest = new Map()
-  for (const d of done) { const o = newest.get(d.ticket); if (!o || d.endedAt > o.endedAt) newest.set(d.ticket, d) }
-  const queued = queueOf()
   // Read before the rows are, so a row answers from the newest states there are.
   guard('required checks', () => refreshRequired(now))
+  guard('open pull requests', () => refreshPrs(now))
   guard('pr states', () => refreshPrStates(now))
-  const prStates = readJsonCached(PR_STATES_FILE)
-  const prRows = prRowsByTicket(PRS_FILE, (prStates || {}).heads || null)
-  const ctx = { issues: issuesByTicket(), prs: Object.fromEntries(Object.entries(prRows).map(([t, r]) => [t, r.number])),
-                prRows, closed: closedByTicket(prStates), closedNumbers: closedByNumber(prStates), now, prList: readJsonCached(PRS_FILE), live: new Set(live.map((a) => a.ticket)), liveHosts: live.map((a) => a.host), queued: new Set(queued.tickets.map((r) => r.ticket)) }
-  const doneRows = [...newest.values()].sort((a, b) => b.endedAt - a.endedAt).slice(0, 20)
-    .map(({ park, endedAt, ...d }) => {
-      const n = nowOf({ ...d, park }, ctx)
-      const pr = n.pr != null ? String(n.pr) : ''
-      return { ...d, pr, prUrl: pr && REPO ? `https://github.com/${REPO}/pull/${pr}` : '', at: d.finishedAt, now: n }
-    })
   guard('progress', () => refreshProgress(live.map((a) => a.ticket), [...new Set(live.map((a) => a.project).filter(Boolean))], now))
-  guard('hold', () => refreshHold(now))
   guard('claims', () => refreshClaims(now))
   guard('board', () => refreshBoard(now))
   guard('trend', () => refreshTrend(now))
   guard('wrappers', () => refreshWrappers(now))
-  guard('measures', () => refreshMeasures(now))
-  ctx.wrappers = readJsonCached(WRAPPERS_FILE)
+  const prStates = readJsonCached(PR_STATES_FILE)
   const boardFile = readJsonCached(BOARD_FILE)
+  const ctx = { issues: issuesByTicket(boardFile && boardFile.open), prRows: prRowsByTicket(PRS_FILE, (prStates || {}).heads || null),
+                closed: closedByTicket(prStates), closedNumbers: closedByNumber(prStates), now, prList: readJsonCached(PRS_FILE),
+                live: new Set(live.map((a) => a.ticket)), liveHosts: live.map((a) => a.host), wrappers: readJsonCached(WRAPPERS_FILE) }
+  const doneRows = done.sort((a, b) => a.endedAgoMin - b.endedAgoMin).slice(0, 20).map((d) => {
+    const n = nowOf(d, ctx)
+    const pr = n.pr != null ? String(n.pr) : ''
+    return { ...d, pr, prUrl: pr && REPO ? `https://github.com/${REPO}/pull/${pr}` : '', at: d.finishedAt, now: n }
+  })
   const claims = claimsNow(now) || (boardFile && boardFile.claims) || null
   const board = boardOf(boardFile && { ...boardFile, claims }, ctx, now)
   let areas = null
   guard('areas', () => { areas = areasOf(boardFile && { ...boardFile, claims }, ctx) })
-  const fleet = fleetOf(COORD_FLEET, now)
   const elsewhere = elsewhereOf(claims, live, now, (t) => {
     guard('title', () => fetchTitle(t))
     const x = titleOf(t)
     return x.title ? { ...x, short: shortTitle(x.title, plainTitles[t], x.project, plainName) } : {}
-  }, fleet)
-  const launch = launchOf(board, readJsonCached(TREND_FILE), ctx.wrappers, now)
-  let feed = null
-  guard('feed', () => { feed = feedOf() })
-  // Started here outside the queue (a build run by hand): they hold places, so they are shown.
-  const shown = new Set([...live, ...elsewhere].map((r) => String(r.ticket)))
-  const outside = ((feed && feed.untracked) || []).filter((t) => !shown.has(String(t))).map((t) => {
-    guard('title', () => fetchTitle(t))
-    const x = titleOf(t)
-    return { ticket: String(t), title: x.title || `Ticket ${t}`, short: x.title ? shortTitle(x.title, plainTitles[t], x.project, plainName) : `Ticket ${t}`,
-             tag: x.tag || '', host: THIS_HOST, outside: true }
   })
-  const queue = queued
-  for (const r of queue.tickets) {
-    guard('title', () => fetchTitle(r.ticket))
-    const t = titleOf(r.ticket)
-    r.title = t.title || `Ticket ${r.ticket}`
-    r.tag = t.tag || ''
-  }
   // `at` is the whole staleness contract: every reader discards an answer older
   // than its own ceiling rather than believing a machine that has moved on.
   return { at: new Date(now).toISOString(), repo: REPO, load: os.loadavg()[0],
            plans: plansOf(live, progress.plans, plainName), live, elsewhere, thisHost: THIS_HOST, done: doneRows, doneSummary: doneSummary(doneRows),
-           hold, queue, capacity: capacityOf(), fleet, feed, outside,
-           mergedToday: mergedTodayOf(readJsonCached(PR_STATES_FILE), now), disk: diskOf(), board, areas, launch, usage: usageOf(PACE_FILE, now), measures: measuresOf(),
+           paused: paused(), ready: boardFile ? readyOf(boardFile.open) : null,
+           mergedToday: mergedTodayOf(prStates, now), disk: diskOf(), board, areas,
+           launch: launchOf(board, readJsonCached(TREND_FILE), ctx.wrappers, now),
            hosts: hostsOf(live, claims),
            rules: { priorities: RELEASE_PRIORITIES, postLaunchMilestones: POST_LAUNCH_MILESTONES, afterLaunchLabel: AFTER_LAUNCH,
                     toolingLabels: TOOLING_LABELS, toolingScopes: TOOLING_SCOPES, ownerLabels: OWNER_ASK } }

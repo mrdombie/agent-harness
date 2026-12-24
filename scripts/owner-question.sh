@@ -8,23 +8,22 @@
 #        Exit 5, nothing asked: a question about the design critic while it is off until
 #        the release (release_critic_paused).
 #   owner-question.sh answer <decision-key> "<the owner's answer>"
-#        the label comes off, the answer is commented on the ticket, the ticket goes back
-#        on the coordinator's queue at the front with the answer in its note, the line is
-#        ticked. A step that fails leaves the answer pending and the line open; sync retries.
+#        the label comes off, the answer is commented on the ticket, a ticket that was
+#        parked on the question is ready again (the ready label is the queue), the line
+#        is ticked. A step that fails leaves the answer pending and the line open; sync retries.
 #   owner-question.sh sync
 #        retry every pending answer; then an open decision line whose ticket no longer
-#        wears the label was answered elsewhere: tick it and requeue the ticket.
+#        wears the label was answered elsewhere: the same, and tick it.
 #   owner-question.sh waiting <ticket>
 #        exit 0, printing the label, while the ticket wears it.
 #
-# The label is the one truth for "waiting on the owner": the spawners read it, and a
+# The label is the one truth for "waiting on the owner": person-stop.sh reads it, and a
 # needs-you line only says what was asked.
 set -uo pipefail
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SELF_DIR/coordinator-env.sh" || exit 1
 declare -F issue_status_set >/dev/null || . "$SELF_DIR/issue-status.sh" || exit 1
 NOTIFY="$SELF_DIR/coordinator-notify.sh"
-QUEUE="$SELF_DIR/coordinator-queue.sh"
 WATCH="$SELF_DIR/needsme-watch.sh"
 ANSWERS="$COORD_DIR/answers.tsv"
 PENDING="$COORD_DIR/answers.pending"
@@ -65,65 +64,56 @@ ask() { # <ticket> <slug> <question>
   # Label first: a line with no label on its ticket reads as already answered.
   swarm_gh issue edit "$t" --repo "$REPO_SLUG" --add-label "$LBL_OWNER_DECISION" >/dev/null 2>&1 \
     || { echo "owner-question: could not label #$t $LBL_OWNER_DECISION — nothing asked; try again" >&2; return 1; }
-  # The builder's question is real whatever mode the coordinator runs in.
-  COORDINATOR_SHADOW=0 bash "$NOTIFY" --class owner "$key" "#$t: $q" \
+  bash "$NOTIFY" --class owner "$key" "#$t: $q" \
     || { echo "owner-question: could not write $key to needs-you.md" >&2; return 1; }
   swarm_gh issue comment "$t" --repo "$REPO_SLUG" --body "**Waiting on the owner** (\`$key\`).
 
 $q
 
-The question is in the owner's channel. No agent takes this ticket while it wears \`$LBL_OWNER_DECISION\`. Answer in the owner's window, or here: reply and take the label off, and the ticket goes back on the queue." >/dev/null 2>&1 || true
+The question is in the owner's channel. No agent takes this ticket while it wears \`$LBL_OWNER_DECISION\`. Answer in the owner's window, or here: reply and take the label off, and the ticket can be built again." >/dev/null 2>&1 || true
   echo "asked: $key — #$t waits on the answer"
 }
 
-# A driver park's question: its status (needs-human, or status:parked from an older
-# park) blocks every spawn, so its answer lifts that too.
-park_ask() { case "${1#decision:*:}" in driver-park*) return 0 ;; esac; return 1; }
-# A park's status lifted with none put on is refused by the driver's start step.
-park_resume() { # <ticket> [<also-drop>] — the park's status swapped for the requeue's
+# Which status an answer leaves. A ticket the question stopped (parked, needs-human, or no
+# status at all) is swapped to one a build starts from; any other status is somebody's
+# choice and stays.
+stopped() { # <meta>
+  case ",${1#* }," in *",$LBL_PARKED,"*|*",$LBL_NEEDS_HUMAN,"*) return 0 ;; esac
+  ! has_status "$1"
+}
+resume() { # <ticket> [<also-drop>] — ready; in review when its pull request is the work
   local st="$LBL_READY"
   ! pr_is_the_work "$1" || st="$LBL_IN_REVIEW"
   issue_status_set "$1" "$st" --drop "$LBL_PARKED" --drop "$LBL_NEEDS_HUMAN" ${2:+--drop "$2"}
 }
-unlabel() { # <ticket> <key>
-  if park_ask "$2"; then
-    park_resume "$1" "$LBL_OWNER_DECISION"
-  else
-    swarm_gh issue edit "$1" --repo "$REPO_SLUG" --remove-label "$LBL_OWNER_DECISION"
-  fi
+unlabel() { # <ticket>
+  local m; m=$(meta "$1"); [ -n "$m" ] || return 1
+  if stopped "$m"; then resume "$1" "$LBL_OWNER_DECISION"
+  else swarm_gh issue edit "$1" --repo "$REPO_SLUG" --remove-label "$LBL_OWNER_DECISION"; fi
 }
 
-# pr_is_the_work <ticket> — 0 when the ticket has an open PR and no unshipped build of it on
-# this host's driver record: the answer lands on that PR's ticket, which stays in review and
-# waits for it to merge or be rebuilt. A build that parked on a question opened a draft PR to
-# keep its work; THE DRIVER'S RECORD OUTRANKS THE PR, so that build resumes (ready).
+# pr_is_the_work <ticket> — 0 when the ticket has an open pull request and no unfinished
+# build of it is recorded on this machine: that pull request waits to merge. An unfinished
+# build carries on from its own record (scripts/plain-build.sh), pull request or not.
 pr_is_the_work() {
-  local t="$1" n rec
-  n=$(swarm_gh pr list --repo "$REPO_SLUG" --state open --search "head:$BRANCH_PREFIX$t" --json number -q length 2>/dev/null)
+  local n d="$STATE_DIR/plain/$1"
+  n=$(swarm_gh pr list --repo "$REPO_SLUG" --state open --search "head:$BRANCH_PREFIX$1" --json number -q length 2>/dev/null)
   [ "${n:-0}" -gt 0 ] 2>/dev/null || return 1
-  rec="${DRIVER_DIR:-$STATE_DIR/driver}/$t/state.json"
-  ! jq -e '((.done // []) | length > 0) and ((.done // []) | index("ship") == null)' "$rec" >/dev/null 2>&1
-}
-
-requeue() { # <ticket> <note> — echoes the class: always new, there is no repair
-  bash "$QUEUE" add "$1" --class new --note "$2" --first >/dev/null 2>&1 || return 1
-  printf 'new'
+  [ ! -s "$d/wt" ] || [ "$(cat "$d/phase" 2>/dev/null)" = merged ]
 }
 
 # Every step of an answer; 0 only when all of them landed.
 apply() { # <key> <answer>
-  local key="$1" a="$2" t cls
+  local key="$1" a="$2" t
   t=$(ticket_of "$key")
-  unlabel "$t" "$key" >/dev/null 2>&1 \
+  unlabel "$t" >/dev/null 2>&1 \
     || { echo "owner-question: could not take $LBL_OWNER_DECISION off #$t — the answer is kept and retried" >&2; return 1; }
   swarm_gh issue comment "$t" --repo "$REPO_SLUG" --body "**The owner answered** (\`$key\`): $a" >/dev/null 2>&1 \
     || { echo "owner-question: could not comment the answer on #$t — kept and retried" >&2; return 1; }
-  cls=$(requeue "$t" "The owner answered $key: $a. Build on that answer; do not ask it again.") \
-    || { echo "owner-question: could not put #$t back on the queue — kept and retried" >&2; return 1; }
   bash "$WATCH" done "$key" >/dev/null 2>&1 \
     || { echo "owner-question: could not tick $key in needs-you.md — kept and retried" >&2; return 1; }
   coord_act_log answer "$t" "$key: $a"
-  echo "answered: $key — #$t back on the queue ($cls)"
+  echo "answered: $key — #$t can be built on it"
 }
 
 pending_drop() { # <key>
@@ -145,7 +135,7 @@ answer() { # <key> <answer>
 }
 
 sync() {
-  local key a t m rc=0 cls
+  local key a t m rc=0
   if [ -s "$PENDING" ]; then
     while IFS=$'\t' read -r key a; do
       [ -n "${key:-}" ] || continue
@@ -161,12 +151,8 @@ sync() {
     wears "$m" && continue
     # The label came off somewhere else (a reply on the ticket, by hand): answered.
     if [ "${m%% *}" = OPEN ]; then
-      # A status the owner chose by hand stays; a park's, or none at all, is swapped.
-      if park_ask "$key" && { case ",${m#* }," in *",$LBL_PARKED,"*|*",$LBL_NEEDS_HUMAN,"*) true ;; *) ! has_status "$m" ;; esac; }; then
-        park_resume "$t" >/dev/null 2>&1 || { rc=1; continue; }
-      fi
-      cls=$(requeue "$t" "The owner answered $key on the ticket itself: read its newest comments, build on that answer, and do not ask it again.") || { rc=1; continue; }
-      echo "answered elsewhere: $key — #$t back on the queue ($cls)"
+      if stopped "$m"; then resume "$t" >/dev/null 2>&1 || { rc=1; continue; }; fi
+      echo "answered elsewhere: $key — #$t can be built on it"
     fi
     bash "$WATCH" done "$key" >/dev/null 2>&1 || rc=1
     coord_act_log answer "$t" "$key: answered on the ticket"

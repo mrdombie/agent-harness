@@ -12,7 +12,7 @@ There is no project ticket template. `brainstorming` already asks one question a
 a time, proposes approaches with a recommendation, YAGNIs ruthlessly, and ends
 with an agreed spec. That spec is the ticket. Inventing a second format around it
 is how the queue ended up with three competing shapes that disagreed with each
-other and with `/agent-harness:claim`'s own gate.
+other.
 
 ## Steps
 
@@ -22,8 +22,8 @@ other and with `/agent-harness:claim`'s own gate.
 2. **Stop at the spec.** `brainstorming` documents its terminal state as "invoke
    writing-plans". Do NOT here. A plan needs exact `Create:` / `Modify:` /
    `Test:` paths and forbids placeholders, which means it needs the codebase in
-   front of it — so it is written by whoever *claims* the ticket, in their
-   worktree, at Step 11. Filing a ticket for next month cannot know those paths.
+   front of it — so it is worked out by whoever builds the ticket, in their
+   worktree. Filing a ticket for next month cannot know those paths.
    This is the one deliberate divergence from the skill.
 
 2b. **Answer for the architecture before the spec is posted.** A spec written from
@@ -78,8 +78,9 @@ gh issue create --repo "$REPO_SLUG" \
 
 4. **Label it.** `gh label list --repo "$REPO_SLUG"` is the source of truth,
    not memory. Today's queue has 119 open issues with no `area:` and 21 with no
-   `status:` — all hand-filed. Missing labels make a ticket invisible to the
-   filtered views `/agent-harness:queue` and `/agent-harness:claim` run.
+   `status:` — all hand-filed. Missing labels hide a ticket: a build is
+   started from the ready label and one more (`plain-start.sh <label>`), and `/agent-harness:project`
+   reads by `area:` or `project:`.
 
    **The priority comes from the grade, not from a feeling.** Anything an agent
    files off the back of a review, a gate, a watcher or an audit is graded on the
@@ -134,16 +135,9 @@ about work nobody started.
 
 ## What this does not do
 
-- It does not write the implementation plan (Step 11 of `/agent-harness:claim`, at build time).
+- It does not write the implementation plan (the build works that out).
 - It does not decide area for you — that is a PM call. Priority it DOES decide when an
   agent is filing a graded finding: the grade picks the label, per the table above. A
   human filing an idea still sets their own.
 - It does not file a Minor as a ticket, nor put it on a polish list.
 - It does not set `$LBL_READY`.
-
-## Epics
-
-An epic that a single agent may run end-to-end also needs a `## Autonomy
-contract` — acceptance criteria, decision defaults, escalation bar — plus the
-`epic:run-ready` label. Without both, `/agent-harness:claim` refuses it and releases the claim.
-Everything above still applies; the contract is additional.

@@ -1,12 +1,12 @@
 ---
 name: bug
-description: "Take a bug from the operator's outline to merged, in one motion: reproduce → file → claim → fix → gate → merge to develop. Runs the whole chain without stopping between stages, except the design pause when pixels change. Usage: /agent-harness:bug \"<what's broken>\" | /agent-harness:bug NNNN (an already-filed bug)"
+description: "Take a bug from the operator's outline to merged, in one motion: reproduce → file → build → merge to develop. Runs the whole chain without stopping between stages, except the design pause when pixels change. Usage: /agent-harness:bug \"<what's broken>\" | /agent-harness:bug NNNN (an already-filed bug)"
 ---
 
 You are running `/agent-harness:bug`. The operator describes a bug; you take it all the way to merged on
 `develop` and report back. This command is the **chain** — it owns no logic of its
-own, it sequences `systematic-debugging` → `/agent-harness:file` → `/agent-harness:claim` → `/design` (only if
-pixels move) → code review → `/agent-harness:finish` and refuses to skip a link.
+own, it sequences `systematic-debugging` → `/agent-harness:file` → `/design` (only if
+pixels move) → `scripts/plain-build.sh`, and refuses to skip a link.
 
 **One bug at a time.** Do not start, offer, or triage other work while a `/agent-harness:bug` run
 is open. The whole point is that the operator points at one thing and it goes away.
@@ -77,38 +77,22 @@ gh issue create --repo "$REPO_SLUG" \
 - The **reproduction and root cause go in the AC**, not in prose above it. Same for
   any stack decision the fix commits to.
 - `gh label list --repo "$REPO_SLUG"` is the source of truth for labels, not
-  memory. A ticket missing `area:` or `status:` is invisible to `/agent-harness:queue` and `/agent-harness:claim`.
+  memory. A ticket missing `area:` or `status:` is found by nothing that lists or builds tickets.
 - **Never file as `$LBL_IN_REVIEW` (in-review)** — a ticket in that state with no PR is held by
   nothing and offered to no one.
 - Do **not** guess a `needs:` label at filing time.
 
-Then promote it: `$LBL_DRAFTING` → `$LBL_READY`. `/agent-harness:file` keeps these separate
-deliberately, and this is the deliberate act — the operator authorised the build by invoking
-`/agent-harness:bug`.
+Leave it in `$LBL_DRAFTING` until Step 4 starts the build: a ready ticket can be picked up
+by the next `scripts/plain-start.sh` pass.
 
-## Step 3 — Claim it
-
-```
-/agent-harness:claim <the issue number>
-```
-
-**This step cannot be skipped.** `/agent-harness:finish` refuses to run from a main repo clone and
-verifies a live claim ref exists in `refs/claims/<issue>` (finish.md Step 1). Fixing
-in place and going straight to `/agent-harness:finish` dead-ends the whole motion at the last step
-with the work already done.
-
-`/agent-harness:claim` places you in a per-claim worktree on branch `${BRANCH_PREFIX}NNN/<slug>`, generates the
-Prisma client, and takes the atomic claim. Edit the **worktree**, never the main repo
-path.
-
-## Step 4 — Design pause, only if pixels change
+## Step 3 — Design pause, only if pixels change
 
 If the fix alters anything visible, stop and hand it to **`/design <surface> "<brief>"`**
-from inside the claim worktree. It reuses the branch and pauses at the `:3010` preview
-URL for the operator's approval, with nothing merged.
+in a worktree of its own. It pauses at the preview URL for the operator's approval, with
+nothing merged.
 
-A human approves pixels. Send the operator the **URL, not a screenshot**. Wait for approval before
-Phase 2 wiring.
+A human approves pixels. Send the operator the **URL, not a screenshot**. Wait for approval
+before the build starts.
 
 Before any picture of the target goes to the operator, run the `design-critic` agent in
 **picture mode** on it, with the project's `design.reference` and the current screen. On
@@ -135,42 +119,38 @@ Once the operator approves the picture, publish it for every machine before the 
 starts: `bash "$KIT_ROOT/scripts/picture-approve.sh" <ticket> <picture.html>` (a secret
 gist and a **Picture for any machine** comment on the ticket; rerunning is a no-op).
 
-If nothing visible changes, skip to Step 5. Do not invent a design phase for a
+If nothing visible changes, skip to Step 4. Do not invent a design phase for a
 backend fix.
 
-## Step 5 — Fix it
+## Step 4 — Build it
 
-- The design kit (`$DESIGN_KIT`) only; brand tokens only, never Tailwind defaults. Anything the fix
-  needs that the kit lacks gets built **into** `packages/ui`.
-- Write the failing test first wherever the bug is testable — a bug you can reproduce
-  in code is a bug you can pin with a test, and that test is what stops the regression.
-- Fix the whole matrix Step 1 identified, not the one cell the operator happened to see.
-- Do not leave a confident comment explaining a fix you are unsure of. Code gets
-  re-derived on review; prose gets believed.
+Say on the ticket, before the build starts, everything Step 1 settled: the whole matrix to
+fix, never the one cell the operator saw; the test that must fail first; what stays broken
+on purpose. The build reads the ticket and its comments and nothing else from this session.
 
-## Step 6 — Gate
+Then promote it, `$LBL_DRAFTING` → `$LBL_READY`. `/agent-harness:file` keeps these separate
+deliberately, and this is the deliberate act: the operator authorised the build by invoking
+`/agent-harness:bug`. Start it from a checkout of the project, in the background
+(`run_in_background`):
 
-Run `superpowers:requesting-code-review` on the change; the design status is set
-by the independent critic on CI's shots after the push — never by you (finish Step
-5.4). The critic judges the shots CI pins on the PR after the push, never a local
-render: evidence comes from CI (the owner's call, 2026-10-16). The frontend gate
-(`/agent-harness:ui-gate`) is switched off (the owner, 2026-11-02): `/agent-harness:finish`
-no longer asks for its verdict.
-
-**A blocking review finding halts the motion.** Fix it and review again; do not carry
-a stale review past a new commit.
-
-**Never batch a gate with a push in one shell line.** `gate && git push` pushes on the
-shell's exit status, not the gate's verdict.
-
-## Step 7 — Ship
-
-```
-/agent-harness:finish
+```bash
+KIT_ROOT="${CLAUDE_PLUGIN_ROOT}"; . "$KIT_ROOT/scripts/toolkit-env.sh" || exit 1
+issue_status_set <the issue number> "$LBL_READY"
+bash "$KIT_ROOT/scripts/plain-build.sh" <the issue number>
 ```
 
-Gates → push → PR → merge to `develop` → close the issue → release the claim → append
-to the closed issue.
+It takes the claim, makes the worktree, has one session write the fix test-first, runs the
+project's checks, has a second session that wrote none of it review the change, pushes, opens
+the pull request and follows it to the merge; then it closes the ticket and releases the
+claim. Do not fix the
+bug in this window as well: the claim is the build's.
+
+Watch it in `$STATE_DIR/plain/<the issue number>/log`. A build that stops says why in a
+comment on the ticket and parks it. Read the reason, put right what it names, and run the
+same command again: it carries on from where it stopped. A build that carries on does not
+read the ticket again, so an answer written there after it began does not reach it.
+
+## Step 5 — The pixel hold
 
 **A bug does NOT merge on its own if it changes what a user sees.** The approval gate
 keys on the **diff**, not the ticket type: any PR whose diff touches a user-visible
@@ -181,8 +161,7 @@ Two consequences to plan for rather than discover:
 
 - **CI takes the shots.** List the routes under `## Evidence routes` in the PR body;
   CI photographs them, commits the PNGs and pins them SHA-pinned into the body.
-  Do not capture locally and do not commit shots by hand (`/agent-harness:finish`
-  Step 5.4; local capture only under a person's `HARNESS_LOCAL_EVIDENCE=1`).
+  Do not capture locally and do not commit shots by hand (local capture only under a person's `HARNESS_LOCAL_EVIDENCE=1`).
 - **Never remove the label to unblock yourself.** The removal IS the sign-off and is
   recorded in the PR timeline. Hand the PR back and stop.
 
@@ -242,7 +221,6 @@ something else. A `/agent-harness:bug` that stops without it is the one the oper
 
 ## What this does not do
 
-- It does not pick its own work. That is `/agent-harness:auto`. `/agent-harness:bug` goes where the operator points.
-- It does not stop between stages for approval, except the Step 4 design pause.
-- It does not open a second branch for the design and the wiring — one branch, one PR.
+- It does not pick its own work: `/agent-harness:bug` goes where the operator points.
+- It does not stop between stages for approval, except the Step 3 design pause.
 - It does not promote to UAT. The review gate owns `develop` → `uat`.

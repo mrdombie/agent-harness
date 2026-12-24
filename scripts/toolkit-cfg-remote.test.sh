@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # toolkit_cfg reads harness.json from origin's integration branch, not the working tree.
 #
-# WHY: a coordinator whose main repo was a stale checkout logged "merge lane:
+# WHY: a job whose main repo was a stale checkout logged "merge lane:
 # off — harness.json has no merge.method" for six hours after the key merged
 # (2026-10-15). The working tree is any age; the remote branch is the shared truth.
 #

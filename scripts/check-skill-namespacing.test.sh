@@ -23,16 +23,16 @@ bad() { echo "  FAIL — $1"; fail=1; }
 # A throwaway kit. $1 names it; the caller then writes files and calls check().
 kit() {
   K="$SB/$1"; rm -rf "$K"
-  mkdir -p "$K/scripts" "$K/.claude-plugin" "$K/skills/claim" "$K/skills/claim-status" \
-           "$K/skills/finish" "$K/skills/queue" "$K/shared" "$K/agents"
+  mkdir -p "$K/scripts" "$K/.claude-plugin" "$K/skills/file" "$K/skills/file-list" \
+           "$K/skills/finish" "$K/shared" "$K/agents"
   cp "$SUT" "$K/scripts/"
   printf '{"name":"agent-harness","version":"0.0.0"}\n' > "$K/.claude-plugin/plugin.json"
-  for s in claim claim-status finish queue; do
+  for s in file file-list finish; do
     printf 'placeholder\n' > "$K/skills/$s/SKILL.md"
   done
   # Something namespaced, so the gate's own control probe is satisfied. Without it
   # every case below would exit 2 and the plants would never be reached.
-  printf 'run /agent-harness:claim to start.\n' > "$K/shared/operator.md"
+  printf 'run /agent-harness:file to start.\n' > "$K/shared/operator.md"
   git -C "$K" -c init.defaultBranch=main init -q
 }
 check() {
@@ -80,20 +80,20 @@ check
 
 # --- 5. A path that merely contains a skill name is not a reference -----------
 kit path
-printf 'QUEUE="$(dirname "$0")/queue.sh"\nsee skills/claim/SKILL.md\n' > "$K/shared/run.md"
+printf 'LIST="$(dirname "$0")/file.sh"\nsee skills/file/SKILL.md\n' > "$K/shared/run.md"
 check
-[ "$RC" -eq 0 ] && ok "/queue.sh and skills/claim/ are paths, not references" \
+[ "$RC" -eq 0 ] && ok "/file.sh and skills/file/ are paths, not references" \
                 || bad "a path was read as a reference: $OUT"
 
-# --- 6. The longest name wins, so /claim-status is not /claim ------------------
+# --- 6. The longest name wins, so /file-list is not /file ------------------
 kit longest
-printf 'invoke /claim-status to see the fleet.\n' > "$K/shared/run.md"
+printf 'invoke /file-list to see them all.\n' > "$K/shared/run.md"
 check
-printf '%s' "$OUT" | grep -q '/claim-status' \
-  && ok "/claim-status is read as claim-status" || bad "not reported as claim-status: $OUT"
-printf '%s' "$OUT" | grep -qE ': /claim$' \
-  && bad "/claim-status was also reported as /claim" \
-  || ok "and not also as /claim"
+printf '%s' "$OUT" | grep -q '/file-list' \
+  && ok "/file-list is read as file-list" || bad "not reported as file-list: $OUT"
+printf '%s' "$OUT" | grep -qE ': /file$' \
+  && bad "/file-list was also reported as /file" \
+  || ok "and not also as /file"
 
 # --- 7. A skill the kit does NOT ship is none of its business -----------------
 kit foreign

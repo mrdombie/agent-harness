@@ -52,7 +52,7 @@ done
 # finish runs the check on the critic's answer.
 grep -q 'check-first-look.sh' "$HERE/../skills/finish/SKILL.md" && ok "finish runs the check" || bad "finish does not run check-first-look.sh"
 
-# The independent judge runs the check before it records a design verdict; the driver records none.
+# The independent judge runs the check before it records a design verdict.
 grep -q 'check-first-look.sh' "$HERE/critic-judge.sh" && ok "the independent judge runs the check" || bad "scripts/critic-judge.sh does not run check-first-look.sh"
 
 suite_end "$fail"

@@ -24,7 +24,7 @@ What follows from it:
   whether the operator's review is one of them.
 - `/agent-harness:needsme` shows every hold with **who** can clear it, by the rule under its step 1a.
 - `claim-lock.sh list --json` marks each claim `mine: true/false` by its own ownership rule
-  (which also covers claims taken before ids carried the login); `/agent-harness:standup` and
-  `/agent-harness:claim-status` read that field rather than comparing logins themselves.
+  (which also covers claims taken before ids carried the login); `/agent-harness:standup`
+  reads that field rather than comparing logins themselves.
 - Dated decisions quoted in a command ("PM 2026-06-10: …", "2026-08-20, Dom: …") are
   attributions, not instructions to a person. They stay as written.

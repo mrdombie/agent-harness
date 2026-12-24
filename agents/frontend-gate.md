@@ -126,7 +126,7 @@ a **Major**, because that one gets the screen rebuilt rather than patched.
 
 Rules:
 - Ground every finding in a `file:line` you actually read. No speculative findings — if you can't cite it, don't raise it.
-- Grade every finding. An ungraded finding has no effect defined for it, and the driver refuses an answer carrying one.
+- Grade every finding. An ungraded finding has no effect defined for it, so an answer carrying one is refused.
 - Distinguish `app/dev/**` (preview, stubs allowed) from `app/dashboard/**` (authed, stubs are bugs). State which you're judging.
 - Default to **SPIT-BACK** when a control's wiredness is genuinely ambiguous — make the author prove it's real, not you prove it's dead.
 - Mark a finding `auto-fixable: yes` only when the fix is mechanical and low-risk (add `truncate`, add `aria-label`, swap a raw token, honestly-disable a dead button). Anything needing a real API call, a data-flow decision, or a design judgment is `auto-fixable: no`.

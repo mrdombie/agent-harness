@@ -43,7 +43,7 @@ sit_in() { # <dir> — a process sitting in <dir>, until the suite ends
 }
 old() { find "$1" -exec touch -t 202001010000 {} + ; }   # nothing in it changed for years
 # The claims: origin's refs and the claim list, each a planted file; a missing file is unreadable.
-mkdir -p "$SB/bin" "$SB/state/runs"; printf '[]\n' > "$SB/claims.json"; : > "$SB/claim-refs.txt"
+mkdir -p "$SB/bin" "$SB/state"; printf '[]\n' > "$SB/claims.json"; : > "$SB/claim-refs.txt"
 printf '#!/usr/bin/env bash\ncat "$WC_CLAIMS_JSON"\n' > "$SB/bin/claimlist"
 printf '#!/usr/bin/env bash\ncat "$WC_CLAIM_REFS"\n' > "$SB/bin/claimrefs"
 chmod +x "$SB/bin/claimlist" "$SB/bin/claimrefs"
@@ -127,6 +127,7 @@ printf '%s' "$out" | grep -q 'would clean apps/web/.next' && ok "and says what i
 
 # --- 9. the disk guard's deep pass: only a truly idle tree loses its node_modules ----------
 # A claimed build lost its node_modules to an idle-only test.
+bash -c "sleep 600; :" plain-build.sh 77 </dev/null >/dev/null 2>&1 & BUILD=$!; PIDS="$PIDS $BUILD"   # stands in for a build running now
 deep_world() {
   rm -rf "$SB/deep"; mkdir -p "$SB/deep"
   for n in sh-13621-claimed listed-elsewhere busy fresh idle held; do
@@ -137,7 +138,7 @@ deep_world() {
   # Another host's claim naming this tree by its path, the folder carrying no ticket number.
   jq -n --arg w "$SB/deep/listed-elsewhere" '[{issue: 4242, worktree: $w, branch: "tkt-4242/x", host: "other-mac"}]' > "$SB/claims.json"
   touch "$SB/deep/fresh/apps/web/src/page.ts"
-  rm -f "$SB/state/runs"/*; printf '{"pid": %s}\n' "$$" > "$SB/state/runs/r1.json"; printf '%s\n' "$SB/deep/held" > "$SB/state/runs/r1.worktrees"
+  mkdir -p "$SB/state/plain/77"; printf "%s" "$BUILD" > "$SB/state/plain/77/pid"; printf "%s" "$SB/deep/held" > "$SB/state/plain/77/wt"
 }
 nm() { [ -d "$SB/deep/$1/node_modules" ]; }
 deep_world; sit_in "$SB/deep/busy"
@@ -148,7 +149,7 @@ printf '%s' "$out" | grep -q 'sh-13621-claimed — claim #13621' && ok "  and sa
 nm listed-elsewhere && ok "a tree another host's claim names by path keeps them" || bad "a tree claimed by path lost its node_modules"
 nm busy && ok "a tree with a live process keeps them" || bad "a tree in use lost its node_modules"
 nm fresh && ok "a tree changed in the last 30 min keeps them" || bad "a recently touched tree lost its node_modules"
-nm held && ok "a tree a live run's record names keeps them" || bad "a run-held tree lost its node_modules"
+nm held && ok "a tree a live build's record names keeps them" || bad "a run-held tree lost its node_modules"
 [ -d "$SB/deep/sh-13621-claimed/apps/web/.next" ] && ok "  and a claimed tree keeps its build caches too" || bad "a claimed tree lost its build cache"
 
 deep_world; rm -f "$SB/claims.json"

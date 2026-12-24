@@ -12,8 +12,8 @@
 #                                 the rotation does not move
 #   code-sweep.sh --areas         print the areas it rotates through, and stop
 #
-# Installed by `swarm/install.sh code-sweep`: launchd wakes it each hour of the night
-# window; the first wake on an idle machine sweeps, the rest find the night done.
+# Scheduled from outside the kit: something (launchd, cron) wakes it each hour of the
+# night window; the first wake on an idle machine sweeps, the rest find the night done.
 #
 # The night, in order — anything that fails stops it with the rotation unmoved:
 #   1. the rotation: sweep.areas by name, else the trunk's code files in path order,
@@ -35,7 +35,7 @@
 #   7. only then the rotation, the night and the queue point move.
 #
 # Every gh call runs under SWEEP_GH_TIMEOUT seconds and the agent under the sweep's
-# limit: a hung call once stopped the coordinator for two hours.
+# limit: a hung call once stopped everything behind it for two hours.
 #
 # Config (harness.json `sweep`, all optional): areas, maxAreaFiles (400), extensions,
 # minInstances (3), maxTickets (3), labels (["sweep:class"]), turns (80),
@@ -239,7 +239,7 @@ printf '%s\n' "$FILES" > "$RUN/area-files.txt"
 
 CLAUDE_BIN="${SWEEP_CLAUDE:-claude}"
 set -- -p --agent "${SWEEP_AGENT:-agent-harness:code-sweeper}" --max-turns "$TURNS" \
-  --permission-mode "${SWEEP_PERMISSION_MODE:-${COORDINATOR_PERMISSION_MODE:-auto}}" \
+  --permission-mode "${SWEEP_PERMISSION_MODE:-auto}" \
   --disallowed-tools Edit Write NotebookEdit --add-dir "$RUN" --output-format text
 [ -n "$BUDGET" ] && set -- "$@" --max-budget-usd "$BUDGET"
 note "sweeping \`$AREA\` ($(grep -c . "$RUN/area-files.txt") files, $(grep -c . "$RUN/queue.jsonl") queued findings, $([ "$FILE" = 1 ] && echo filing || echo shadow))"

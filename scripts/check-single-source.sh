@@ -4,7 +4,7 @@
 # WHY
 #   Claude Code loads skills, agents and hooks from three places and does NOT
 #   deduplicate across them. Measured 2026-09-27 on the machine this kit was
-#   extracted from: /claim existed three times (1,268 / 1,118 / 1,052 lines, 474
+#   extracted from: one skill existed three times (1,268 / 1,118 / 1,052 lines, 474
 #   lines differing between the first two), /finish differed by up to 654 lines
 #   across its copies, the two review agents had three and four copies each, and
 #   FIVE hooks were registered three times as three different versions. An agent

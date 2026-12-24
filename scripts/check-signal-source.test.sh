@@ -17,28 +17,20 @@ copy() { rm -rf "$SB/kit"; mkdir -p "$SB/kit"; (cd "$KIT" && tar --exclude=.git 
 
 out=$(bash "$C" "$KIT" 2>&1) && ok "the kit as it stands is clean" || bad "the kit is flagged: $out"
 
-# The sibling the first fix missed: limit_hit, grepping a whole builder log.
+# A builder's whole log grepped for the limit, in a script that is no reader.
 copy
-python3 - "$SB/kit/scripts/coordinator-tick.sh" <<'PY' || bad "plant did not land"
-import sys
-p = sys.argv[1]; s = open(p).read()
-a = 'limit_hit() { swarm_usage_log_limited "$1"; }'
-if s.count(a) != 1: sys.exit(1)
-open(p, "w").write(s.replace(a, '''limit_hit() { # <log>
-  grep -qE 'hit your (session|weekly) limit' "$1" 2>/dev/null
-}'''))
-PY
+printf '%s\n' 'limit_hit() { # <log>' "  grep -qE 'hit your (session|weekly) limit' \"\$1\" 2>/dev/null" '}' >> "$SB/kit/scripts/plain-start.sh"
 out=$(bash "$C" "$SB/kit" 2>&1) && bad "a whole-log grep for the limit passed" \
-  || { case "$out" in *"scripts/coordinator-tick.sh:"*"hit your"*) ok "a whole-log grep for the limit is caught by file and line" ;; *) bad "caught, but not named: $out" ;; esac; }
-sibling="$SB/sibling-tick.sh"; cp "$SB/kit/scripts/coordinator-tick.sh" "$sibling"
+  || { case "$out" in *"scripts/plain-start.sh:"*"hit your"*) ok "a whole-log grep for the limit is caught by file and line" ;; *) bad "caught, but not named: $out" ;; esac; }
+sibling="$SB/sibling.sh"; cp "$SB/kit/scripts/plain-start.sh" "$sibling"
 
 copy
-printf '%s\n' '# ---- cli-signal reader: begin' 'grep -q "API Error" "$log"' '# ---- cli-signal reader: end' >> "$SB/kit/swarm/report.sh"
+printf '%s\n' '# ---- cli-signal reader: begin' 'grep -q "API Error" "$log"' '# ---- cli-signal reader: end' >> "$SB/kit/swarm/status-line.sh"
 out=$(bash "$C" "$SB/kit" 2>&1) && bad "a marker in an unlisted file hid a phrase" \
-  || { case "$out" in *"swarm/report.sh:"*"outside the listed readers"*) ok "a marker outside the listed readers is refused" ;; *) bad "refused, but not named: $out" ;; esac; }
+  || { case "$out" in *"swarm/status-line.sh:"*"outside the listed readers"*) ok "a marker outside the listed readers is refused" ;; *) bad "refused, but not named: $out" ;; esac; }
 
 copy
-python3 - "$SB/kit/swarm/swarm-env.sh" <<'PY' || bad "plant did not land"
+python3 - "$SB/kit/hooks/usage-limit.sh" <<'PY' || bad "plant did not land"
 import sys
 p = sys.argv[1]; s = open(p).read()
 n = "\n".join(l for l in s.split("\n") if "cli-signal reader:" not in l)
@@ -46,10 +38,10 @@ if n == s: sys.exit(1)
 open(p, "w").write(n)
 PY
 out=$(bash "$C" "$SB/kit" 2>&1) && bad "a reader with its markers gone passed" \
-  || { case "$out" in *"swarm/swarm-env.sh: a listed reader with no cli-signal reader markers"*) ok "a reader whose markers are gone is named" ;; *) bad "failed, but not named: $out" ;; esac; }
+  || { case "$out" in *"hooks/usage-limit.sh: a listed reader with no cli-signal reader markers"*) ok "a reader whose markers are gone is named" ;; *) bad "failed, but not named: $out" ;; esac; }
 
 echo "plants"
-copy; cp "$sibling" "$SB/kit/scripts/coordinator-tick.sh"
+copy; cp "$sibling" "$SB/kit/scripts/plain-start.sh"
 cp "$C" "$SB/check.sh"
 python3 - "$SB/check.sh" <<'PY' || bad "plant did not land"
 import sys

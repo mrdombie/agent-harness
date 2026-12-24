@@ -35,7 +35,7 @@ NDIR="${TMPDIR:-/tmp}/claude-heartbeat"
 WORK='\b(build(ing)?|writ(e|ing)|plant(ing)?|test(s|ing)?|captur(e|ing)|fix(ing)?|draw(ing)?|render(ing)?|claim(ed|ing)?|spec(cing)?)\b'
 OTHERS='\b(builders?|coordinator|agents?|workers?|(another|other|the [a-z-]+) session|owned by)\b'
 NOTHING='(no|nothing|none)( other| else)? (ready|takeable|left|to take|in scope)|queue (is )?empty|nothing in scope'
-ADVICE='Last reply'"'"'s status named only a wait (checks, a watcher, reviewers, approval or a merge) as running. If a ticket in your scope is ready, take it this turn and say so in the status. If the queue belongs to the coordinator or nothing is ready, say that ("builders on X", "nothing else ready"). Do not resend the earlier status.'
+ADVICE='Last reply'"'"'s status named only a wait (checks, a watcher, reviewers, approval or a merge) as running. If a ticket in your scope is ready, take it this turn and say so in the status. If builds already hold the ready tickets or nothing is ready, say that ("builders on X", "nothing else ready"). Do not resend the earlier status.'
 
 # The UserPromptSubmit half: hand over advice the Stop half queued, once.
 if [ "$(printf '%s' "$IN" | jq -r '.hook_event_name // ""')" = "UserPromptSubmit" ]; then
@@ -47,9 +47,9 @@ if [ "$(printf '%s' "$IN" | jq -r '.hook_event_name // ""')" = "UserPromptSubmit
   exit 0
 fi
 
-# 0. A driver step has no operator to read a status block.
+# 0. A build has no operator to read a status block.
 [ -n "${HARNESS_DRIVER_RUN:-}" ] && { say "exit0 driver-run"; exit 0; }
-# A headless run (a coordinator judge) has no operator either.
+# A headless run (the design critic) has no operator either.
 [ -n "${HARNESS_HEADLESS:-}" ] && { say "exit0 headless ${HARNESS_HEADLESS}"; exit 0; }
 
 # 1. Already sent back once this turn.
@@ -67,8 +67,8 @@ LAST=$(printf '%s' "$IN" | jq -r '.last_assistant_message // ""')
 # THE PROXY, NAMED: "the Running row (or the whole status line) names only waits (checks, CI, a watcher,
 # reviewers, approval, a merge) and no work word, no work owned by others and no
 # 'nothing ready'" stands in for "the agent is idle while work it could take is
-# ready". A PM session whose queue the coordinator owns has nothing to take, and
-# says so by naming the builders, the coordinator or another session.
+# ready". A PM session whose tickets the builds hold has nothing to take, and
+# says so by naming the builders or another session.
 LINE=$(printf '%s\n' "$LAST" | grep -iE '^[[:space:]]*[*_]*status[*_]*[[:space:]]*:' | tail -1)
 case "$LAST" in *💓*) HAS=block ;; *) HAS=${LINE:+line} ;; esac
 case "$HAS" in

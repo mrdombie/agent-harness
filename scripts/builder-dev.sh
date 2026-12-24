@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# builder-dev.sh — the dev server of one builder's tree, started and stopped by the driver.
+# builder-dev.sh — the dev server of one builder's tree, started and stopped by whoever works in it.
 #
 #   builder-dev.sh start <tree> [--wait <sec>]   start it (or find it running); prints its URL
 #   builder-dev.sh stop <tree>                   stop it and everything it started
@@ -109,7 +109,7 @@ if [ -n "$p" ]; then echo "http://localhost:$p"; exit 0; fi
 c=$(dev_cmd "$TREE") || { say "$TREE has no dev command (worktree.dev, or a dev script) — nothing started"; exit 3; }
 
 ticket=$(basename "$TREE" | sed -n 's/^[A-Za-z_]*-\{0,1\}\([0-9][0-9]*\).*/\1/p')
-[ -n "$ticket" ] || ticket="${DRIVER_TICKET:-$(printf '%s' "$TREE" | cksum | cut -d' ' -f1)}"
+[ -n "$ticket" ] || ticket=$(printf '%s' "$TREE" | cksum | cut -d' ' -f1)
 base=$(( ${BUILDER_DEV_BASE_PORT:-3000} + ticket % 1000 ))
 port=""; i=0
 records "" >/dev/null   # clears dead reservations first

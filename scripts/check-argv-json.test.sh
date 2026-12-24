@@ -12,7 +12,7 @@ FAILED=0
 ok()  { echo "OK       $1"; }
 bad() { echo "MISMATCH $1"; FAILED=1; }
 
-# The shapes that shipped: keep-fresh's prune, the lane's order, the tick's snapshot, the queue's rows.
+# The shapes that shipped, each of which ran past ARG_MAX on a full state folder.
 cat > "$T/bad.sh" <<'X'
 st --argjson prs "$PRS" '.tried |= with_entries(.)'
 ORDER=$(coord_jq -c --argjson c "$CANDS" --argjson prs "${PRS:-[]}" '.')
@@ -49,7 +49,7 @@ out=$(bash "$C"); rc=$?
 cat > "$T/globs-bad.sh" <<'X'
 ls $STATE_DIR/logs/*.log
 newest=$(ls -t "$SWARM_LOGS"/claim-*.log 2>/dev/null | head -1)
-files=$(ls -t "$SWARM_LOGS"/claim-*.log "${DRIVER_DIR:-$STATE_DIR/driver}"/*/steps/*.log 2>/dev/null | head -8)
+files=$(ls -t "$SWARM_LOGS"/claim-*.log "${STATE_DIR:-$HOME/state}"/plain/*/*.jsonl 2>/dev/null | head -8)
 cat "$RUNS_DIR"/*.json | jq -s .
 grep -l wall "$d"/steps/*.log
 jq -s . "$COORD_DIR/judges"/*.json
@@ -59,7 +59,7 @@ wc -l \
 X
 cat > "$T/globs-good.sh" <<'X'
 for rec in "$RUNS_DIR"/claim-*.json; do [ -f "$rec" ] && jq . "$rec"; done
-newest=$(swarm_newest_logs 1 "$SWARM_LOGS"/claim-*.log "${DRIVER_DIR:-$STATE_DIR/driver}"/*/steps/*.log)
+newest=$(swarm_newest_logs 1 "$SWARM_LOGS"/claim-*.log "${STATE_DIR:-$HOME/state}"/plain/*/*.jsonl)
 printf '%s\0' "$SWARM_LOGS"/*.log | xargs -0 cat
 find "$RUNS_DIR" -maxdepth 1 -name 'claim-*.ended' -mmin -60
 ls "$STATE_DIR/logs/*.log"

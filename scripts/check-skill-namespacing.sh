@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Every reference to a skill THIS KIT SHIPS must name the kit: /<plugin>:<skill>.
 #
-# WHY: a bare /claim resolves to whichever copy the machine happens to carry.
-# Measured on the origin project, 2026-09-27: three copies were reachable — a user
+# WHY: a bare /finish resolves to whichever copy the machine happens to carry.
+# Measured on the origin project, 2026-09-27: one skill had three copies — a user
 # command at 1,268 lines, the project's own skill at 1,118, and the kit's — and
 # the one that actually loaded was the user command, in 100% of 549 runs, while
 # the project's own loaded zero times. They disagreed by 474 lines. Nothing in the
@@ -18,7 +18,7 @@
 # by construction: it only knows the names in skills/.
 #
 # SCOPE is the instruction surface an AGENT reads and acts on: skills/, shared/
-# and agents/. A `/claim` in a shell comment is documentation a person reads, and
+# and agents/. A `/finish` in a shell comment is documentation a person reads, and
 # `# via /finish` is a literal marker string the guard hooks match on — renaming
 # that would break the hook it belongs to. Both are exempt by construction rather
 # than by suppression, so the gate cannot be satisfied by editing a comment.
@@ -30,7 +30,7 @@ cd "$(dirname "$0")/.." || exit 1
 PLUGIN=$(jq -r '.name' .claude-plugin/plugin.json 2>/dev/null)
 [ -n "$PLUGIN" ] && [ "$PLUGIN" != null ] || { echo "no plugin name in .claude-plugin/plugin.json"; exit 2; }
 
-# Longest first, so /claim-status is read as claim-status and not as claim.
+# Longest first, so a name that starts with another (/file-list, /file) is read whole.
 NAMES=$(for d in skills/*/; do basename "$d"; done | awk '{ print length, $0 }' | sort -rn | cut -d' ' -f2-)
 [ -n "$NAMES" ] || { echo "no skills/ directories — refusing to report clean"; exit 2; }
 ALT=$(printf '%s' "$NAMES" | tr '\n' '|' | sed 's/|$//')
@@ -50,9 +50,8 @@ hits=$(printf '%s\n' "$FILES" | ALT="$ALT" PLUGIN="$PLUGIN" xargs perl -ne '
   next if /harness:bare-ok:/;
   # `# via /finish` is a marker the guard hooks grep for, not an invocation.
   my $line = $_; $line =~ s/# via \/(?:$alt)\b//g;
-  # A leading path segment ("skills/claim/") is not a skill reference, and a
-  # trailing /, - or . keeps /claim from matching inside /claim-status or
-  # /queue.sh.
+  # A leading path segment ("skills/finish/") is not a skill reference, and a
+  # trailing /, - or . keeps /file from matching inside /file-list or /file.sh.
   while ($line =~ /(?<![A-Za-z0-9_.\-])\/($alt)\b(?![\/\-.])/g) {
     print "$ARGV:$.: /$1\n";
   }

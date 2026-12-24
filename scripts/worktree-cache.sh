@@ -4,7 +4,7 @@
 # Folders: `build.cacheDirs` (globs from the top level), else the usual framework output.
 # --deep adds node_modules and dist (top level, apps/*, packages/*): the run's exit and the idle sweep.
 # The next start gives the tree its install back (builder-install.sh) and the next build regenerates dist.
-# Kept: a worktree a process sits in, a live run's record names, a claim on any host holds (claims
+# Kept: a worktree a process sits in, a live build's record names, a claim on any host holds (claims
 # unreadable: nothing is cleaned) or, with --idle-min N, whose files changed within N min; a folder
 # holding a tracked file, resolving outside, or changed within N min.
 set -uo pipefail
@@ -54,7 +54,7 @@ for wt in "${TREES[@]}"; do
   if pid=$(wt_occupant "$real"); then
     echo "keep $wt — in use (pid $pid has its cwd there)"; kept=$((kept+1)); continue
   fi
-  if why=$(wt_run_holder "$real"); then echo "keep $wt — a live run holds it ($why)"; kept=$((kept+1)); continue; fi
+  if why=$(wt_run_holder "$real"); then echo "keep $wt — a live build holds it ($why)"; kept=$((kept+1)); continue; fi
   why=$(wt_claim_holder "$real"); crc=$?
   [ "$crc" = 2 ] && { echo "keep $wt — the claim list could not be read, so nothing here is cleaned"; kept=$((kept+1)); continue; }
   [ "$crc" = 0 ] && { echo "keep $wt — $why"; kept=$((kept+1)); continue; }

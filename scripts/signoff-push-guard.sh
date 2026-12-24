@@ -33,7 +33,7 @@
 # cannot be placed uses the remote's current head. A PR still carrying the hold is
 # not signed — the owner signs what lands — so it passes, with no new comment.
 #
-# SCREENS = approval-kept.sh screens, the one screen set the briefs name too:
+# SCREENS = approval-kept.sh screens, the one screen set the skills name too:
 # design.surfacePaths plus design.extraScreens, never a test, design.neverScreens
 # or release notes (Markdown, docs/, .changeset/, CHANGELOG — their wording may
 # change after sign-off, owner 2026-10-18). A server-only fix is not a screen here.
@@ -176,7 +176,7 @@ while read -r _lref lsha rref rsha; do
 
 CI photographs the new head; compare its shots with the ones signed at \`${signed:0:7}\`." >/dev/null 2>&1 \
     || say "signoff-push-guard: the hold is back on PR #$pr; its before/after comment could not be posted"
-  COORDINATOR_SHADOW=0 bash "$NOTIFY" --class agent "lane-hold:$pr:${lsha:0:7}" \
+  bash "$NOTIFY" --class agent "lane-hold:$pr:${lsha:0:7}" \
     "PR #$pr needs your sign-off again: changed after sign-off — before ${signed:0:7}, after ${lsha:0:7} ($list): $why" >/dev/null 2>&1 || true
   say "signoff-push-guard: PR #$pr changes screens signed at ${signed:0:7} ($why) — the hold is back on and the owner signs again"
 done <<<"$REFS"

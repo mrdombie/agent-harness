@@ -4,13 +4,12 @@
 #   . hooks/lib/repo-settings-write.sh; repo_settings_write "<one command>"  # 0 = it is
 #   bash hooks/lib/repo-settings-write.sh gh <args…>                        # same, from argv
 #
-# Builders change code through pull requests, never the repo's settings: a driver
+# Builders change code through pull requests, never the repo's settings: a
 # build added a required check to the live develop ruleset with `gh api` from inside
 # a build step, and every open PR's mergeability changed with nobody deciding it.
 # Settings are rulesets, branch protection, required checks, collaborators, webhooks,
 # secrets and variables, environments, the repo record itself, and anything under an
-# org. Reads stay allowed. Shared by the PreToolUse hook (prose runs) and the driver
-# step's gh shim, so the two cannot disagree.
+# org. Reads stay allowed. hooks/no-repo-settings-write.sh asks it of every command.
 
 . "$(dirname "${BASH_SOURCE[0]}")/command-words.sh"
 

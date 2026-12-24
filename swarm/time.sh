@@ -26,9 +26,8 @@ swarm_iso() {
 # the live view stamps `new Date().toISOString()`, which always carries
 # milliseconds, and BSD's -f matched the format literally and failed on them. The
 # `|| echo 0` then made a healthy snapshot look 56 years old, so swarm_snapshot
-# discarded every one of them, swarm_live_count answered 99, and the scheduler
-# held on a machine with room — all of it reported as success, because holding is
-# what a busy machine is supposed to do.
+# discarded every one of them and the machine read as full — reported as success,
+# because holding is what a busy machine is supposed to do.
 # The strip keeps whatever ENDED the stamp. `${t%%.*}Z` assumed a Z, so an offset
 # form lost its offset — '…17:00:00.176+01:00' came back an hour wrong, silently,
 # and '…17:00:00+01:00' came back 0, recreating the very failure below in a shared

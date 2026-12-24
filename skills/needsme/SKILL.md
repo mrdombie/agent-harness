@@ -61,7 +61,7 @@ Before printing any count, confirm all six ran:
 | 3 | Dead claims | the claim ref, not the label | 1d |
 | 4 | Falsely-parked `$LBL_GATED` (gated) | the `**Blockers:**` field | 1e |
 | 5 | `$LBL_IN_REVIEW` (in-review) with no PR | unreachable tickets | 1f |
-| 6 | **The coordinator's needs-you file** | lines the unattended coordinator wrote while nobody was watching | **1g** |
+| 6 | **The needs-you file** | lines a script wrote while nobody was watching (`owner-question.sh`, `coordinator-notify.sh`) | **1g** |
 
 **If a channel's probe fails, say the channel failed.** An empty table needs the scan
 to have provably run — a probe returning 0 may be broken, not clean.
@@ -378,16 +378,17 @@ survivor is really an issue.
 `$LBL_IN_REVIEW` (in-review) with no linked PR is an unreachable ticket → ⚪ STUCK.
 `gh issue view` silently resolves PR numbers too — confirm it is an issue.
 
-### 1g · The coordinator's needs-you file
+### 1g · The needs-you file
 
-The coordinator tick never asks a question. When a full batch of held pixel PRs
-is green apart from the hold, or a judgement names a choice only the owner can
-make, it pings the desktop and appends one keyed line here (`<!-- key:… -->`).
-Repairs, a red integration branch and stuck agents never land here — they go to
-`agent-work.log` beside it:
+A script never asks a question. One that meets a choice only the owner can make
+(`scripts/owner-question.sh`), or raises a notice for them
+(`scripts/coordinator-notify.sh`), pings the desktop and appends one keyed line here
+(`<!-- key:… -->`). A build never writes here: it parks its ticket with a comment
+saying why it stopped, so read the parked label too:
 
 ```bash
 cat "$STATE_DIR/coordinator/needs-you.md" 2>/dev/null | grep '^- \[ \]'
+gh issue list --repo "$ISSUE_SLUG" --state open --label "$LBL_PARKED" --json number,title   # stopped builds
 ```
 
 Each unticked line is a candidate 🔴 row — but tier it like any other: re-read
@@ -402,10 +403,10 @@ by hand:
 bash "$KIT_ROOT/scripts/needsme-watch.sh" answer "<key>" "<the answer, in the owner's words>"
 ```
 
-It takes the label off, comments the answer, requeues the ticket and ticks the
+It takes the label off, comments the answer, makes the ticket ready and ticks the
 line; a step that fails leaves the line open and is retried. A line whose ticket
-no longer wears the label was answered on the ticket, and the next sync ticks it. An absent file means the coordinator is not installed or
-has raised nothing — say which only if `$STATE_DIR/coordinator/` exists.
+no longer wears the label was answered on the ticket, and the next sync ticks it. An absent file means nothing
+has been raised.
 
 ---
 

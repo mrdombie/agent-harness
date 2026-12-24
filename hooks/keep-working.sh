@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Backstop for "the loop keeps going while there is runnable work".
 #
-# WHY: /work and /auto are instructions, not a runtime. On 2026-08-29 the model
-# tried to hand back twice with context and runnable tickets remaining. work.md
-# named `/goal` as "the only hard enforcement" for this — measured 2026-09-14,
-# there is no goal.md and no hook referencing it on this machine, so the loop had
-# nothing holding it open at all. This is that enforcement, rebuilt.
+# WHY: a session told to work through a label's tickets one after another is following
+# an instruction, not a runtime. On 2026-08-29 the model tried to hand back twice with
+# context and runnable tickets remaining.
+#
+# It acts only while $STATE_DIR/.loop-active is fresh. No script or skill in the kit
+# writes that file, so the hook stands down (guard 3) unless a session or a project's own
+# loop touches it when it starts.
 #
 # A Stop hook CANNOT print to the user's terminal — plain stdout goes to the debug
 # log. exit 2 feeds the reason back to the model and CONTINUES the turn, which is
@@ -43,8 +45,8 @@ REPO="${HARNESS_REPO_SLUG:-${_cr:-}}"
 [ -n "$TDIR" ] && [ -n "$REPO" ] || { say "exit0 unconfigured"; exit 0; }
 # The board lives in issueRepo when the project files its tickets in another repo's queue.
 TICKET_REPO="${_ci:-$REPO}"
-LOOP_FILE="$TDIR/.loop-active"      # written by the loop flows when the loop starts
-STOP_FILE="$TDIR/.stop-reason"      # written by the flow when a stop condition fires
+LOOP_FILE="$TDIR/.loop-active"      # touched when a loop starts
+STOP_FILE="$TDIR/.stop-reason"      # written when a stop condition fires
 LABEL_FILE="$TDIR/.session-label"
 MAX_NAGS=6                          # hard ceiling per session, whatever else happens
 
@@ -68,8 +70,7 @@ N=$(cat "$COUNT" 2>/dev/null || echo 0)
 
 # 3. Is a LOOP running? Not merely "is there work on the board" — /project, /standup
 #    and /cheatsheet end turns legitimately with 469 ready tickets on the board,
-#    and nagging those would be noise. /work and /auto write .loop-active when
-#    their loop starts; nothing else does.
+#    and nagging those would be noise.
 [ -f "$LOOP_FILE" ] || { say "exit0 no-loop-file"; exit 0; }
 LAGE=$(( $(date +%s) - $(mtime "$LOOP_FILE") ))
 [ "$LAGE" -gt 21600 ] && { say "exit0 loop-stale ${LAGE}s"; exit 0; }
@@ -85,8 +86,8 @@ fi
 
 # 5. Whose loop is this? The files above are single global slots and several
 #    agents share them, so a fresh .loop-active may belong to somebody else.
-#    /work records the owning Claude session PID in .session-label.owner;
-#    lib/claude-session.sh derives the same value by walking our own tree.
+#    .session-label.owner holds the owning Claude session PID; lib/claude-session.sh
+#    derives the same value by walking our own tree.
 #
 #    Measured 2026-09-18: session 73885 was told to ship nine tickets from
 #    session 58632's scope because nothing here ever opened that file.
@@ -106,7 +107,7 @@ fi
 [ -f "$LABEL_FILE" ] || { say "exit0 no-label-file"; exit 0; }
 SCOPE=$(cut -f1 < "$LABEL_FILE" | head -1)
 [ -n "$SCOPE" ] || { say "exit0 empty-scope"; exit 0; }
-#    The scope "auto" is /auto's own marker for "the whole board" — not a label.
+#    The scope "auto" means "the whole board" — not a label.
 #    Asking for --label auto returns an empty list, which would read as dry and
 #    silence this hook for the one flow most meant to keep going.
 LABEL_ARGS=(--label "$SCOPE")
@@ -116,8 +117,8 @@ case "$SCOPE" in
 esac
 
 # 7. The measurement: does this scope still have runnable tickets? This is the
-#    observable state work.md demands — never "until the context is full", which
-#    can only be met by burning tokens.
+#    observable state — never "until the context is full", which can only be met by
+#    burning tokens.
 #
 #    Query the configured repo by its canonical slug. Asking through a repo
 #    REDIRECT silently returns 0, which would read as "dry" and permanently
@@ -148,11 +149,11 @@ fi
 touch "$MARK"; echo $(( N + 1 )) > "$COUNT"
 say "exit2 nagging scope=$SCOPE ready=$READY nag=$((N+1))/$MAX_NAGS session=$SID"
 cat >&2 <<EOF
-You are in a /work or /auto loop and you stopped with $READY runnable tickets
-still in scope "$SCOPE". No stop condition was recorded.
+You are in a loop over tickets and you stopped with $READY runnable tickets still
+in scope "$SCOPE". No stop condition was recorded.
 
-Take the next one. Re-triage from /auto Step 1 (your own merge may have turned
-trunk red), then \`/claim <n>\` and ship it. No check-in, no "shall I continue".
+Take the next one: check trunk is green (your own merge may have turned it red), then
+start it with \`bash "$(cd "$(dirname "$0")/.." && pwd)/scripts/plain-build.sh" <n>\`. No check-in, no "shall I continue".
 
 If a stop condition DID fire — the runnable list is empty, a gate will not go
 green after real effort, a migration will not apply, a spec ambiguity only the PM

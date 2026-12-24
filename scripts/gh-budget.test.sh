@@ -3,9 +3,9 @@
 # session, and running out of it must cost a wait, never a wrong answer.
 #   - under 10% of REST or GraphQL a read that is not essential waits for the reset
 #     (and says so); an essential read, and every write, goes through;
-#   - a rate-limit refusal is exit GH_WAIT (75) with a message, and neither the
-#     coordinator's open-PR read nor the driver's PR lookup reads it as "none";
-#   - the per-tick PR read costs the same number of requests for 5 open PRs as for 40,
+#   - a rate-limit refusal is exit GH_WAIT (75) with a message, and
+#     the open-PR read never reads it as "none";
+#   - the open-PR read costs the same number of requests for 5 open PRs as for 40,
 #     and none of them REST;
 #   - the reading is kept per token and never names the token;
 #   - the calls log keeps one row a call, whatever an argument holds.
@@ -47,9 +47,9 @@ echo "$1" >> "$FIX/sleep.log"
 SH
 chmod +x "$FIX/bin/gh" "$FIX/bin/sleep"
 export FIX PATH="$FIX/bin:$PATH" SWARM_GH="$FIX/bin/gh" GH_REPO=acme/widgets REPO_SLUG=acme/widgets
-export GH_BACKOFF_FILE="$FIX/state/gh-backoff" GH_ALLOWANCE_FILE="$FIX/state/gh-allowance" GH_FLEET_FILE="$FIX/state/fleet.json"
+export GH_BACKOFF_FILE="$FIX/state/gh-backoff" GH_ALLOWANCE_FILE="$FIX/state/gh-allowance"
 export GH_OPEN_PRS_PAGE="$HERE/fixtures/gh-open-prs-page.sh" GH_PRS_RETRY_SEC=0 GH_CALLER=some-reader
-unset GH_TOKEN GITHUB_TOKEN GH_ESSENTIAL GH_ESSENTIAL_CALLERS GH_BUDGET_WAIT_MAX_SEC GH_BUDGET_CACHE_SEC
+unset GH_TOKEN GITHUB_TOKEN GH_ESSENTIAL GH_BUDGET_WAIT_MAX_SEC GH_BUDGET_CACHE_SEC
 . "$HERE/gh-batch.sh" || exit 1
 
 NOW=$(date +%s); export SWARM_NOW="$NOW"   # one clock for the whole suite
@@ -93,9 +93,7 @@ fresh; rl 499 4000 600
 out=$(GH_ESSENTIAL=1 gh_call pr view 7 --json number 2>/dev/null); rc=$?
 want "it answers"                                     "0:{\"number\":7}" "$rc:$out"
 want "without sleeping"                               "0" "$(slept)"
-out=$(GH_CALLER=coordinator-tick gh_call pr view 7 --json number 2>/dev/null); rc=$?
-want "the coordinator's tick is essential by name"    "0:0" "$rc:$(slept)"
-want "both reached GitHub"                            "2" "$(calls)"
+want "and it reached GitHub"                          "1" "$(calls)"
 
 echo "--- a write is never held ---"
 fresh; rl 10 10 600
@@ -126,35 +124,21 @@ rm -f "$GH_BACKOFF_FILE"
 out=$(gh_read "pull request #7" api repos/acme/widgets/pulls/7 2>"$FIX/err"); rc=$?
 want "gh_read answers unknown, never the error body"  "69:" "$rc:$out"
 
-echo "--- the coordinator's open-PR read: a refusal is a wait, never an empty list ---"
+echo "--- the open-PR read: a refusal is a wait, never an empty list ---"
 fresh; rl 0 0 600; touch "$FIX/refuse"
-out=$(GH_CALLER=coordinator-tick gh_open_prs 0 2>/dev/null); rc=$?
+out=$(GH_ESSENTIAL=1 gh_open_prs 0 2>/dev/null); rc=$?
 want "the read exits GH_WAIT"                         "75" "$rc"
 want "and prints no list at all"                      "" "$out"
 want "no shared copy was written from it"             "absent" "$([ -e "$(gh_prs_file)" ] && echo present || echo absent)"
 
-echo "--- the driver's PR lookup waits out a spent allowance and then answers ---"
-fresh; rl 499 4000 3000
-# One try only: the ordinary retry must not be what rescues the read.
-driver_gh_read_under_test() { ( export GH_BUDGET_WAIT_MAX_SEC=60 DRIVER_LOOKUP_RETRY_SEC=0 DRIVER_LOOKUP_TRIES=1
-  # the allowance comes back once the driver has slept twice
-  sleep() { echo "$1" >> "$FIX/sleep.log"; [ "$(wc -l < "$FIX/sleep.log")" -lt 2 ] || { rl 4000 4000; rm -f "$(gh_budget_file)"; }; }
-  eval "$(sed -n '/^driver_gh_read() {/,/^}/p' "$HERE/../driver/driver-env.sh")"
-  driver_gh_read gh_call pr list --repo acme/widgets --head tkt-7/x --state open --json number -q '.[0].number // empty' ) }
-out=$(driver_gh_read_under_test 2>/dev/null); rc=$?
-want "the lookup answers in the end"                  "0" "$rc"
-want_in "with the pull request, not 'none'"           '"number":7' "$out"
-want "after two waits, each bounded at the caller's 60s" "60 60" "$(tr '\n' ' ' < "$FIX/sleep.log" | sed 's/ $//')"
-want "and one request, sent only after them"          "1" "$(calls)"
-
-echo "--- the per-tick PR read costs the same for 5 open PRs as for 40 ---"
+echo "--- the open-PR read costs the same for 5 open PRs as for 40 ---"
 prs() { jq -n --argjson n "$1" '[range(0; $n) as $i | {number: (1000 - $i), title: "PR \($i)", headRefName: "tkt-\($i)/x", headRefOid: "sha\($i)",
   baseRefName: "develop", isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", updatedAt: "2026-11-11T10:00:00Z", body: "",
   labels: [{id: "L", name: "x", description: "", color: "B60205"}], closingIssuesReferences: [],
   statusCheckRollup: [{__typename: "CheckRun", completedAt: "2026-11-11T11:01:43Z", conclusion: "FAILURE", detailsUrl: "https://x/\($i)", name: "build", startedAt: "2026-11-11T11:01:00Z", status: "COMPLETED", workflowName: "CI"}]}]' > "$FIX/prs.json"; }
-tick_read() { fresh; rl 4000 4000; prs "$1"; GH_CALLER=coordinator-tick gh_open_prs 0 > "$FIX/out.json" 2>/dev/null; }
-tick_read 5;  rc5=$?;  n5=$(calls);  got5=$(jq 'length' "$FIX/out.json" 2>/dev/null)
-tick_read 40; rc40=$?; n40=$(calls); got40=$(jq 'length' "$FIX/out.json" 2>/dev/null)
+prs_read() { fresh; rl 4000 4000; prs "$1"; gh_open_prs 0 > "$FIX/out.json" 2>/dev/null; }
+prs_read 5;  rc5=$?;  n5=$(calls);  got5=$(jq 'length' "$FIX/out.json" 2>/dev/null)
+prs_read 40; rc40=$?; n40=$(calls); got40=$(jq 'length' "$FIX/out.json" 2>/dev/null)
 want "5 open PRs are read"                            "0:5" "$rc5:$got5"
 want "40 open PRs are read"                           "0:40" "$rc40:$got40"
 want "in one request for 5"                           "1" "$n5"
@@ -180,7 +164,7 @@ want "the read goes through"                          "0" "$rc"
 want "nothing slept"                                  "0" "$(slept)"
 want "and the allowance was asked once, not per call" "1" "$(asked)"
 
-echo "--- another reading of the fleet's does not hold this token's readers ---"
+echo "--- another reading of the allowance does not hold this token's readers ---"
 fresh; rl 4000 4000
 printf 'graphql\t300\t5000\t%s\n' $(( NOW + 1800 )) > "$GH_ALLOWANCE_FILE"
 gh_call pr view 7 --json number >/dev/null 2>&1; rc=$?
@@ -199,32 +183,5 @@ printf 'deadbeef/check-runs\n9zz\n' >> "$(gh_calls_file)"
 want "a row with no epoch is not counted"             "some-reader 1" "$(gh_calls_tally 0)"
 gh_calls_trim
 want "and the trim drops it"                          "1" "$(wc -l < "$(gh_calls_file)" | tr -d ' ')"
-
-echo "--- the base's check runs are asked one commit a request, whatever IFS the caller reads under ---"
-fresh; : > "$FIX/base.log"; mkdir -p "$FIX/cache"
-( swarm_gh() { printf '%s\n' "$*" | tr '\n' '|' >> "$FIX/base.log"; echo >> "$FIX/base.log"
-    case "$2" in *"/commits?sha="*) printf '[{"sha":"aaa"},{"sha":"bbb"},{"sha":"ccc"}]' ;; *) printf '{"check_runs":[]}' ;; esac; }
-  REPO_SLUG=acme/widgets; REBUILD_BASE_DEPTH=3; CHECK_NEWEST_JQ='def newest_runs: .;'
-  eval "$(sed -n '/^_rebuild_base_runs() {/,/^}/p; /^_rebuild_base_latest_done() {/,/^}/p' "$HERE/rebuild.sh")"
-  # as rebuild_pass reads rebuild_pr_state: bash 3.2 hands the read's IFS to the substitution
-  IFS=$'\t' read -r _a _b <<<"$(_rebuild_base_latest_done develop build "$FIX/cache"; echo x)" )
-want "three commits, three check-run requests"        "3" "$(grep -c 'check-runs' "$FIX/base.log")"
-want "none of them names more than one commit"        "0" "$(grep 'check-runs' "$FIX/base.log" | grep -c '|.*|')"
-want_in "each names its own"                          "commits/bbb/check-runs" "$(cat "$FIX/base.log")"
-
-echo "--- a build step's own gh goes through the wrapper ---"
-fresh; rl 4000 4000
-shim_exec=$(sed -n "/^  local gh_exec='echo/,/^  cat > \"\$shim\/gh\" <<SHIM/p" "$HERE/../driver/ai-step.sh" | sed '$d')
-( KIT_ROOT="$HERE/.."; real_gh="$FIX/bin/gh"; eval "${shim_exec//local /}"
-  printf '#!/usr/bin/env bash\n%s\n' "$gh_exec" > "$FIX/bin/step-gh"; chmod +x "$FIX/bin/step-gh" )
-out=$(env -u GH_CALLER -u SWARM_GH GH_BACKOFF_FILE=/nonexistent/elsewhere "$FIX/bin/step-gh" pr view 7 --json number 2>/dev/null); rc=$?
-want "the step's read answers"                        "0:{\"number\":7}" "$rc:$out"
-want "and is counted, under the step's own name"      "builder-step 1" "$(gh_calls_tally 0)"
-: > "$FIX/sleep.log"; rm -f "$FIX/state"/gh-budget.*; rl 499 4000 3000
-out=$("$FIX/bin/step-gh" pr view 7 --json number 2>"$FIX/err"); rc=$?
-want "under 10% the step is told to wait, at once"    "75::0" "$rc:$out:$(slept)"
-want_in "in words a model cannot read as no answer"   "not an empty answer" "$(cat "$FIX/err")"
-"$FIX/bin/step-gh" issue comment 7 --body "x" >/dev/null 2>&1; rc=$?
-want "its write still goes through"                   "0" "$rc"
 
 suite_end "$FAILED"

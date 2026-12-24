@@ -51,7 +51,7 @@ allow "$TMP/real/memory/x.md" "ordinary memory content" "Dom prefers short repli
 # 6. a glob over a state directory as arguments (2026-11-11: `ls -t <glob>` never ran at 13,616 logs)
 deny  "$TMP/repo/scripts/a.sh"      "ls over the logs folder"            'ls $STATE_DIR/logs/*.log'
 deny  "$TMP/repo/swarm/a.sh"        "the listing that went blind"        'newest=$(ls -t "$SWARM_LOGS"/claim-*.log 2>/dev/null | head -1)'
-deny  "$TMP/repo/driver/build-ticket" "cat over the run records"         'n=$(cat "$RUNS_DIR"/*.json | wc -l)'
+deny  "$TMP/repo/hooks/a.sh"        "cat over the build records"         'n=$(cat "$STATE_DIR"/plain/*/log | wc -l)'
 allow "$TMP/repo/scripts/a.sh"      "a for loop over the same glob"      'for f in "$STATE_DIR"/logs/*.log; do :; done'
 allow "$TMP/repo/scripts/a.sh"      "the kit's listing"                  'newest=$(swarm_newest_logs 1 "$SWARM_LOGS"/claim-*.log)'
 allow "$TMP/repo/scripts/a.sh"      "a list marked bounded"              'ls "$RUNS_DIR"/claim-"$t"-*.json   # argv-bounded: one ticket'

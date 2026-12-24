@@ -28,7 +28,7 @@ same data.
 
 ## Step 0 — what is this session scoped to (no API call)
 
-`/agent-harness:work <label>` records its resolved scope here; `/agent-harness:auto` clears it:
+A session that works on tickets records its scope here (`shared/agent-signoff.md`):
 
 ```bash
 KIT_ROOT="${CLAUDE_PLUGIN_ROOT}"; . "$KIT_ROOT/scripts/toolkit-env.sh" || exit 1
@@ -54,7 +54,7 @@ AGE_H=$(( ( $(date +%s) - $(date -jf '%Y-%m-%dT%H:%M:%S%z' "$SET_AT" '+%s') ) / 
 `${SET_AT:11:5}` is the clock time and `${SET_AT:0:10}` the date — no reformatting
 needed.
 
-Missing or empty is the normal case for a session that never ran `/agent-harness:work`. It is
+Missing or empty is the normal case for a session that built nothing. It is
 not an error and it is not worth a line of output.
 
 ## Step 1 — which tickets
@@ -108,15 +108,6 @@ no ref.
 
 Cross-reference against the hydrated set. Report both directions of drift.
 
-## Step 3.5 — spend this session
-
-One line, from the run records (spawned agents only — a window writes none):
-
-```bash
-KIT=$(bash "$(git rev-parse --show-toplevel)/scripts/harness-kit.sh" 2>/dev/null || echo "${CLAUDE_PLUGIN_ROOT:-}")
-"$KIT/scripts/usage-report.sh" --since "$(date -u +%Y-%m-%d)" | tail -3 | head -1   # total  N  $X.XX
-```
-
 ## Step 4 — render
 
 Omit any table with no rows. Never print an empty table or a "none" row.
@@ -125,7 +116,7 @@ Omit any table with no rows. Never print an empty table or a "none" row.
 goes LAST.** A row that leads with `#9015` tells the operator nothing they can act on.
 
 **The body is the run sheet** — read `${CLAUDE_PLUGIN_ROOT}/shared/run-sheet.md` and
-follow it exactly. The same block as `/agent-harness:project` and `/agent-harness:work`,
+follow it exactly. The same block as `/agent-harness:project`,
 scoped to this session's tickets: one list, in the order they are being done, state on
 the left. It replaced the four state-bucket tables this step used to print, because the
 buckets held the same information and made the reader reassemble the running order in
@@ -146,8 +137,8 @@ their head.
 |---|---|---|
 | **You** | Approve the welcome sequence — nothing else is holding a merge | github.com/$REPO_SLUG/pull/9922 |
 | **You** | Decide whether variant rules get enforced before they get relocated | — |
-| Agent | Ship the next Content Lab ticket | `/agent-harness:work content-lab` |
-| Agent | A merged ticket is still holding its claim | `/agent-harness:release-stale` |
+| Agent | Build the next Content Lab ticket | `scripts/plain-build.sh 9031` |
+| Agent | A merged ticket is still holding its claim | `scripts/claim-lock.sh release 9014 --force` |
 ```
 
 ## The `NEXT` block — this is what the report is FOR
@@ -248,7 +239,7 @@ the work — it is not counted against it and must not be trimmed to fit it.
   🏷️ WORKING — project:welcome-flow · set 2026-08-29 14:05 · ⚠️ STALE (27h ago)
   ```
 
-  **Word it as the age, never as "no `/agent-harness:work` this session".** A file timestamp is a
+  **Word it as the age, never as "no work this session".** A file timestamp is a
   stand-in for the label's freshness, not evidence of what ran in this window — the
   hour count is the measurement, and it is the only claim to make.
 - Print it in every mode — `/agent-harness:standup`, `/agent-harness:standup all`, `/agent-harness:standup <area>`. It describes

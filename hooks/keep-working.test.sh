@@ -57,7 +57,7 @@ t nag   'cooldown is per session, not global'            false s4
 rm -rf "$MDIR"; mkdir -p "$MDIR"; echo 6 > "$MDIR/s5.count"; ready s5 7
 t quiet 'nag budget spent (6 already this session)'      false s5
 
-# --- guard 3: only /work and /auto loops --------------------------------------
+# --- guard 3: only a loop that says it is running -----------------------------
 rm -rf "$MDIR"; loop_on; rm -f "$LOOP"; ready s6 7
 t quiet 'no .loop-active — /project and /standup are safe' false s6
 
@@ -77,7 +77,7 @@ t nag   'stop reason OLDER than loop start — stale, ignored' false s9
 # --- guard 5: single-ticket scope is meant to stop -----------------------------
 rm -rf "$MDIR"; loop_on; ready s10 7
 printf 'ticket 9822\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" > "$LABEL"
-t quiet '/work 9822 — one ticket, then stop'             false s10
+t quiet 'a one-ticket scope — then stop'                 false s10
 
 rm -rf "$MDIR"; loop_on; ready s11 7
 rm -f "$LABEL"
@@ -85,7 +85,7 @@ t quiet 'no .session-label — scope unknown'              false s11
 
 rm -rf "$MDIR"; loop_on; ready s11b 7
 printf 'auto\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" > "$LABEL"
-t nag   '/auto scope is the whole board, not a label'    false s11b
+t nag   'the auto scope is the whole board, not a label' false s11b
 
 # --- guard 6: the measurement --------------------------------------------------
 rm -rf "$MDIR"; loop_on; ready s12 0

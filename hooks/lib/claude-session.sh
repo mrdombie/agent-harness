@@ -11,8 +11,8 @@
 # neither hook ever opened the owner file.
 #
 # The two sides used different identity schemes, which is why the check was
-# never wired up: the hook payload carries a session UUID, while /work records a
-# PID. Walking the process tree is the bridge.
+# never wired up: the hook payload carries a session UUID, while the owner file
+# records a PID. Walking the process tree is the bridge.
 
 # Echo the PID of the Claude ancestor of $1 (default: this shell).
 # Echoes nothing and returns 1 when it cannot resolve.

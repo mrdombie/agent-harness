@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # critic-release-pause.test.sh — while the design critic's check is listed in
 # release.nonBlockingChecks and release.done is not true, its verdict only reports, so
-# the sweep starts no judge and housekeeping says why. release.done, the
+# the sweep starts no judge and says why. release.done, the
 # review.judge.duringRelease override, or the check not being listed: it runs.
 # Run: bash "$0"
 set -uo pipefail
@@ -11,9 +11,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../swarm/tests/fixture.sh"
 swarm_fixture; on_exit_keep_status 'rm -rf "$FIX"'
 J="$HERE/critic-judge.sh"
-HK="$HERE/coordinator-housekeeping.sh"
 CFG="$HARNESS_CFG_PATH"; cp "$CFG" "$FIX/cfg.base"
-LINE='design critic: paused until the release (report-only, release.nonBlockingChecks)'
 RX='design critic: paused until the release \(report-only, release\.nonBlockingChecks\)'
 
 # Two PRs owed a judgement.
@@ -44,25 +42,5 @@ cfg "$LISTED"' | .review.judge.context = "Screen judge"'
 want_in "another context, and that one not listed: runs"  'rc=1' "$(bash "$J" paused >/dev/null; echo "rc=$?")"
 cfg '.'
 want    "no release key: the sweep runs"                  "41 42 " "$(starts)"
-
-echo "--- housekeeping ---"
-for s in reconcile sweep wtsweep judge lane keepfresh polish; do
-  printf '#!/usr/bin/env bash\n:\n' > "$BIN/$s"; chmod +x "$BIN/$s"
-done
-export COORDINATOR_RECONCILE="$BIN/reconcile" COORDINATOR_SWEEP="$BIN/sweep" COORDINATOR_WORKTREE_SWEEP="$BIN/wtsweep"
-export COORDINATOR_JUDGE="$BIN/judge" COORDINATOR_LANE="$BIN/lane" COORDINATOR_KEEP_FRESH="$BIN/keepfresh"
-export COORDINATOR_POLISH_LIST="$BIN/polish" COORDINATOR_NOTIFY_CMD=true COORDINATOR_REFRESH=0 COORDINATOR_FREE_GB=500
-hk() { COORDINATOR_SHADOW=1 bash "$HK" 2>&1; }
-cfg "$LISTED"
-out=$(hk)
-want_in     "listed and not done: housekeeping logs the one line" "$RX" "$out"
-want_not_in "and starts no judge"                                  'would judge PR' "$out$(cat "$STATE"/coordinator/*.log 2>/dev/null)"
-cfg "$LISTED"' | .release.done = true'
-out=$(hk)
-want_not_in "release done: no pause line"                          'paused until the release' "$out"
-want_in     "and the sweep runs"                                   'would judge PR #41' "$(cat "$STATE"/coordinator/*.log 2>/dev/null)"
-cfg "$LISTED"' | .review.judge.duringRelease = true'
-out=$(hk)
-want_not_in "duringRelease true: no pause line"                    'paused until the release' "$out"
 
 suite_end "$FAILED"

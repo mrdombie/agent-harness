@@ -84,13 +84,11 @@ want "held"                            1 "$rc"
 want_in "  named from the queue's timeline" '^status:blocked put on by harness-bot at 2026-11-01T08:00:00Z$' "$out"
 
 echo "--- the lists ---"
-lists=$(cd "$REPO" && bash -c '. "$1/coordinator-env.sh" && . "$1/pr-red.sh" && . "$1/issue-status.sh" && . "$1/rebuild.sh" && . "$1/person-hold.sh" \
-  && echo "P:$(person_hold_labels | sort | tr "\n" " ")" && echo "R:$(rebuild_person_labels | sort | tr "\n" " ")" \
+lists=$(cd "$REPO" && bash -c '. "$1/../swarm/swarm-env.sh" && . "$1/person-hold.sh" \
+  && echo "P:$(person_hold_labels | sort | tr "\n" " ")" \
   && echo "dups:$(person_hold_labels | sort | uniq -d | wc -l | tr -d " ")"' _ "$HERE")
 want_in "person_hold_labels: every person's label, once" \
   '^P:needs:human-approval needs:owner-decision status:blocked status:external-blocked status:needs-human status:pm-decision status:pm-track $' "$lists"
 want_in "  no label twice"                 '^dups:0$' "$lists"
-want_in "rebuild_person_labels: that list plus parked, gated and batched" \
-  '^R:needs:human-approval needs:owner-decision status:batched status:blocked status:external-blocked status:gated status:needs-human status:parked status:pm-decision status:pm-track $' "$lists"
 
 suite_end "$FAILED"

@@ -102,7 +102,7 @@ t allow 'git -C /x add -A'
 t allow 'git stash pop'
 t allow 'git clean -fd'
 t allow 'gh pr create --base develop --title "x" # via /finish'
-t allow "git worktree add /tmp/${BRANCH_PREFIX}9999-x -b ${BRANCH_PREFIX}9999/x origin/develop # via /claim"
+t allow "git worktree add /tmp/${BRANCH_PREFIX}9999-x -b ${BRANCH_PREFIX}9999/x origin/develop # claimed by hand"
 t allow 'cat <<EOF > t.md
 Run gh pr create only through /agent-harness:finish; never git commit -a
 EOF'

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# close-ticket.test.sh — /finish closes a ticket whose PR merged, never a polish
-# list: a list closes only when nothing is left on it. Both closers are held here:
-# this script, and reconcile-claims.sh's "the PR merged and the close-out never ran".
+# close-ticket.test.sh — a ticket whose PR merged is closed, never a polish list: a
+# list closes only when nothing is left on it.
 # Run: bash "$0"
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/lib/suite.sh" || exit 1
@@ -58,57 +57,6 @@ echo "--- /finish's Step 7 closes through this script, never gh issue close ---"
 F="$HERE/../skills/finish/SKILL.md"
 want_in "the close-out calls it"           'scripts/close-ticket.sh" "\$ISSUE_NUM" "\$PR_NUMBER"' "$(cat "$F")"
 want_not_in "and no bare close of the ticket is left" 'gh issue close "\$ISSUE_NUM"' "$(cat "$F")"
-
-echo "--- reconcile: a merged PR closes its ticket, never a polish list ---"
-R="$HERE/reconcile-claims.sh"
-git init -q --bare -b develop "$FIX/origin.git"
-git -C "$REPO" remote add origin "$FIX/origin.git"
-git -C "$REPO" add -f .claude/harness.json && git -C "$REPO" -c user.name=t -c user.email=t@t commit -qm init
-git -C "$REPO" push -q origin HEAD:develop
-# A gh for the reconciler: both tickets claimed, 801 a polish list, each branch's PR merged.
-cat > "$BIN/gh-rc" <<'SH'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$GH_LOG"
-case "$1 $2" in
-  "api repos/acme/widgets") echo acme/widgets ;;
-  "issue view") case "$3" in 801) printf 'status:claimed\npolish-list\nscreen:inbox\n' ;; *) printf 'status:claimed\n' ;; esac ;;
-  "pr list") case "$*" in *"--head tkt-80"*) echo '[{"number":9801,"state":"MERGED"}]' ;; *) printf '[]\n' ;; esac ;;
-  "api repos/acme/widgets/pulls?state=open"*) [ -f "$FIX/rc-open.json" ] && cat "$FIX/rc-open.json" || exit 1 ;;
-  *) : ;;
-esac
-exit 0
-SH
-mkdir -p "$FIX/rcbin"; mv "$BIN/gh-rc" "$FIX/rcbin/gh"; chmod +x "$FIX/rcbin/gh"
-plant_claim() { # <ticket>
-  local rec sha empty
-  # A dead pid on this host: the run is gone, so the reconciler judges what it left.
-  rec=$(jq -nc --arg i "$1" --arg h "$(. "$(dirname "${BASH_SOURCE[0]}")/claim-proc.sh"; claim_host)" \
-    '{issue:$i, agent:"tester@fixture", pid:999999, branch:("tkt-" + $i + "/work"), worktree:"", host:$h, claimed_at:"2026-09-27T21:00:00Z"}')
-  empty=$(git -C "$REPO" hash-object -t tree /dev/null)
-  sha=$(printf '%s\n' "$rec" | git -C "$REPO" -c user.name=t -c user.email=t@t commit-tree "$empty")
-  git -C "$REPO" update-ref "refs/claims/$1" "$sha" && git -C "$REPO" push -q origin "refs/claims/$1"
-}
-plant_claim 801; plant_claim 802; plant_claim 803
-git -C "$REPO" push -q origin HEAD:refs/heads/tkt-801/work HEAD:refs/heads/tkt-802/work HEAD:refs/heads/tkt-803/work
-# #803's work is in two PRs: 9801 merged, 9904 still open and saying Part of #803.
-echo '[{"number":9904,"head":{"ref":"other/rest"},"body":"Part of #803"}]' > "$FIX/rc-open.json"
-: > "$GH_LOG"
-out=$( cd "$REPO" && PATH="$FIX/rcbin:$PATH" SWARM_GH="$FIX/rcbin/gh" CLAIM_REPO="$REPO" CLAIM_REMOTE=origin NOTIFY=0 bash "$R" 2>&1 )
-want_in "an ordinary ticket whose PR merged is closed" 'SHIPPED +#802' "$out"
-want_in "and it is"                        '^issue close 802 ' "$(cat "$GH_LOG")"
-want_in "a polish list whose PR merged is not" 'POLISH +#801 .*back to status:ready' "$out"
-want_not_in "and is never closed"          '^issue close 801' "$(cat "$GH_LOG")"
-want_in "it goes back to ready"            '^issue edit 801 .*--add-label status:ready' "$(cat "$GH_LOG")"
-want_in "a ticket another open PR names is kept in review" 'IN-REVIEW +#803 — PR #9801 merged; #9904 still open' "$out"
-want_not_in "and is never closed"          '^issue close 803' "$(cat "$GH_LOG")"
-want_in "it says which PR is still open"   '^issue comment 803 .*Merged #9801; #9904 is still open for this ticket\.' "$(cat "$GH_LOG")"
-want_in "and is marked in review"          '^issue edit 803 .*--add-label status:in-review' "$(cat "$GH_LOG")"
-
-echo "--- reconcile: open PRs that cannot be read close nothing ---"
-plant_claim 804; git -C "$REPO" push -q origin HEAD:refs/heads/tkt-804/work
-rm -f "$FIX/rc-open.json"; : > "$GH_LOG"
-out=$( cd "$REPO" && PATH="$FIX/rcbin:$PATH" SWARM_GH="$FIX/rcbin/gh" CLAIM_REPO="$REPO" CLAIM_REMOTE=origin NOTIFY=0 bash "$R" 2>&1 )
-want_in "it is kept"                       'KEEP +#804 — PR #9801 merged, but the open PRs could not be read' "$out"
-want_not_in "and not closed"               '^issue close 804' "$(cat "$GH_LOG")"
+want_in "and so does a build"              'close-ticket.sh" "\$T" "\$pr"' "$(cat "$HERE/plain-build.sh")"
 
 suite_end "$FAILED"

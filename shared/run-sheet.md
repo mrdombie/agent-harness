@@ -119,11 +119,9 @@ title column at the terminal's width and the rail turns into ragged pipes.
 | Command | Where | Scope |
 |---|---|---|
 | `/agent-harness:project <subject>` | replaces Step 5's five sections | the whole subject |
-| `/agent-harness:work` | its close, and every pause for a decision | the resolved label |
-| `/agent-harness:auto` | its close | the labels it took from this run |
 | `/agent-harness:standup` | replaces its four state tables | this session's tickets |
 
-`NEEDS ATTENTION` survives underneath it in `/agent-harness:project` and `/agent-harness:auto` — zombie claims and
+`NEEDS ATTENTION` survives underneath it in `/agent-harness:project` — zombie claims and
 orphan branches are not a state a ticket is in, they are a thing to run a command about.
 The sign-off banner still comes last, per `~/.claude/shared/agent-signoff.md`.
 

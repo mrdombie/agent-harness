@@ -5,7 +5,7 @@ description: report finished and orphan worktrees under the worktree root (and t
 
 You are running the orphan-worktree sweeper.
 
-Each `/agent-harness:claim` and each driver run creates a worktree under `$(toolkit_worktree_root)` (`~/.harness-worktrees/<repo>` by default). When `/agent-harness:finish` fails partway (agent crash, network blip, reboot) the worktree survives, and a kept worktree carries its build output: about 4.2 GB of a typical 4.3 GB ticket worktree. This skill clears both.
+Each build, and each ticket taken by hand, creates a worktree under `$(toolkit_worktree_root)` (`~/.harness-worktrees/<repo>` by default). When `/agent-harness:finish` fails partway (agent crash, network blip, reboot) the worktree survives, and a kept worktree carries its build output: about 4.2 GB of a typical 4.3 GB ticket worktree. This skill clears both.
 
 ## Argument
 
@@ -48,7 +48,7 @@ Then the **cache pass** runs over every worktree it kept (`scripts/worktree-cach
 ## What it does NOT do
 
 - **Doesn't touch worktrees with uncommitted changes**, other than their idle build caches.
-- **Doesn't recover the matching lockfile** — that's `/agent-harness:release-stale`'s job.
+- **Doesn't release a dead claim** — that is `scripts/claim-lock.sh release <issue> --force`.
 - **Doesn't delete branches** — the local branch survives as a regular branch.
 
 ## Output

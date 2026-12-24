@@ -28,7 +28,7 @@ SAME='{
   "preApprovedWrites": { "environments": ["Staging"], "decided": "op, 2026-10-14" }
 }'
 printf '%s\n' "$BASE" > "$C"
-# A repo test that writes a scratch harness.json in its own temp fixture, the shape of driver/tests/*.test.sh.
+# A repo test that writes a scratch harness.json in its own temp fixture, the shape of the kit's own suites.
 mkdir -p "$R/tests"
 SCRATCH_TEST='#!/usr/bin/env bash
 F=$(mktemp -d); mkdir -p "$F/.claude"; printf "{}\n" > "$F/.claude/harness.json"
