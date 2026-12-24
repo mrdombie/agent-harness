@@ -5,6 +5,8 @@
 # One pass a run; launchd or a loop calls it again. It keeps no queue: the ready label is the
 # queue, urgent first, then oldest. A build that was killed (a restart, a crash) left its record
 # in $STATE_DIR/plain/<ticket>/ and is started again from where it stopped, before anything new.
+# `only.txt` there, when it exists, lists the approved tickets, one a line: a ready ticket that is
+# not on it is not started, so one stray label cannot begin work nobody signed off.
 # `pause` in $STATE_DIR/plain/ stops new starts; builds already running finish.
 # Self-test: scripts/plain-start.test.sh
 set -uo pipefail
@@ -26,6 +28,11 @@ done
 ready=$(gh issue list --repo "$ISSUE_SLUG" --state open --label "$LBL_READY" --label "$LABEL" --limit 200 --json number,labels \
   -q 'sort_by((([.labels[].name | select(test("^P[0-9]$"))] | sort | first) // "P9"), .number) | .[].number') \
   || { echo "could not read the ready tickets; the next pass asks again"; ready=""; }
+
+if [ -e "$P/only.txt" ]; then
+  for t in $ready; do grep -qx "$t" "$P/only.txt" || echo "not started: $t is ready but is not on the approved list"; done
+  ready=$(grep -xFf "$P/only.txt" <<<"$ready")
+fi
 
 for t in $died $ready; do
   [ "$running" -lt "$CAP" ] || { echo "$running running, the most at once"; break; }

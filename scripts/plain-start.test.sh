@@ -26,6 +26,9 @@ rec() { mkdir -p "$SB/state/plain/$1"; [ -z "$2" ] || echo "$2" > "$SB/state/pla
 
 echo '[{"number":5,"labels":[{"name":"P1"}]},{"number":9,"labels":[{"name":"P0"}]},{"number":3,"labels":[]}]' > "$SB/tickets"
 touch "$SB/state/plain/pause"; run 5; is "paused starts nothing" "$(began)" ""; rm "$SB/state/plain/pause"
+echo 3 > "$SB/state/plain/only.txt"; run 5; is "a ready ticket off the approved list is not started" "$(began)" "3 "
+pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; rm -rf "$SB/state/plain/"*
+: > "$SB/state/plain/only.txt"; run 5; is "an empty list approves nothing" "$(began)" ""; rm "$SB/state/plain/only.txt"
 run 2; is "urgent first, never more than asked for" "$(began)" "5 9 "
 run 2; is "a running build is not started twice" "$(began)" ""
 pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; echo '[]' > "$SB/tickets"; rm -rf "$SB/state/plain/"*
