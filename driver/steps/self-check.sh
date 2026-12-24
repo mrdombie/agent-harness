@@ -40,6 +40,8 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/format.sh" || exit 1
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/base-red.sh" || exit 1
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/ticket-parts.sh" || exit 1
+# driver_run_owed_files: what the run commits on its own account, before the gates.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/owed-files.sh" || exit 1
 
 # _driver_ticket_parts <ticket> <tree> <findings> [step] — what the ticket names as its own, held to
 # the branch with no model: each file it names as created or changed is on the branch or in
@@ -642,6 +644,14 @@ driver_step_self_check() { # <ticket>
 
   # The build's own changelog claim, written where the project's gate reads it.
   local trc=0; _driver_note_changelog_skip "$t" "$wt" || trc=$?
+  [ "$trc" -eq 0 ] || return "$trc"
+
+  # WHAT THE RUN ITSELF OWES THE BRANCH, COMMITTED BEFORE A GATE IS PAID FOR
+  # (owed-files.sh): the plan it followed and, on a screen change, the capture plan. Ship
+  # used to write them after the gates had passed, which moved the head and ran the whole
+  # local set again on one build in four (#944). The gates below read the plan the pull
+  # request will carry. A filler that refuses the plan is a finding for fix, as from ship.
+  trc=0; driver_run_owed_files "$t" "$wt" self-check || trc=$?
   [ "$trc" -eq 0 ] || return "$trc"
 
   # What the ticket names, before a gate is paid for.
