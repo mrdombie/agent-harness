@@ -64,7 +64,7 @@ printf '%s | key=%s | %s\n' "$name" "${ANTHROPIC_API_KEY:-none}" "$*" >> "$FX/cl
 cat > "$FX/prompt.$name"
 s='{"findings":[]}'
 f="$FX/say.$name"; [ -f "$f" ] || f="$FX/say.${name%-????????}"   # a name that ends in a commit
-[ ! -f "$f" ] || s=$(bash "$f") || { echo '{"type":"result","is_error":true,"result":"You have hit your usage limit"}'; exit 1; }
+[ ! -f "$f" ] || s=$(bash "$f") || { echo '{"type":"result","is_error":true,"api_error_status":429,"result":"You have hit your usage limit"}'; exit 1; }
 jq -nc --arg s "$s" '{type:"result",is_error:false,num_turns:3,duration_ms:60000,usage:{},result:$s,structured_output:($s|fromjson? // null)}'
 CL
 chmod +x "$SB/bin/"* "$SB/kit/scripts/"*.sh
@@ -222,6 +222,14 @@ fi
 if suite_case "its own stop is marked as the machine's, not a person's"; then
   new_case; pr '{"state":"CLOSED"}'; run
   is "it stopped" "$RC" 1; has "the mark is on the comment" "harness:machine" "$FX/gh.log"
+fi
+
+if suite_case "the reader's model is out: the writer's model reads, and still may not edit"; then
+  new_case; echo 'grep -q "^review .*fable" <(tail -1 "$FX/claude.log") && exit 1; echo "{\"findings\":[]}"' > "$FX/say.review"; run
+  is "exit" "$RC" 0
+  is "asked once of each" "$(grep '^review' "$FX/claude.log" | grep -oE 'model claude-[a-z]+' | tr '\n' ' ')" "model claude-fable model claude-opus "
+  has "the stand-in reader cannot edit" "^review .*--model claude-opus.* Edit Write NotebookEdit" "$FX/claude.log"
+  hasnt "the writer still can" "^write .* Edit Write NotebookEdit" "$FX/claude.log"
 fi
 
 suite_end "$fail"

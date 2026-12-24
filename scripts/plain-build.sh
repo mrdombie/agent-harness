@@ -82,7 +82,7 @@ session() { # <name> <model> <session flags…>   the prompt is on stdin
   local name="$1" model="$2"; shift 2
   local out="$D/$name.jsonl" in="$D/$name.prompt" told=0 pid dog
   local DENY=('Bash(git push:*)' 'Bash(gh pr:*)' 'Bash(gh issue comment:*)' 'Bash(gh issue edit:*)' 'Bash(railway:*)')
-  [ "$model" != "$READER" ] || DENY+=(Edit Write NotebookEdit)
+  case "$name" in review*) DENY+=(Edit Write NotebookEdit) ;; esac
   cat > "$in"
   while :; do
     rm -f "$out.hung"; : > "$out"
@@ -101,6 +101,11 @@ session() { # <name> <model> <session flags…>   the prompt is on stdin
       return 0
     fi
     say "$name did not finish: $(jq -r '.result // empty' "$D/$name.result" 2>/dev/null | head -c 200) $(cat "$out.hung" 2>/dev/null) $(tail -1 "$out.err" 2>/dev/null | head -c 200)"
+    # The reader's model has a limit of its own and can be out for days: the writer's model reads
+    # instead, in a fresh session. The next review asks for the reader's model again.
+    if [ "$model" = "$READER" ] && [ "$model" != "$WRITER" ] && jq -e '.api_error_status == 429' "$D/$name.result" >/dev/null 2>&1; then
+      model="$WRITER"; say "$name: $READER is at its limit, so $WRITER reads this one"; continue
+    fi
     [ "$told" = 1 ] || osascript -e "display notification \"Ticket $T is waiting on Claude and will try again\" with title \"Build waiting\"" >/dev/null 2>&1
     told=1; sleep "$RETRY_NAP"
     # The writing session may have been stored before it failed: then it is resumed.
