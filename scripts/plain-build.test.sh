@@ -52,7 +52,8 @@ case "$1 $2" in
     *) echo '{"statusCheckRollup":[{"conclusion":"FAILURE","detailsUrl":"https://x/actions/runs/5/job/9"}]}' | out ;; esac ;;
   "run view") echo "the log of the red job" ;;
   "run rerun") ;;
-  api*) echo '[]' | out ;;
+  api*) [ ! -f "$FX/noplan" ] || { echo '{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature."}'; echo 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)' >&2; exit 1; }
+    echo '[]' | out ;;
 esac
 GH
 # Claude: answers each named session from $FX/say.<name>, a script run in the worktree.
@@ -202,6 +203,12 @@ if suite_case "killed part-way, it carries on with the same session"; then
   rm "$FX/say.write"; echo 'echo code > thing; git add thing; git commit -qm "feat: add a thing"' > "$FX/say.write-again"
   sleep 1; run
   is "exit" "$RC" 0; has "resumed the first session" "^write-again.*--resume $first" "$FX/claude.log"
+fi
+
+if suite_case "with no branch rules on GitHub, the config's required checks still count"; then
+  new_case; touch "$FX/noplan"; pr "$(checks_ "$(c tests FAILURE)")" '{"state":"MERGED"}'
+  echo 'echo fixed > thing; git commit -qam "fix: the red test"' > "$FX/say.fix-ci"; run
+  is "exit" "$RC" 0; has "it says so" "no branch rules" "$(log)"; has "a red required test still went back" "^fix-ci" "$FX/claude.log"
 fi
 
 suite_end "$fail"

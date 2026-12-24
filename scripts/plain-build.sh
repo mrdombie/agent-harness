@@ -127,7 +127,9 @@ with_db() {
 # Every check the trunk will not merge without: the queue's list and the branch rule's.
 required() {
   local rules
-  until rules=$($GH api "repos/$REPO_SLUG/rules/branches/$INTEGRATION_BRANCH" -q '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'); do
+  until rules=$($GH api "repos/$REPO_SLUG/rules/branches/$INTEGRATION_BRANCH" -q '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' 2>"$D/rules.err"); do
+    # A private repository on GitHub's free plan has no branch rules to read: the config's list stands alone.
+    if grep -q 'Upgrade to GitHub Pro' "$D/rules.err"; then rules=""; say "GitHub enforces no branch rules here; reading the config's required checks only"; break; fi
     say "could not read the branch's rules; trying again"; sleep "$NAP"
   done
   { jq -r '(.gates.requiredChecks // [])[]' "$HARNESS_CFG"; printf '%s\n' "$rules"; } | jq -Rnc '[inputs | select(. != "")] | unique'
