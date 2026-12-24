@@ -224,4 +224,12 @@ if suite_case "its own stop is marked as the machine's, not a person's"; then
   is "it stopped" "$RC" 1; has "the mark is on the comment" "harness:machine" "$FX/gh.log"
 fi
 
+if suite_case "the reader's model is out: the writer's model reads, and still may not edit"; then
+  new_case; echo 'grep -q "^review .*fable" <(tail -1 "$FX/claude.log") && exit 1; echo "{\"findings\":[]}"' > "$FX/say.review"; run
+  is "exit" "$RC" 0
+  is "asked once of each" "$(grep '^review' "$FX/claude.log" | grep -oE 'model claude-[a-z]+' | tr '\n' ' ')" "model claude-fable model claude-opus "
+  has "the stand-in reader cannot edit" "^review .*--model claude-opus.* Edit Write NotebookEdit" "$FX/claude.log"
+  hasnt "the writer still can" "^write .* Edit Write NotebookEdit" "$FX/claude.log"
+fi
+
 suite_end "$fail"
