@@ -137,6 +137,15 @@ if suite_case "a minor finding with every check green still goes back"; then
   has "it reached the writer" "SMALL THING" "$FX/prompt.fix-review"
 fi
 
+if suite_case "a long check runs once while green, and again only while red"; then
+  new_case; mkdir -p "$FX/state/plain"; printf 'once: echo x >> $FX/long; test ! -f longbad\nonce: echo x >> $FX/long2\n' > "$FX/state/plain/checks.txt"
+  echo 'echo code > thing; touch broken longbad; git add .; git commit -qm "feat: add a thing"' > "$FX/say.write"
+  echo 'git rm -q broken longbad; git commit -qm "fix: both"' > "$FX/say.fix-review"; run
+  is "exit" "$RC" 0
+  is "the red one ran again" "$(wc -l < "$FX/long" | tr -d ' ')" 2
+  is "the green one did not" "$(wc -l < "$FX/long2" | tr -d ' ')" 1
+fi
+
 if suite_case "red local checks never reach a push"; then
   new_case; echo 'touch broken; git add .; git commit -qm "feat: broken"' > "$FX/say.write"; run
   is "it stopped" "$RC" 1

@@ -17,6 +17,7 @@
 # writes the question in the pull request.
 #
 # Checks: gates.local in harness.json, then one command a line in $STATE_DIR/plain/checks.txt.
+# A line there that starts `once: ` is a long one: run the first time, then only while it is red.
 # Merge queue label: merge.queueLabel. A pull request is red when a check the trunk needs is red.
 # Self-test: scripts/plain-build.test.sh
 set -uo pipefail
@@ -154,13 +155,14 @@ checks() { # every check once; prints each red one with the end of its output
   trunk
   while IFS= read -r c; do
     [ -n "$c" ] || continue
-    out="$D/check.$(printf '%s' "$c" | tr -c 'a-zA-Z0-9' '_').out"
+    out="$D/check.$(printf '%s' "${c#once: }" | tr -c 'a-zA-Z0-9' '_').out"
+    case "$c" in 'once: '*) c="${c#once: }"; [ ! -e "$out.green" ] || continue ;; esac
     # 75 is "the machine is busy and nothing ran": not a red, so it is asked again.
     while :; do
       ( cd "$WT" && bash "$HERE/machine-gate.sh" run --max 600 -- bash -c "$c" ) </dev/null >"$out" 2>&1; rc=$?
       [ "$rc" = 75 ] || break
     done
-    [ "$rc" = 0 ] || { red=1; printf '\n### `%s` failed (exit %s). Whole output: %s\n```\n%s\n```\n' "$c" "$rc" "$out" "$(tail -60 "$out")"; }
+    if [ "$rc" = 0 ]; then touch "$out.green"; else rm -f "$out.green"; red=1; printf '\n### `%s` failed (exit %s). Whole output: %s\n```\n%s\n```\n' "$c" "$rc" "$out" "$(tail -60 "$out")"; fi
   done <<<"$list"
   return "$red"
 }
