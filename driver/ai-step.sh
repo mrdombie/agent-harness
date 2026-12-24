@@ -428,7 +428,7 @@ _driver_ai_step() { # driver_ai_step's arguments; _driver_step_scratch is the ca
 
   # 0. the brief, filled in. The step gathers its own facts before calling; the
   # common ones are gathered here so no step can forget them.
-  driver_facts_common "$t" "$slot"
+  driver_facts_common "$t" "$slot" "$step"
   prompt="$d/steps/$slot.prompt"
   unfilled=$(driver_substitute "$brief" "$(driver_fact_dir "$t" "$slot")" "$prompt") || {
     driver_say "✋ $step: the brief still carries unfilled placeholders — $unfilled. A placeholder with no value reaches the model as text, which is how two different tickets got the same prompt."
