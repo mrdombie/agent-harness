@@ -24,8 +24,8 @@ Mark each frame the picture draws — each state, each width, each theme — wit
 - `data-evidence-setup`: the project's screen steps (`design.renderSteps`), `;;` between them,
   for a state that is not what the route loads in: a menu open, a tab chosen, a row expanded.
 
-The ship step writes every region into the capture plan CI photographs, and lists
-them under `## Required evidence`. The independent design critic
+The run writes every region into the capture plan CI photographs, before its gates
+(`driver/owed-files.sh`), and the ship step lists them under `## Required evidence`. The independent design critic
 (`scripts/critic-judge.sh`) fails the pull request while any region has no pinned
 shot. One builder listed the one region it built; the picture had four, and two
 were never photographed.
