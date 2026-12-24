@@ -64,7 +64,7 @@ printf '%s | key=%s | %s\n' "$name" "${ANTHROPIC_API_KEY:-none}" "$*" >> "$FX/cl
 cat > "$FX/prompt.$name"
 s='{"findings":[]}'
 f="$FX/say.$name"; [ -f "$f" ] || f="$FX/say.${name%-????????}"   # a name that ends in a commit
-[ ! -f "$f" ] || s=$(bash "$f") || { echo '{"type":"result","is_error":true,"result":"You have hit your usage limit"}'; exit 1; }
+[ ! -f "$f" ] || s=$(bash "$f") || { echo '{"type":"result","is_error":true,"api_error_status":429,"result":"You have hit your usage limit"}'; exit 1; }
 jq -nc --arg s "$s" '{type:"result",is_error:false,num_turns:3,duration_ms:60000,usage:{},result:$s,structured_output:($s|fromjson? // null)}'
 CL
 chmod +x "$SB/bin/"* "$SB/kit/scripts/"*.sh

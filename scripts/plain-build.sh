@@ -103,7 +103,7 @@ session() { # <name> <model> <session flags…>   the prompt is on stdin
     say "$name did not finish: $(jq -r '.result // empty' "$D/$name.result" 2>/dev/null | head -c 200) $(cat "$out.hung" 2>/dev/null) $(tail -1 "$out.err" 2>/dev/null | head -c 200)"
     # The reader's model has a limit of its own and can be out for days: the writer's model reads
     # instead, in a fresh session. The next review asks for the reader's model again.
-    if [ "$model" = "$READER" ] && [ "$model" != "$WRITER" ] && jq -r '.result // empty' "$D/$name.result" 2>/dev/null | grep -iE "hit your .*limit" >/dev/null; then
+    if [ "$model" = "$READER" ] && [ "$model" != "$WRITER" ] && jq -e '.api_error_status == 429' "$D/$name.result" >/dev/null 2>&1; then
       model="$WRITER"; say "$name: $READER is at its limit, so $WRITER reads this one"; continue
     fi
     [ "$told" = 1 ] || osascript -e "display notification \"Ticket $T is waiting on Claude and will try again\" with title \"Build waiting\"" >/dev/null 2>&1
