@@ -44,6 +44,7 @@ kept() { cat "$D/$1" 2>/dev/null; }
 # A stop is always written where a person looks: on the ticket.
 stop() {
   say "STOPPED: $1"
+  keep stopped "$1"
   $GH issue comment "$T" --repo "$REPO_SLUG" --body "The build stopped: $1
 
 Work so far: \`${WT:-no worktree}\` on \`$BRANCH\`. Start it again with \`plain-build.sh $T\`." >/dev/null 2>&1
@@ -357,6 +358,7 @@ start() {
 # One run a ticket: a second one on the same ticket would drive the same session.
 if [ -f "$D/pid" ] && kill -0 "$(kept pid)" 2>/dev/null; then echo "plain-build: ticket $T is already being built (process $(kept pid))" >&2; exit 4; fi
 keep pid $$
+rm -f "$D/stopped"
 
 WT=$(kept wt)
 if [ -z "$WT" ]; then start

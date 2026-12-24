@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# plain-start.sh with a stand-in builder: what it starts, what it leaves, what it picks up.
+set -uo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/lib/suite.sh" || exit 1
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SB=$(mktemp -d "${TMPDIR:-/tmp}/plain-start-XXXXXX"); on_exit_keep_status 'pkill -f "$SB/kit/scripts/plain-build.sh" 2>/dev/null; rm -rf "$SB"'
+fail=0
+is() { if [ "$2" = "$3" ]; then echo "  ok   — $1"; else echo "  FAIL — $1: wanted '$3', got '$2'"; fail=$((fail + 1)); fi; }
+for v in $(env | grep -oE '^(GIT|HARNESS|CLAIM|DRIVER|SWARM|PLAIN)_[A-Z_]*'); do unset "$v"; done; unset KIT_ROOT
+mkdir -p "$SB/kit" "$SB/bin" "$SB/state/plain"; cp -R "$HERE" "$SB/kit/scripts"; git init -q "$SB/main"
+printf '#!/usr/bin/env bash\necho $$ > "%s/state/plain/$1/pid"; echo "$1" >> "%s/began"; sleep 20\n' "$SB" "$SB" > "$SB/kit/scripts/plain-build.sh"
+cat > "$SB/bin/gh" <<GH
+#!/usr/bin/env bash
+q=""; prev=""; for a in "\$@"; do [ "\$prev" = -q ] && q="\$a"; prev="\$a"; done
+jq -r "\$q" "$SB/tickets"
+GH
+chmod +x "$SB/bin/gh"
+cat > "$SB/config" <<JSON
+{ "repo":"acme/widgets","integrationBranch":"main","branchPrefix":"tkt-","stateDir":"$SB/state","sisterRepos":[],
+  "labels":{"drafting":"st:drafting","ready":"st:ready","claimed":"st:claimed","inReview":"st:review","gated":"st:gated","partial":"st:partial",
+   "blocked":"st:blocked","parked":"st:parked","externalBlocked":"st:ext","needsHuman":"st:human","pmDecision":"st:pmd","pmTrack":"st:pmt","hold":"hold:human","decision":["st:pmt"]}}
+JSON
+run() { rm -f "$SB/began"; ( cd "$SB/main" && PATH="$SB/bin:$PATH" HARNESS_MAIN_REPO="$SB/main" HARNESS_CFG_PATH="$SB/config" bash "$SB/kit/scripts/plain-start.sh" new "$1" ) > "$SB/out" 2>&1; sleep 1; }
+began() { sort "$SB/began" 2>/dev/null | tr '\n' ' '; }
+rec() { mkdir -p "$SB/state/plain/$1"; [ -z "$2" ] || echo "$2" > "$SB/state/plain/$1/phase"; echo /x > "$SB/state/plain/$1/wt"; }
+
+echo '[{"number":5,"labels":[{"name":"P1"}]},{"number":9,"labels":[{"name":"P0"}]},{"number":3,"labels":[]}]' > "$SB/tickets"
+touch "$SB/state/plain/pause"; run 5; is "paused starts nothing" "$(began)" ""; rm "$SB/state/plain/pause"
+run 2; is "urgent first, never more than asked for" "$(began)" "5 9 "
+run 2; is "a running build is not started twice" "$(began)" ""
+pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; echo '[]' > "$SB/tickets"; rm -rf "$SB/state/plain/"*
+rec 21 check; rec 22 merged; rec 23 write; echo why > "$SB/state/plain/23/stopped"
+run 5; is "a build that died is picked up; a merged one and a stopped one are not" "$(began)" "21 "
+suite_end "$fail"
