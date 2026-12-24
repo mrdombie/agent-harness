@@ -16,7 +16,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 P="$STATE_DIR/plain"; mkdir -p "$P"
 [ ! -e "$P/pause" ] || { echo "paused: $P/pause exists"; exit 0; }
 
-alive() { local p; p=$(cat "$P/$1/pid" 2>/dev/null) && [ -n "$p" ] && ps -p "$p" -o command= 2>/dev/null | grep -q "plain-build.sh $1"; }
+alive() {
+  local p c
+  p=$(cat "$P/$1/pid" 2>/dev/null) && [ -n "$p" ] || return 1
+  c=$(ps -p "$p" -o command= 2>/dev/null) || return 1
+  case "$c " in *"plain-build.sh $1 "*) return 0 ;; *) return 1 ;; esac
+}
 running=0; died=""
 for d in "$P"/*/; do
   t=$(basename "$d"); case "$t" in *[!0-9]*) continue ;; esac

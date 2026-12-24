@@ -34,4 +34,7 @@ run 2; is "a running build is not started twice" "$(began)" ""
 pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; echo '[]' > "$SB/tickets"; rm -rf "$SB/state/plain/"*
 rec 21 check; rec 22 merged; rec 23 write; echo why > "$SB/state/plain/23/stopped"
 run 5; is "a build that died is picked up; a merged one and a stopped one are not" "$(began)" "21 "
+pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; rm -rf "$SB/state/plain/"*
+rec 21 check; rec 211 check; bash "$SB/kit/scripts/plain-build.sh" 211 & sleep 1; cp "$SB/state/plain/211/pid" "$SB/state/plain/21/pid"
+run 5; is "another ticket's build that starts with the same digits does not count as this one's" "$(began)" "21 "
 suite_end "$fail"
