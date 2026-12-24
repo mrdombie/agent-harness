@@ -12,8 +12,8 @@
 # The scan reads every non-comment line of a shell script, hook or workflow, and
 # only the fenced code of a markdown file. A push is explicit when a non-option
 # argument carries a `:` (src:dst, or a `:ref` delete) or it says --delete. A
-# `worktree add -b` from a remote branch must say --no-track. Tests, fixtures and
-# reference/ are skipped: they push scratch repos on purpose.
+# `worktree add -b` from a remote branch must say --no-track. Tests and fixtures
+# are skipped: they push scratch repos on purpose.
 #
 # --worktrees reads the trunk names from the project's .claude/harness.json:
 # `trunks` (an array) when set, else `integrationBranch`. HARNESS_CFG_PATH points
@@ -69,7 +69,7 @@ files() {
   { find scripts hooks driver swarm briefs .husky -type f \( -name '*.sh' -o -path '.husky/*' -o -path 'driver/build-ticket' \) 2>/dev/null
     find .github/workflows -type f \( -name '*.yml' -o -name '*.yaml' \) 2>/dev/null
     find skills shared agents rules .claude/skills .claude/commands -type f -name '*.md' 2>/dev/null
-  } | grep -vE '(^|/)(test-[^/]*|[^/]*\.test\.sh)$|/(tests?|fixtures)/|/test-[^/]+/|^reference/|/_/' | sort -u
+  } | grep -vE '(^|/)(test-[^/]*|[^/]*\.test\.sh)$|/(tests?|fixtures)/|/test-[^/]+/|/_/' | sort -u
 }
 
 code_lines() {

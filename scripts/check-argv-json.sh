@@ -29,7 +29,7 @@ if [ $# -eq 0 ]; then
   set --
   while IFS= read -r f; do set -- "$@" "$ROOT/$f"; done < <(
     cd "$ROOT" && git ls-files 'scripts/*.sh' 'swarm/*.sh' 'driver/*.sh' 'hooks/*.sh' 'driver/build-ticket' 2>/dev/null \
-      | grep -vE '(\.test\.sh$|/tests/|/fixtures/|^reference/)')
+      | grep -vE '(\.test\.sh$|/tests/|/fixtures/)')
 fi
 [ $# -gt 0 ] || exit 0
 rc=0

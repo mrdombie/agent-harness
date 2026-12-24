@@ -30,11 +30,8 @@ jobs:
         # swarm/tests/ shipped six suites nothing here could see. The shards run
         # exactly what `.github/ci/shard.sh --all` lists, so a tracked suite it
         # misses fails the build by name.
-        # reference/ is excluded and must stay excluded: it holds the copies this
-        # plugin replaced, kept verbatim so a reader can see what the live version
-        # was reconciled FROM. Nothing loads them and they are not maintained.
         run: |
-          missed=$(comm -23 <(git ls-files '*.test.sh' | grep -v '^reference/' | sort) <(bash .github/ci/shard.sh --all | sort))
+          missed=$(comm -23 <(git ls-files '*.test.sh' | sort) <(bash .github/ci/shard.sh --all | sort))
           if [ -n "$missed" ]; then
             echo "these suites exist and nothing ran them — add their directory to suites() in .github/ci/shard.sh:"
             printf '%s\n' "$missed" | sed 's/^/  /'
