@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# plain-build.sh against a throwaway origin, with stand-ins for Claude, GitHub and the install.
+# Each case runs the real script from claim to merge and reads what it did.
+set -uo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/lib/suite.sh" || exit 1
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SB=$(mktemp -d "$HOME/.plain-build-test-XXXXXX")   # under $HOME: the worktree root refuses a temp folder
+on_exit_keep_status '[ -n "${KEEP_SB:-}" ] || rm -rf "$SB" /tmp/pb-990[0-9]* /tmp/pb-991[0-9]*'
+fail=0
+ok()  { echo "  ok   — $1"; }
+bad() { echo "  FAIL — $1"; fail=$((fail + 1)); }
+is()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: wanted '$3', got '$2'"; fi; }
+has() { if grep -qE -- "$2" "$3" 2>/dev/null; then ok "$1"; else bad "$1: no '$2' in $3"; fi; }
+hasnt() { if grep -qE -- "$2" "$3" 2>/dev/null; then bad "$1: '$2' is in $3"; else ok "$1"; fi; }
+
+for v in $(env | sed -n 's/^\(\(GIT\|HARNESS\|CLAIM\|DRIVER\|SWARM\)_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
+for v in $(env | grep -oE '^(GIT|HARNESS|CLAIM|DRIVER|SWARM|PLAIN)_[A-Z_]*'); do unset "$v"; done
+unset KIT_ROOT
+export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@test.local GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@test.local
+
+# The real script beside stand-ins for the three helpers that touch this machine.
+mkdir -p "$SB/kit" "$SB/bin"
+cp -R "$HERE" "$SB/kit/scripts"
+printf '#!/bin/sh\nexit 0\n' > "$SB/kit/scripts/builder-install.sh"
+printf '#!/bin/sh\nexit 0\n' > "$SB/kit/scripts/ensure-hooks.sh"
+printf '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done; shift; exec "$@"\n' > "$SB/kit/scripts/machine-gate.sh"
+printf '#!/bin/sh\necho announced\n' > "$SB/kit/scripts/announce-shipped.sh"
+printf '#!/bin/sh\necho "closed #$1" >> "$FX/closed"\n' > "$SB/kit/scripts/close-ticket.sh"
+printf '#!/bin/sh\n[ ! -f "$FX/person" ] || { cat "$FX/person"; exit 1; }\n' > "$SB/kit/scripts/person-stop.sh"
+printf '#!/bin/sh\nexit 0\n' > "$SB/bin/osascript"
+
+# GitHub: the ticket, its labels, and a pull request whose state moves one line of $FX/pr on each look.
+cat > "$SB/bin/gh" <<'GH'
+#!/usr/bin/env bash
+echo "$*" >> "$FX/gh.log"
+q=""; prev=""; for a in "$@"; do [ "$prev" = -q ] && q="$a"; [ "$prev" = --jq ] && q="$a"; prev="$a"; done
+out() { if [ -n "$q" ]; then jq -r "$q"; else cat; fi; }
+case "$1 $2" in
+  "issue view") out < "$FX/ticket.json" ;;
+  "issue edit") prev=""; for a in "$@"; do
+      [ "$prev" != --add-label ] || jq --arg l "$a" '.labels += [{name:$l}]' "$FX/ticket.json" > "$FX/t" && [ "$prev" = --add-label ] && mv "$FX/t" "$FX/ticket.json"
+      [ "$prev" = --remove-label ] && jq --arg l "$a" '.labels |= map(select(.name as $n | ($l|split(",")|index($n))|not))' "$FX/ticket.json" > "$FX/t" && mv "$FX/t" "$FX/ticket.json"
+      prev="$a"; done; exit 0 ;;
+  "issue comment") cat >/dev/null </dev/null; exit 0 ;;
+  "pr list") if [ -f "$FX/opened" ]; then echo '[{"number":77}]'; else echo '[]'; fi | out ;;
+  "pr create") touch "$FX/opened"; prev=""; for a in "$@"; do [ "$prev" = --body-file ] && cp "$a" "$FX/body"; prev="$a"; done ;;
+  "pr comment") ;;
+  "pr view")
+    case "$*" in *mergeable*)
+      line=$(head -1 "$FX/pr"); [ "$(wc -l < "$FX/pr")" -le 1 ] || { tail -n +2 "$FX/pr" > "$FX/p" && mv "$FX/p" "$FX/pr"; }
+      printf '%s' "$line" | jq -c --arg h "$(git -C "$FX/main" ls-remote origin refs/heads/tkt-*/plain | cut -f1)" '. + {headRefOid:$h}' ;;
+    *) echo '{"statusCheckRollup":[{"conclusion":"FAILURE","detailsUrl":"https://x/actions/runs/5/job/9"}]}' | out ;; esac ;;
+  "run view") echo "the log of the red job" ;;
+  "run rerun") ;;
+  api*) [ ! -f "$FX/noplan" ] || { echo '{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature."}'; echo 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)' >&2; exit 1; }
+    echo '[]' | out ;;
+esac
+GH
+# Claude: answers each named session from $FX/say.<name>, a script run in the worktree.
+cat > "$SB/bin/claude" <<'CL'
+#!/usr/bin/env bash
+name=""; prev=""; for a in "$@"; do [ "$prev" = --name ] && name="$a"; prev="$a"; done
+printf '%s | key=%s | %s\n' "$name" "${ANTHROPIC_API_KEY:-none}" "$*" >> "$FX/claude.log"
+cat > "$FX/prompt.$name"
+s='{"findings":[]}'
+f="$FX/say.$name"; [ -f "$f" ] || f="$FX/say.${name%-????????}"   # a name that ends in a commit
+[ ! -f "$f" ] || s=$(bash "$f") || { echo '{"type":"result","is_error":true,"result":"You have hit your usage limit"}'; exit 1; }
+jq -nc --arg s "$s" '{type:"result",is_error:false,num_turns:3,duration_ms:60000,usage:{},result:$s,structured_output:($s|fromjson? // null)}'
+CL
+chmod +x "$SB/bin/"* "$SB/kit/scripts/"*.sh
+
+T=9900
+new_case() { # a ticket marked ready, a fresh origin
+  T=$((T + 1)); export FX="$SB/$T"; mkdir -p "$FX"
+  git init -q --bare -b main "$FX/origin.git"; git clone -q "$FX/origin.git" "$FX/main" 2>/dev/null
+  cat > "$FX/config" <<JSON
+{ "repo":"acme/widgets","integrationBranch":"main","branchPrefix":"tkt-","stateDir":"$FX/state","sisterRepos":[],
+  "gates":{"local":["test ! -f broken"],"requiredChecks":["tests"]},
+  "labels":{"drafting":"st:drafting","ready":"st:ready","claimed":"st:claimed","inReview":"st:review","gated":"st:gated","partial":"st:partial",
+   "blocked":"st:blocked","parked":"st:parked","externalBlocked":"st:ext","needsHuman":"st:human","pmDecision":"st:pmd","pmTrack":"st:pmt",
+   "hold":"hold:human","decision":["st:pmt"]}}
+JSON
+  echo start > "$FX/main/README"; git -C "$FX/main" add README; git -C "$FX/main" commit -qm init; git -C "$FX/main" push -q origin main
+  jq -n --argjson t "$T" '{number:$t,title:"Add a thing",body:"Add it.",state:"OPEN",labels:[{name:"st:ready"}],comments:[{author:{login:"pm"},createdAt:"2026-01-01",body:"RULE FROM A COMMENT"}]}' > "$FX/ticket.json"
+  echo 'echo code > thing; git add thing; git commit -qm "feat: add a thing"; echo done' > "$FX/say.write"
+  pr '{"state":"MERGED"}'
+}
+pr() { printf '%s\n' "$@" > "$FX/pr"; }
+checks_() { printf '{"state":"OPEN","mergeable":"MERGEABLE","statusCheckRollup":[%s]}' "$1"; }
+c() { printf '{"name":"%s","status":"COMPLETED","conclusion":"%s","startedAt":"1","detailsUrl":"https://x/actions/runs/5/job/9"}' "$1" "$2"; }
+run() {
+  ( cd "$FX/main" && PATH="$SB/bin:$PATH" HARNESS_MAIN_REPO="$FX/main" HARNESS_CFG_PATH="$FX/config" HARNESS_WORKTREE_ROOT="$FX/trees" \
+    ANTHROPIC_API_KEY=sk-must-not-pass PLAIN_NAP=0 PLAIN_RETRY_NAP=0 MACHINE_GATE_OFF=1 \
+    perl -e 'alarm 90; exec @ARGV' bash "$SB/kit/scripts/plain-build.sh" "$T" ) > "$FX/out" 2>&1; RC=$?
+}
+log() { echo "$FX/state/plain/$T/log"; }
+sessions() { cut -d' ' -f1 "$FX/claude.log" | tr '\n' ' '; }
+
+if suite_case "a clean piece goes from ready to merged with nobody stepping in"; then
+  new_case; run
+  is "exit" "$RC" 0
+  is "one writing session and one review" "$(sessions)" "write review "
+  has "the comment reached the writer" "RULE FROM A COMMENT" "$FX/prompt.write"
+  has "the comment reached the reviewer" "RULE FROM A COMMENT" "$FX/prompt.review"
+  has "the writer is pinned to Opus 5.6" "^write \| .*--model claude-opus-5-6 " "$FX/claude.log"
+  hasnt "no key reached a session" "sk-must-not-pass" "$FX/claude.log"
+  has "the pull request carries the queue's label" "pr create .*--base main .*--label mergify-trial" "$FX/gh.log"
+  has "the pull request closes its ticket" "Closes #$T" "$FX/body"
+  has "the ticket was closed after the merge" "closed #$T" "$FX/closed"
+  is "the claim was released" "$(git -C "$FX/main" ls-remote origin 'refs/claims/*' | wc -l | tr -d ' ')" 0
+  [ ! -d "$FX/trees/tkt-$T-plain" ] && ok "the working copy is gone" || bad "the working copy is gone"
+fi
+
+if suite_case "a ticket that is not ready is not built"; then
+  new_case; jq '.labels=[{name:"st:gated"}]' "$FX/ticket.json" > "$FX/t" && mv "$FX/t" "$FX/ticket.json"; run
+  is "exit" "$RC" 3; [ ! -f "$FX/claude.log" ] && ok "no session ran" || bad "no session ran"
+fi
+
+if suite_case "findings and red checks go back to the same session together, then the fix alone is read"; then
+  new_case
+  echo 'echo code > thing; touch broken; git add .; git commit -qm "feat: add a thing"' > "$FX/say.write"
+  echo 'echo "{\"findings\":[{\"grade\":\"major\",\"file\":\"thing\",\"line\":1,\"what\":\"WRONG THING\",\"why\":\"because\"}]}"' > "$FX/say.review"
+  echo 'git rm -q broken; echo better > thing; git commit -qam "fix: the review"' > "$FX/say.fix-review"
+  run
+  is "exit" "$RC" 0
+  is "sessions" "$(sessions)" "write review fix-review review-fix "
+  has "the finding reached the writer" "WRONG THING" "$FX/prompt.fix-review"
+  has "the red check reached it in the same message" "test ! -f broken" "$FX/prompt.fix-review"
+  has "it was the same session" "^fix-review .*--resume" "$FX/claude.log"
+  is "what merged has the fix" "$(git -C "$FX/main" fetch -q origin "tkt-$T/plain" && git -C "$FX/main" show FETCH_HEAD:thing)" better
+fi
+
+if suite_case "a minor finding with every check green still goes back"; then
+  new_case
+  echo 'echo "{\"findings\":[{\"grade\":\"minor\",\"file\":\"thing\",\"line\":1,\"what\":\"SMALL THING\",\"why\":\"because\"}]}"' > "$FX/say.review"
+  echo 'echo better > thing; git commit -qam "fix: the review"' > "$FX/say.fix-review"; run
+  is "exit" "$RC" 0; is "sessions" "$(sessions)" "write review fix-review "
+  has "it reached the writer" "SMALL THING" "$FX/prompt.fix-review"
+fi
+
+if suite_case "a long check runs once while green, and again only while red"; then
+  new_case; mkdir -p "$FX/state/plain"; printf 'once: echo x >> $FX/long; test ! -f longbad\nonce: echo x >> $FX/long2\n' > "$FX/state/plain/checks.txt"
+  echo 'echo code > thing; touch broken longbad; git add .; git commit -qm "feat: add a thing"' > "$FX/say.write"
+  echo 'git rm -q broken longbad; git commit -qm "fix: both"' > "$FX/say.fix-review"; run
+  is "exit" "$RC" 0
+  is "the red one ran again" "$(wc -l < "$FX/long" | tr -d ' ')" 2
+  is "the green one did not" "$(wc -l < "$FX/long2" | tr -d ' ')" 1
+fi
+
+if suite_case "red local checks never reach a push"; then
+  new_case; echo 'touch broken; git add .; git commit -qm "feat: broken"' > "$FX/say.write"; run
+  is "it stopped" "$RC" 1
+  hasnt "no pull request" "pr create" "$FX/gh.log"
+  is "nothing was pushed" "$(git -C "$FX/main" ls-remote origin "refs/heads/tkt-$T/plain" | wc -l | tr -d ' ')" 0
+  has "the ticket says why" "issue comment $T" "$FX/gh.log"
+  has "the ticket is parked" "st:parked" "$FX/ticket.json"
+fi
+
+if suite_case "a red test on GitHub goes back to the session; a red nobody needs does not"; then
+  new_case; pr "$(checks_ "$(c tests FAILURE)")" '{"state":"MERGED"}'
+  echo 'echo fixed > thing; git commit -qam "fix: the red test"' > "$FX/say.fix-ci"; run
+  is "exit" "$RC" 0; has "the job log was fetched" "the log of the red job" "$FX/state/plain/$T/ci-red.txt"
+  is "the fix was pushed" "$(git -C "$FX/main" fetch -q origin "tkt-$T/plain" && git -C "$FX/main" show FETCH_HEAD:thing)" fixed
+  new_case; pr "$(checks_ "$(c tests SUCCESS),$(c 'nice to have' FAILURE)")" '{"state":"MERGED"}'; run
+  is "an unneeded red wakes nobody" "$(sessions)" "write review "
+fi
+
+if suite_case "a cut-off run is run again and wakes nobody"; then
+  new_case; pr "$(checks_ "$(c tests FAILURE),$(c 'unit 1' TIMED_OUT)")" '{"state":"MERGED"}'; run
+  is "exit" "$RC" 0; has "the run was started again" "run rerun 5 --failed" "$FX/gh.log"
+  is "no session was woken" "$(sessions)" "write review "
+fi
+
+if suite_case "a clash is merged by the session that wrote the piece"; then
+  new_case; pr '{"state":"OPEN","mergeable":"CONFLICTING","statusCheckRollup":[]}' '{"state":"MERGED"}'
+  echo 'echo merged >> thing; git commit -qam "merge: main"' > "$FX/say.merge-trunk"; run
+  is "exit" "$RC" 0; has "it was asked" "^merge-trunk.*--resume" "$FX/claude.log"
+fi
+
+if suite_case "out of the merge queue: asked back once, then given to the session"; then
+  new_case; Q="$(checks_ "$(c tests SUCCESS),$(c 'Mergify Merge Queue' FAILURE)")"; pr "$Q" "$Q" '{"state":"MERGED"}'
+  echo 'echo again >> thing; git commit -qam "merge: main"' > "$FX/say.merge-trunk"; run
+  is "exit" "$RC" 0; is "requeued once" "$(grep -c '@mergifyio requeue' "$FX/gh.log")" 1
+  has "then the session was asked" "^merge-trunk" "$FX/claude.log"
+fi
+
+if suite_case "a usage limit is waited out, not a stop"; then
+  new_case; cat > "$FX/say.write" <<'S'
+[ -f "$FX/limited" ] || { touch "$FX/limited"; exit 1; }
+echo code > thing; git add thing; git commit -qm "feat: add a thing"
+S
+  run; is "exit" "$RC" 0; has "it says what it waited on" "usage limit" "$(log)"
+fi
+
+if suite_case "a person's stop wins at the push"; then
+  new_case; echo 'echo code > thing; git add thing; git commit -qm "feat: x"; echo "held by a person" > "$FX/person"' > "$FX/say.write"; run
+  is "it stopped" "$RC" 1; hasnt "no pull request" "pr create" "$FX/gh.log"
+fi
+
+if suite_case "killed part-way, it carries on with the same session"; then
+  new_case; echo 'kill -9 $(cat "$FX/state/plain/'"$T"'/pid"); sleep 1; exit 1' > "$FX/say.write"; run
+  first=$(cat "$FX/state/plain/$T/session")
+  rm "$FX/say.write"; echo 'echo code > thing; git add thing; git commit -qm "feat: add a thing"' > "$FX/say.write-again"
+  sleep 1; run
+  is "exit" "$RC" 0; has "resumed the first session" "^write-again.*--resume $first" "$FX/claude.log"
+fi
+
+if suite_case "with no branch rules on GitHub, the config's required checks still count"; then
+  new_case; touch "$FX/noplan"; pr "$(checks_ "$(c tests FAILURE)")" '{"state":"MERGED"}'
+  echo 'echo fixed > thing; git commit -qam "fix: the red test"' > "$FX/say.fix-ci"; run
+  is "exit" "$RC" 0; has "it says so" "no branch rules" "$(log)"; has "a red required test still went back" "^fix-ci" "$FX/claude.log"
+fi
+
+suite_end "$fail"
