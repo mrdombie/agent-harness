@@ -73,8 +73,8 @@ held() { # a person's stop wins; one that cannot be read is waited out
 # read GitHub, never push, merge or touch a deployed service. A usage limit, a dropped
 # network or a crash is waited out and tried again; it never ends the build.
 hung() { # <pid> <its output> <where to say so>   ends a session that has said nothing for $QUIET seconds
-  while sleep "$LOOK"; do
-    [ $(($(date +%s) - $(stat -f %m "$2" 2>/dev/null || stat -c %Y "$2" 2>/dev/null || date +%s))) -ge "$QUIET" ] || continue
+  while sleep "$LOOK"; do   # GNU's stat first: its -f prints other text before it fails
+    [ $(($(date +%s) - $(stat -c %Y "$2" 2>/dev/null || stat -f %m "$2" 2>/dev/null || date +%s))) -ge "$QUIET" ] || continue
     echo "it said nothing for $QUIET seconds, so it was ended" > "$3"; kill "$1"; sleep 10; kill -9 "$1"; return
   done
 }
