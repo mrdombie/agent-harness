@@ -36,7 +36,7 @@ it) and says, in plain words:
 ## Where the scope comes from
 
 `$STATE_DIR/.session-label` — one line, `<scope>\t<ISO timestamp>`, truncate-written.
-Every work flow writes it the moment its scope resolves, before the first claim:
+A session that works on tickets writes it the moment its scope resolves:
 
 ```bash
 printf '%s\t%s\n' "$SCOPE" "$(date +%Y-%m-%dT%H:%M:%S%z)" \

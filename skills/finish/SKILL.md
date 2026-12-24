@@ -13,18 +13,6 @@ The queue lives **outside the repo** at `$STATE_DIR/`. Updating it does NOT requ
 
 Finish ships the work to `develop`: PR → merge to `develop` → close the issue → release the claim. `/agent-harness:finish` ends at the develop merge — it does **not** touch the `uat` branch.
 
-## Epic-mode finishes (#3572)
-
-If the claim record has `"mode": "epic"`, you are finishing ONE SLICE of an epic run (see claim.md "Epic mode"), not a whole ticket. The flow differs in five ways:
-
-1. **PR title:** `#NNNN slice k/M: <slice title>` (NNNN = the epic issue number, k/M = slice position from the state file).
-2. **PR body references, never closes:** write `Part of #NNNN` — NEVER `Closes #NNNN` or `Closes ticket $TICKET`. A slice merge must not auto-close the epic (the SH-2571 reopen guard is the backstop, not the plan).
-3. **State-file update is MANDATORY before push** (extends the programme-state enforcement below): the slice moves to "Shipped" with merge SHA + date, decisions made during the slice get logged, "Next up" is refreshed. No state-file update → no push.
-4. **No per-slice GH comments and no issue close.** The epic gets exactly two comments across its whole run (claim + completion digest — both posted by the /agent-harness:claim epic runner, not /agent-harness:finish). Step 7d's comment + close are SKIPPED for non-final slices. Exception: if the slice was an ADOPTED child issue (pre-v3 children, e.g. #3408's #3553–#3558), close THAT child with a one-line merge note — the child's outcome comment is its record, not epic noise.
-5. **The claim survives the merge.** Step 7a (release claim) runs only after the FINAL slice, as part of the epic close-out (claim.md E6: final AC walk → completion digest → `gh issue close` → release). For every earlier slice, leave both in place.
-
-Everything else — gates, push, PR, squash-merge, worktree cleanup — is identical per slice.
-
 **Why no UAT promote**: the automated review gate owns `develop → uat` promotion (see [`docs/operations/automated-code-review.md`](../../docs/operations/automated-code-review.md)). It reviews newly-merged commits in batches, promotes the passing ones to `uat` → Railway, and pings the PM only on FAIL / promote / rollback. The 2026-05-04 directive had `/agent-harness:finish` fast-forward `uat` on every merge — which bypassed the gate entirely: unreviewed and even gate-FAILed commits shipped straight to UAT testers. The original "features stuck on develop unnoticed" problem is now solved by the gate, not by `/agent-harness:finish`. For an urgent manual promote (e.g. a live demo before the gate's next cycle), `/push-to-uat` is the explicit override.
 
 ## Pre-flight — gate-runner sub-agent (recommended for long tickets)
@@ -75,13 +63,6 @@ any call made during the slice, anything new for **Do not re-propose**, and a co
 
 Skip silently if the programme has no state file.
 
-**Epic-mode (#3572): this is a HARD gate, not best-effort** — but the two halves gate at different moments, because only one of them is yours to write:
-
-- **Before Step 4 (push):** the CURATED half. Decisions made during the slice logged under **Recent decisions**, anything settled added to **Do not re-propose**, blockers corrected. No curated update → no push. This is the part a script cannot reconstruct, and the 2-comment policy means GH shows nothing between claim and completion, so if you don't write it, it is gone.
-- **Also before Step 4:** the GENERATED half, via `programme-status.sh`, committed on the branch. It records the slice as in flight; the next slice's refresh (or the epic close-out) records it shipped.
-
-For an epic slice the state file is `state-NNN.md` for the epic itself (NNN from the branch). If the state file is missing for an epic slice, stop and recreate it from the epic body + already-merged slice PRs; do not ship a slice the state file doesn't record. The state file is the ONLY in-flight record of an epic run (the 2-comment policy means GH shows nothing between claim and completion).
-
 ## Ship-whole rule
 
 **A `/agent-harness:finish` ships the WHOLE ticket end-to-end. No partial-slice shortcuts.** If you can't tick every AC from the spec, you're not done.
@@ -100,7 +81,21 @@ Walk the ticket's AC list (from the spec):
 
 ## Multi-agent contract + atomic claim
 
-This skill assumes you are inside a per-claim worktree (created by `/agent-harness:claim`), at a path like `$(toolkit_worktree_root)/${BRANCH_PREFIX}NNN-<slug>-<hash>`. **Never push from the main repo clone (`$MAIN_REPO`).** Those repos stay on `develop`.
+A build started with `scripts/plain-build.sh NNN` pushes, opens its pull request and closes out by itself; it never runs this skill. This one is for a ticket worked by hand, in a worktree of its own, at a path like `$(toolkit_worktree_root)/${BRANCH_PREFIX}NNN-<slug>`. **Never push from the main repo clone (`$MAIN_REPO`).** Those repos stay on `develop`.
+
+Taking a ticket by hand, before any code:
+
+```bash
+KIT_ROOT="${CLAUDE_PLUGIN_ROOT}"; . "$KIT_ROOT/scripts/toolkit-env.sh" || exit 1
+N=<issue>; B="${BRANCH_PREFIX}$N/<slug>"; WT="$(toolkit_worktree_root)/${BRANCH_PREFIX}$N-<slug>"
+"$CL" acquire "$N" --branch "$B" --worktree "$WT" || exit 1     # refused: somebody holds it, take another
+issue_status_set "$N" "$LBL_CLAIMED"
+git -C "$MAIN_REPO" fetch -q origin "$INTEGRATION_BRANCH"
+git -C "$MAIN_REPO" worktree add --no-track "$WT" -b "$B" "origin/$INTEGRATION_BRANCH"   # claimed by hand
+bash "$KIT_ROOT/scripts/builder-install.sh" "$WT"
+"$CL" update "$N" design_source=<ticket-body|brainstormed|debugged>   # Step 5.5 reads it
+"$CL" update "$N" spec_usable=true   # only with ticket-body: the ticket carries its whole design
+```
 
 Your claim is the git ref `refs/claims/<issue>` on origin; `claim-lock.sh show` prints its record, which carries the `repo` field telling us which sister repo this ticket targets. **`/agent-harness:finish` reads `repo` to know where to push** and releases the ref on merge so the ticket can be re-claimed (or the PM can re-open).
 
@@ -108,7 +103,7 @@ Release is the LAST step, after the merge is verified — a ref released before 
 
 ## Cross-repo routing
 
-Same convention as /agent-harness:claim: a `repo:<name>` label on the GH issue names a sister repo. The claim record carries `repo` from claim time. /agent-harness:finish reads it and `scripts/toolkit-env.sh` resolves the clone location from the checkout:
+A `repo:<name>` label on the GH issue names a sister repo. The claim record carries `repo` from claim time. /agent-harness:finish reads it and `scripts/toolkit-env.sh` resolves the clone location from the checkout:
 
 ```bash
 KIT_ROOT="${CLAUDE_PLUGIN_ROOT}"; . "$KIT_ROOT/scripts/toolkit-env.sh" || exit 1
@@ -129,11 +124,10 @@ Claims without a `repo` field default to the main repo — no migration needed.
 [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || { echo "Not in a git working tree. cd into your worktree first." >&2; exit 1; }   # a BARE repo prints false and exits 0
 KIT_ROOT="${CLAUDE_PLUGIN_ROOT}"; . "$KIT_ROOT/scripts/toolkit-env.sh" || exit 1
 PWD_ABS=$(pwd -P)
-# Refuse to run from a main repo clone — /agent-harness:claim should have placed us in a
-# per-claim worktree.
+# Refuse to run from a main repo clone: a ticket is worked in a worktree of its own.
 for CLONE in "$MAIN_REPO" "$SUPPORT_REPO"; do
   if [ -n "$CLONE" ] && [ "$PWD_ABS" = "$(cd "$CLONE" && pwd -P)" ]; then
-    echo "Refusing to finish from a main repo clone ($CLONE). /agent-harness:claim should have placed you in a worktree." >&2
+    echo "Refusing to finish from a main repo clone ($CLONE). Take the ticket in a worktree of its own first." >&2
     exit 1
   fi
 done
@@ -160,7 +154,7 @@ echo "Branch: $BRANCH | Worktree: $WORKTREE | Ticket: $TICKET"
 
 # Sanity: the claim must exist (we should have claimed this).
 CLAIM=$("$CL" show "$TICKET_KEY" 2>/dev/null) \
-  || { echo "No claim ref for $TICKET — was this claimed via /agent-harness:claim?" >&2; exit 1; }
+  || { echo "No claim ref for $TICKET — take it first (Multi-agent contract, above)." >&2; exit 1; }
 
 # Migration shim: claims adopted from the old lock dirs carry agent
 # "legacy-lock", so the holder check below cannot identify them. Drop this
@@ -179,13 +173,8 @@ REPO_NAME=$(jq -r '.repo // empty' <<<"$CLAIM")
 REPO_PATH=$(toolkit_repo_path "$REPO_NAME") || exit 1
 if [ "$REPO_PATH" = "$MAIN_REPO" ]; then REPO_FULL="$REPO_SLUG"; else REPO_FULL="${REPO_SLUG%/*}/$REPO_NAME"; fi
 
-# #3572 — epic-mode detection. "epic" = this branch is one slice of an
-# epic run; see "Epic-mode finishes" above for what changes downstream.
-MODE=$(jq -r '.mode // "ticket"' <<<"$CLAIM")
-echo "Repo: $REPO_NAME ($REPO_FULL → $REPO_PATH) | Mode: $MODE"
+echo "Repo: $REPO_NAME ($REPO_FULL → $REPO_PATH)"
 ```
-
-**Epic-mode branch naming:** slice branches look like `${BRANCH_PREFIX}NNN/slice-k-<slug>` where NNN is the EPIC's number — the `$TICKET` derived above is the epic, and its claim is the one that must exist.
 
 ### Step 2 — Check uncommitted changes
 
@@ -274,7 +263,7 @@ exit code is the gate.
 
 ```bash
 # Worktree guard — the generated Prisma client is not in git; a worktree
-# that skipped /agent-harness:claim's generate step shows ~24 phantom TS2307/implicit-
+# whose install skipped the generate step shows ~24 phantom TS2307/implicit-
 # any errors that mimic a trunk regression (#3537 false alarm,
 # 2026-06-10). The pretypecheck:web/api hooks self-heal typecheck, but
 # `npm test` has no such hook — generate explicitly. Idempotent.
@@ -404,7 +393,7 @@ EOF
 printf '\nCloses #%s\n' "$TICKET_KEY"
 )"
 PR_NUMBER=$(gh pr view --json number -q .number)
-# The body names its ticket, always: the repair and the coordinator find a ticket's PR
+# The body names its ticket, always: the live page and the close-out find a ticket's PR
 # by it, and a PR into develop gets no closing reference from GitHub without it.
 # Re-run after any later edit that rewrites the body.
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-closes.sh" ensure "$PR_NUMBER" "$TICKET_KEY"
@@ -412,8 +401,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-closes.sh" ensure "$PR_NUMBER" "$TICKET_K
 
 **A polish list's PR says `Refs #N`, never `Closes`** (a ticket labelled
 `polish-list`; the `printf` writes `Refs #%s`): the list closes only when nothing is left on it. Reserve each item
-the change fixed for the PR, so no other run takes it; the coordinator ticks it
-when the PR merges:
+the change fixed for the PR, so no other run takes it; `polish-list.sh sweep` ticks it
+once the PR has merged:
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/polish-list.sh" reserve <list> <pr> "<item>"`.
 
 `## Evidence routes` is what CI photographs: a contiguous list, one route per line,
@@ -444,8 +433,6 @@ Put the region's route with its anchor first in `## Evidence routes`
 (`/home#team`), so the first shot is the region; the full page is secondary.
 
 If you find yourself wanting to add a "deferred to follow-up" line under AC, **stop**. That's a partial, which the rule forbids — keep working OR open new properly-sized tickets for the deferred work.
-
-**Epic-mode PR shape (#3572):** title is `#NNNN slice k/M: <slice title>`; the AC list in the body is the SLICE's AC (from the state file), not the epic's; and the closing line is `Part of #NNNN` — never `Closes`: the `printf` after the body writes `Part of #%s` instead. GitHub's auto-close linking must not see this PR as closing the epic, and `pr-closes.sh ensure` leaves a body that already says `Part of #NNNN` alone.
 
 ```bash
 PR_NUMBER=$(gh pr view --json number -q .number)
@@ -514,8 +501,7 @@ What `wait` returns, and the move for each:
 | 5 | `off` — the PR is still a draft | mark it ready (step 2) |
 
 **The design verdict is not yours to give.** The independent critic
-(`scripts/critic-judge.sh`, started by the coordinator's housekeeping, never by the
-session that built the change) fetches CI's pinned shots of the head, fails the PR
+(`scripts/critic-judge.sh`, run by a session or a schedule that did not build the change) fetches CI's pinned shots of the head, fails the PR
 on any region of the approved picture with no shot, runs the `design-critic` agent
 on the shots, the approved picture and the screen's open findings, holds its answer
 to the first look (`scripts/check-first-look.sh`) and to the shot set it names, and
@@ -560,7 +546,7 @@ itself. `bash "$EV" local` answers whether it is on.
 
 ### Step 5.5 — Anti-orphan gates (#2486)
 
-PM-mandated 2026-05-24, sibling to `/agent-harness:claim`'s Step 4.5 (#2485). The PR is open but not yet merged. Three gates run here to refuse merges that would land UI without backing API, or UI without a live-render proof.
+PM-mandated 2026-05-24, The PR is open but not yet merged. Three gates run here to refuse merges that would land UI without backing API, or UI without a live-render proof.
 
 Failure releases nothing — the PR stays open — but exits with a named-failure error message so the dev-AI knows exactly what to add to the PR body / files before re-running `/agent-harness:finish`.
 
@@ -606,7 +592,7 @@ fi
 # phase-split with a feature flag wrapping the new UI.
 SPEC_HAS_API="no"
 # A route the work still NEEDS, never the "## Backend contract" heading:
-# /agent-harness:claim requires that heading on every screen ticket, so keying on it
+# every screen ticket carries that heading, so keying on it
 # refused every UI ticket whose contract is "None" or lists only EXISTS routes
 # (origin project, 2026-10-02).
 if printf '%s\n' "$ISSUE_BODY" | bash "$KIT_ROOT/scripts/spec-names-api.sh"; then
@@ -773,24 +759,7 @@ if [ "$PR_TOUCHES_UI" = "yes" ]; then
 fi
 
 # Gates 4 + 5 (the ui-gate verdict and its head) are switched off (the owner,
-# 2026-11-02): the driver's 3-voter review replaces the frontend gate.
-
-# Lockfile attestation cross-check. If the claim was made post-#2485,
-# `meta.json` will include `mockup_viewed` + `backend_contract_acknowledged`.
-# Both must be true at merge time. Older lockfiles (pre-#2485) lack the
-# fields; warn but allow merge so in-flight claims aren't trapped.
-if [ -n "$CLAIM" ]; then
-  MOCKUP_VIEWED=$(jq -r '.mockup_viewed // "missing"' <<<"$CLAIM")
-  BACKEND_ACK=$(jq -r '.backend_contract_acknowledged // "missing"' <<<"$CLAIM")
-  if [ "$MOCKUP_VIEWED" = "missing" ] || [ "$BACKEND_ACK" = "missing" ]; then
-    echo "⚠️  Claim predates the Step 4.5 gates — attestation fields absent. Allowing merge but flag the gap." >&2
-  elif [ "$MOCKUP_VIEWED" != "true" ] || [ "$BACKEND_ACK" != "true" ]; then
-    echo "❌ /agent-harness:finish REFUSED: claim attestation fields exist but are not both true." >&2
-    echo "   mockup_viewed=$MOCKUP_VIEWED backend_contract_acknowledged=$BACKEND_ACK" >&2
-    echo "   The dev-AI claimed via the post-#2485 /agent-harness:claim but skipped one of the gates. Re-claim properly." >&2
-    exit 1
-  fi
-fi
+# 2026-11-02): the code review replaces the frontend gate.
 
 # Build-chain attestation (#8636). Every other guardrail in this system is
 # structural — the CAS rejects the second claimant, the classifier blocks the
@@ -802,8 +771,8 @@ fi
 # feels like from the inside. So it stops being remembered and starts being
 # recorded.
 #
-# `design_source` is written by /agent-harness:claim Step 11 and says where the design came
-# from. `spec_usable` is written by Step 4's gate. Claiming the
+# `design_source` is written when the ticket is taken and says where the design came
+# from; `spec_usable` says the ticket was read and is complete. Claiming the
 # ticket body as your design when the gate found the body incomplete is a
 # contradiction the harness can see, so this is a cross-check rather than a
 # self-attestation.
@@ -834,7 +803,7 @@ if [ -n "$CLAIM" ]; then
     pre-cutover) : ;;
     missing)
       echo "❌ /agent-harness:finish REFUSED: the claim records no design_source." >&2
-      echo "   /agent-harness:claim Step 11 requires one of:" >&2
+      echo "   Set one when the ticket is taken:" >&2
       echo "     claim-lock.sh update $TICKET_KEY design_source=ticket-body" >&2
       echo "     claim-lock.sh update $TICKET_KEY design_source=brainstormed" >&2
       echo "     claim-lock.sh update $TICKET_KEY design_source=debugged" >&2
@@ -937,8 +906,8 @@ If the merge fails:
   date in turn", and stop. **Do not merge the integration branch in yourself**: that
   queues a full extra CI run and lands your PR ahead of the one the bot is landing, which
   then re-checks from zero. One PR was restarted three times that way in an afternoon.
-  When the bot's update merges, the claim reconciler sees the merged PR and closes the
-  ticket and releases the claim; `/agent-harness:release-stale` does it on demand.
+  When the bot's update merges, nothing closes the ticket for you: run Step 7 again to
+  close it and release the claim.
   `merge` → a real conflict: the drift-retry cycle below. `none` → not behind, or GitHub
   has not decided yet (UNKNOWN): read the PR again in a minute before doing anything.
 - **Anything else** → stop, paste gh output.
@@ -1087,8 +1056,6 @@ to its caller, and the caller pastes it.
 
 The ticket is shipped (Step 6.5 verified it). Single, flat path.
 
-**Epic-mode slice (#3572): skip 7a and 7d entirely** (unless the slice was an adopted child issue — then close just that child in 7d with a one-line merge note). The epic's claim and open issue survive until the runner's close-out (claim.md E6). Continue to Step 8.
-
 **7a. Release the claim** (lets the ticket be re-claimed for follow-ups or a PM re-open):
 
 ```bash
@@ -1195,8 +1162,8 @@ git worktree remove --force "$WORKTREE"
 # #789 — sweep any orphan worktrees left behind by previous /agent-harness:finish
 # runs that errored mid-cleanup, and every worktree whose PR merged or ticket
 # closed. Never removes a claimed, dirty, unpushed or in-use tree; cleans the idle
-# build caches of every worktree it keeps. The coordinator tick runs it too, for
-# the agents that die before reaching this step.
+# build caches of every worktree it keeps. No schedule runs it: a session
+# that dies before this step leaves its tree for the next sweep.
 # toolkit-env was sourced in Step 1 and MAIN_REPO is still exported.
 HARNESS_MAIN_REPO="$MAIN_REPO" bash "${CLAUDE_PLUGIN_ROOT}/scripts/sweep-orphan-worktrees.sh" --apply || true
 ```
@@ -1229,7 +1196,7 @@ Report:
 
 If the PR includes a `prisma/migrations/` change, flag it: *"Migration X will run on UAT when the review gate promotes this to the `uat` branch."*
 
-**Close with the sign-off banner** — always the last thing on screen, below everything above. Read `${CLAUDE_PLUGIN_ROOT}/shared/agent-signoff.md`. The scope is the one `/agent-harness:claim` wrote to `.session-label`; if that file is missing, resolve the ticket's `project:` or `area:` label and say you had to.
+**Close with the sign-off banner** — always the last thing on screen, below everything above. Read `${CLAUDE_PLUGIN_ROOT}/shared/agent-signoff.md`. The scope is the one in `.session-label`; if that file is missing, resolve the ticket's `project:` or `area:` label and say you had to.
 
 ```
 Status: Content Lab's drafts fix is merged; nothing else of mine is running.
@@ -1251,8 +1218,7 @@ Skip if the change is purely internal (refactor, dep bump, CI tweak, ops plumbin
 - Don't skip lint/typecheck/tests.
 - Don't push or merge directly to `develop` or `main`.
 - Don't merge a PR with conflicts.
-- Don't leave the claim in place after merge — EXCEPT an epic-mode slice (#3572), where the epic's claim is held until the final-slice close-out.
-- Don't close the epic, comment on it, or write `Closes #NNNN` from a slice finish — the runner's completion digest + close happen once, after the final AC walk.
+- Don't leave the claim in place after merge.
 - Don't `cd` to either main repo before pushing — push from the worktree.
 - Don't push or fast-forward the `uat` branch from `/agent-harness:finish` — that's the review gate's job (or `/push-to-uat` for a manual override).
 - Don't touch production (the `main` branch / production Railway services). Production is a separate deliberate step.

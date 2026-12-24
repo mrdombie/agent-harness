@@ -1,6 +1,6 @@
 ---
 name: project
-description: "Everything for one subject: the tickets, the order they get done in, who holds what, and how far through it actually is. Works on a programme or an area. Read-only — use /agent-harness:work <subject> to actually ship them. Usage: /agent-harness:project <programme> | /agent-harness:project <area> | /agent-harness:project (lists both)"
+description: "Everything for one subject: the tickets, the order they get done in, who holds what, and how far through it actually is. Works on a programme or an area. Read-only: builds start from the ready label (scripts/plain-start.sh <label>). Usage: /agent-harness:project <programme> | /agent-harness:project <area> | /agent-harness:project (lists both)"
 ---
 
 You are reporting on **one subject** — every ticket for it, wherever it lives on the board, in the
@@ -17,10 +17,8 @@ A subject is one of two things, and **which one changes Step 1 and Step 4**:
 |---|---|
 | `/agent-harness:project` | list programmes and areas, then stop |
 | `/agent-harness:project <subject>` | **read-only** status board (Steps 0–5). Takes nothing. |
-| `/agent-harness:work <subject>` | **work it** — a separate command that ships the tickets. This one only reports. |
+| `scripts/plain-start.sh <label>` | **build it** — starts a build for every ready ticket wearing the label. This command only reports. |
 
-`/agent-harness:queue` renders every area at once, one ticket-line each, and it buckets a ticket under its
-**first** `area:` label only — so a dual-tagged ticket appears under one of its two areas there.
 This command is the single-subject cut: full depth on one label, dependencies resolved, and it
 finds dual-tagged tickets correctly because it queries `--label` directly.
 
@@ -163,8 +161,8 @@ each looks like progress until you check:**
 
 | What you see | What it means | Fix |
 |---|---|---|
-| `$LBL_CLAIMED` (claimed), no live ref | zombie label — `/agent-harness:claim` won't hand it out and nobody is building it | `/agent-harness:release-stale` |
-| Live ref, ticket **closed** | shipped but the claim was never released — the ref blocks re-claiming | `/agent-harness:release` |
+| `$LBL_CLAIMED` (claimed), no live ref | zombie label — `plain-start.sh` won't start it and nobody is building it | `issue-status.sh set <N> "$LBL_READY"` |
+| Live ref, ticket **closed** | shipped but the claim was never released — the ref blocks re-claiming | `claim-lock.sh release <N> --force` |
 | Live ref, branch has commits, **no open PR** | the work exists and is reachable by nothing | open the PR |
 | Live ref, branch **behind the merged parent** | stacked PR auto-closed when its base was deleted | new PR against `develop` |
 
@@ -203,11 +201,6 @@ Build a dependency graph, do not just sort by priority.
    next, they are waiting on a human. Name what each waits on.
 
 ## Step 4 — the headline figure
-
-Under the headline, the programme's spawned spend so far, by ticket, from the run
-records (`usage-report.sh --by ticket`, filtered to the programme's ticket numbers).
-A window writes no run record, so this is a floor, and the line says so.
-
 
 **Effort-weighted either way, with the count beside it.** A ticket count treats an XL epic and a P3
 label rename as equal, which is how you get "23% done" on a programme whose single epic outweighs
@@ -297,7 +290,7 @@ Then, underneath it, the one section the run sheet does **not** absorb:
 
 ```
 ⚠️ NEEDS ATTENTION
-  #8016, #8017  closed and merged but still holding claim refs → /agent-harness:release
+  #8016, #8017  closed and merged but still holding claim refs → claim-lock.sh release <N> --force
   #9645         held by a claim with no PR → open one against the integration branch
   2 candidates found with no project: label → apply?
 ```

@@ -64,12 +64,11 @@ bash "$C" "$T/bare.sh" >/dev/null; [ "$?" = 1 ] && ok "a marker with no reason e
 # The reads this lesson moved, as they stood before it: each is flagged.
 ROOT="$(cd "$HERE/.." && pwd)"
 if git -C "$ROOT" cat-file -e 78f6d22 2>/dev/null; then
-  for f in scripts/coordinator-sheet.sh scripts/keep-fresh.sh scripts/merge-lane.sh scripts/critic-judge.sh scripts/follow-up.sh scripts/ci-evidence.sh; do
+  for f in scripts/critic-judge.sh scripts/ci-evidence.sh; do
     git -C "$ROOT" show "78f6d22:$f" > "$T/before-$(basename "$f")"
   done
   out=$(bash "$C" "$T"/before-*.sh)
-  for hit in 'before-coordinator-sheet.sh:99:' 'before-keep-fresh.sh:119:' 'before-merge-lane.sh:348:' 'before-critic-judge.sh:362:' \
-             'before-critic-judge.sh:374:' 'before-critic-judge.sh:281:' 'before-follow-up.sh:59:' 'before-ci-evidence.sh:231:'; do
+  for hit in 'before-critic-judge.sh:362:' 'before-critic-judge.sh:374:' 'before-critic-judge.sh:281:' 'before-ci-evidence.sh:231:'; do
     printf '%s\n' "$out" | grep -qF "$hit" && ok "the read it fixed is flagged as it was: ${hit#before-}" || bad "not flagged before the fix: $hit"
   done
 else

@@ -5,9 +5,8 @@
 #   Claims used to live in three places that disagreed: INDEX.tsv's status
 #   column, a claims/<n>.lock directory, and a $TMPDIR worktree. On 2026-08-07
 #   the count was 15 tickets marked claimed against 4 locks on disk and 34
-#   orphan worktrees. Eleven tickets were held by nothing at all — invisible to
-#   /claim, so never handed out again, and invisible to the sweeper, so never
-#   reclaimed.
+#   orphan worktrees. Eleven tickets were held by nothing at all — never handed
+#   out again, and invisible to the sweeper, so never reclaimed.
 #
 #   The obvious fix — make the GitHub assignee the lock — does not work on this
 #   repo. With one assignable user, two agents both run
@@ -142,7 +141,7 @@ legacy_lock_holder() {
 }
 
 # Build the claim record and park it in a parentless commit on the empty tree.
-# The commit is the lock's payload: everything the reconciler needs to decide
+# The commit is the lock's payload: everything a reader needs to decide
 # whether this claim is alive, without consulting any local state.
 make_claim_commit() {
   local issue="$1" branch="$2" worktree="$3" pid="$4" at="$5" empty_tree meta
@@ -160,14 +159,6 @@ make_claim_commit() {
 }
 
 read_claim() { git show -s --format=%B "$1" 2>/dev/null | sed '/^$/d' | tail -1; }
-
-# Kept locally because a finished or parked run has deleted the ref the spawner would read.
-note_run_worktree() { # <worktree>
-  [ -n "${CLAIM_RUN_ID:-}" ] && [ -n "${1:-}" ] && [ -n "${STATE_DIR:-}" ] || return 0
-  local f="$STATE_DIR/runs/$CLAIM_RUN_ID.worktrees"
-  mkdir -p "$STATE_DIR/runs" 2>/dev/null || return 0
-  grep -qxF -- "$1" "$f" 2>/dev/null || printf '%s\n' "$1" >> "$f" 2>/dev/null || true
-}
 
 sync_cache() {
   git fetch -q --prune "$REMOTE" "+$NS/*:$CACHE/*" 2>/dev/null || true
@@ -256,7 +247,6 @@ cmd_acquire() {
   for try in 1 2; do
     if out=$(git push --no-verify "$REMOTE" "$sha:$ref" --force-with-lease="$ref:" 2>&1); then
       printf 'acquired #%s\n' "$issue"
-      note_run_worktree "$worktree"
       poke_board
       return 0
     fi
@@ -316,8 +306,8 @@ cmd_release() {
   #
   # Releasing deleted the ref and nothing restored the label, so a released
   # ticket ended up carrying NO status at all: not claimed, and invisible to
-  # /claim, which only ever selects `status:ready`. It was neither held nor
-  # offered. 23 open issues were in that state when this was found — 9 of them
+  # plain-start.sh, which only ever selects the ready label. It was neither held
+  # nor offered. 23 open issues were in that state when this was found — 9 of them
   # #9335 batch children released during the 09:15 CI outage the same morning.
   #
   # Bookkeeping, not the lock: the ref is already gone, so a failure here must
@@ -481,9 +471,6 @@ cmd_update() {
   git push --no-verify "$REMOTE" "$new_sha:$NS/$issue" \
     --force-with-lease="$NS/$issue:$cur_sha" >/dev/null 2>&1 \
     || { printf 'update lost a race on #%s — re-read and retry\n' "$issue" >&2; return 10; }
-  # Only a claim this update tags as this run's: every agent on a host passes owns_claim.
-  [ "$(jq -r '.run_id // empty' <<<"$meta" 2>/dev/null || true)" = "${CLAIM_RUN_ID:-}" ] \
-    && note_run_worktree "$(jq -r '.worktree // empty' <<<"$meta" 2>/dev/null || true)"
   printf 'updated #%s\n' "$issue"
 }
 

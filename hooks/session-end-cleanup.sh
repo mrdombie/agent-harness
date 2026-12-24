@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 # Prune the worktree registrations whose directories are gone, when a session ends.
 #
-# The rest of what this hook did — kill `next dev` servers rooted in deleted directories
-# and delete their .next caches — is gone: the driver starts each builder's dev server in
-# a process group of its own and stops it when the step and the run end
-# (scripts/builder-dev.sh), and the run's exit removes the tree's caches and install
-# (spawn-claim.sh). Removing worktrees is scripts/sweep-orphan-worktrees.sh's job.
+# Dev servers and caches are not its job: scripts/stop-dev-servers.sh stops servers whose
+# worktree is gone, and scripts/sweep-orphan-worktrees.sh removes worktrees and caches.
 set -uo pipefail
 LOG=/tmp/claude-session-cleanup.log
 repo="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}"

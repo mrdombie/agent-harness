@@ -66,7 +66,7 @@ PUSH_RE="${CMD_START}${GIT_OPTS}[[:space:]]+push([[:space:]);&|\`]|$)"
 WTADD_RE="${CMD_START}${GIT_OPTS}[[:space:]]+worktree[[:space:]]+add[[:space:]].*-[bB][[:space:]].*[[:space:]]\"?[A-Za-z0-9_.-]+/"
 
 files() {
-  { find scripts hooks driver swarm briefs .husky -type f \( -name '*.sh' -o -path '.husky/*' -o -path 'driver/build-ticket' \) 2>/dev/null
+  { find scripts hooks swarm .husky -type f \( -name '*.sh' -o -path '.husky/*' \) 2>/dev/null
     find .github/workflows -type f \( -name '*.yml' -o -name '*.yaml' \) 2>/dev/null
     find skills shared agents rules .claude/skills .claude/commands -type f -name '*.md' 2>/dev/null
   } | grep -vE '(^|/)(test-[^/]*|[^/]*\.test\.sh)$|/(tests?|fixtures)/|/test-[^/]+/|/_/' | sort -u

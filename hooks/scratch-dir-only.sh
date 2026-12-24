@@ -7,8 +7,8 @@
 # so it changed the wrong worktree and the change reached a pushed branch. Seven
 # such scripts sat in /tmp that afternoon under names like ed.py and edit.py.
 #
-# ONLY A DRIVER STEP: the driver hands each step a directory of its own as TMPDIR and
-# HARNESS_SCRATCH_DIR (driver/ai-step.sh). A session without the variable (a person's
+# ONLY A BUILD'S SESSION: scripts/plain-build.sh hands each one its ticket's own directory
+# as TMPDIR and HARNESS_SCRATCH_DIR. A session without the variable (a person's
 # terminal, a PM window) is not judged at all. Reads are never judged.
 #
 # Refused, with the scratch directory named:

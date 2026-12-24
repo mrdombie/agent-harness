@@ -63,15 +63,15 @@ ok "every shipped hook is registered"
 
 
 echo "--- the guards fire under a clean HOME ---"
-# CLAIM_RUN_LOG is UNSET unless a case asks for it. This suite is itself often
-# run from inside a spawned claim, which exports it — so inheriting it silently
+# HARNESS_DRIVER_RUN is UNSET unless a case asks for it. This suite is itself often
+# run from inside a build, which exports it — so inheriting it silently
 # turned the "an interactive session is not refused" case into a second copy of
 # the case above it, and it reported the guard as broken when it was correct.
 bash_rc(){ printf '{"tool_input":{"command":%s}}' "$(jq -Rn --arg c "$1" '$c')" \
-             | HOME="$H" env -u CLAIM_RUN_LOG "${3:-IGNORE=1}" bash "$KIT/hooks/$2" >/dev/null 2>&1; echo $?; }
+             | HOME="$H" env -u HARNESS_DRIVER_RUN "${3:-IGNORE=1}" bash "$KIT/hooks/$2" >/dev/null 2>&1; echo $?; }
 [ "$(bash_rc "npx prettier --write src/" no-repo-wide-format.sh)" = 2 ] \
   && ok "no-repo-wide-format refuses a whole folder" || bad "no-repo-wide-format did not fire"
-[ "$(bash_rc "npm run typecheck" no-repo-wide-format.sh CLAIM_RUN_LOG=/tmp/f)" = 2 ] \
+[ "$(bash_rc "npm run typecheck" no-repo-wide-format.sh HARNESS_DRIVER_RUN=7:plain)" = 2 ] \
   && ok "an unattended agent is refused a whole-app typecheck" || bad "the whole-app typecheck was allowed"
 [ "$(bash_rc "npm run typecheck" no-repo-wide-format.sh)" = 0 ] \
   && ok "and an interactive session is not" || bad "an interactive whole-app typecheck was refused"
@@ -84,7 +84,7 @@ d=$(printf '{"tool_input":{"file_path":"%s/.claude/commands/brand-new.md","conte
 
 echo "--- the changed-only commands come from the project, not the kit ---"
 out=$(printf '{"tool_input":{"command":"npm run typecheck"}}' \
-      | HOME="$H" CLAIM_RUN_LOG=/tmp/f bash "$KIT/hooks/no-repo-wide-format.sh" 2>&1 >/dev/null)
+      | HOME="$H" HARNESS_DRIVER_RUN=7:plain bash "$KIT/hooks/no-repo-wide-format.sh" 2>&1 >/dev/null)
 printf '%s' "$out" | grep -q 'just check' \
   && ok "the refusal quotes gates.changed from the project's config" \
   || bad "the refusal did not read gates.changed"

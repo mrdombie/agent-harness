@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # fixture-path.test.sh — a suite whose read-back path comes back empty stops, and never touches the clone it runs from.
-# `git -C ""` is the current directory. trial2's worktree path came back empty and the
-# suite committed the operator's uncommitted work onto their branch and pointed their
-# hooks at an always-fail pre-push. Here the operator is a scratch repo, the suite is
-# the real trial2 run from a copy of this kit with start forced to cut no worktree.
+# `git -C ""` is the current directory. A suite's worktree path came back empty and it
+# committed the operator's uncommitted work onto their branch and pointed their hooks at
+# an always-fail pre-push. Here the operator is a scratch repo and the suite makes those
+# same writes to the path it read back.
 # Run: bash "$0"
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/tests/lib/suite.sh" || exit 1
@@ -31,7 +31,7 @@ r=$(held "$SB/root/a" ""); [ "$r" != 0 ] && ok "no root stops it" || bad "no roo
 r=$(held "$SB/root/a" "$SB/root"); [ "$r" = 0 ] && grep -q went-on "$SB/h.out" && ok "a path inside goes on" || bad "a path inside stopped: $(cat "$SB/h.out")"
 r=$(held "$SB/link/a" "$SB/root"); [ "$r" = 0 ] && ok "and so does one reached through a link to the root" || bad "a linked path inside stopped: $(cat "$SB/h.out")"
 
-echo "--- trial2 with no worktree from start: it stops, and the operator's clone is untouched ---"
+echo "--- a suite handed no worktree: it stops, and the operator's clone is untouched ---"
 OP="$SB/operator"
 git init -q -b work "$OP"
 printf 'committed\n' > "$OP/a.txt"
@@ -47,21 +47,28 @@ snap() { # the operator's clone, as the operator would check it
 }
 before=$(snap)
 
-mkdir -p "$SB/kit"
-(cd "$KIT" && tar -cf - --exclude=.git .) | (cd "$SB/kit" && tar -xf -)
-# Start finishes and records no worktree, as it did on the machine that measured it.
-cat >> "$SB/kit/driver/steps/start.sh" <<'SH'
-eval "__planted_real_$(declare -f driver_step_start)"
-driver_step_start() { [ "${1-}" = 407 ] && return 0; __planted_real_driver_step_start "$@"; }
+cat > "$SB/writer.test.sh" <<SH
+#!/usr/bin/env bash
+. "$KIT/tests/lib/suite.sh"
+WT=""                                  # the read-back found no worktree
+\${HOLD:-fixture_path} WT "$SB/root"
+echo x > "\${WT:-.}/z.txt"
+git -C "\$WT" config core.hooksPath /nonexistent
+git -C "\$WT" add -A; git -C "\$WT" -c user.email=t@t -c user.name=T commit -qm "the fixture's work"
+suite_end 0
 SH
-out=$(cd "$OP" && bash "$SB/kit/driver/tests/trial2.test.sh" 2>&1); rc=$?
-printf '%s\n' "$out" > "$SB/trial2.out"
-[ "$rc" != 0 ] && ok "trial2 fails (exit $rc)" || bad "trial2 passed with no worktree"
-grep -q 'refused: .* is empty' "$SB/trial2.out" && ok "and says the path came back empty" || bad "trial2 never refused the empty path; its tail: $(tail -5 "$SB/trial2.out")"
+out=$(cd "$OP" && bash "$SB/writer.test.sh" 2>&1); rc=$?
+printf '%s\n' "$out" > "$SB/writer.out"
+[ "$rc" != 0 ] && ok "it fails (exit $rc)" || bad "it passed with no worktree"
+grep -q 'refused: .* is empty' "$SB/writer.out" && ok "and says the path came back empty" || bad "it never refused the empty path: $(tail -5 "$SB/writer.out")"
 after=$(snap)
 [ "$(sed -n 1p <<<"$after")" = "$(sed -n 1p <<<"$before")" ] && ok "the operator's HEAD did not move" || bad "the operator's HEAD moved: $(git -C "$OP" log --oneline -3 | tr '\n' ' ')"
 [ "$(sed -n 2p <<<"$after")" = "<no hooksPath>" ] && ok "their hooks were not rewired" || bad "core.hooksPath is now $(sed -n 2p <<<"$after")"
 [ "$after" = "$before" ] && ok "their index, config and working tree are as they left them" || bad "the operator's clone changed: before [$before] after [$after]"
 [ -z "$(git -C "$OP" log --all --author='^T <' --format=%h)" ] && ok "and nothing was committed under the fixture's name" || bad "the fixture committed into the operator's clone"
+
+# Planted: the hold taken out, the same suite reaches the operator's clone.
+(cd "$OP" && HOLD=: bash "$SB/writer.test.sh" >/dev/null 2>&1)
+[ "$(snap)" != "$before" ] && ok "planted: without the hold the operator's clone is written" || bad "planted: the writes never reach the operator, so this proves nothing"
 
 suite_end "$fail"

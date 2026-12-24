@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # gh-open-prs-paged.test.sh — a GitHub read sized by the repo's growth is paged,
 # never fetched in one request. On 2026-10-19 `gh pr list --limit 200` with the
-# checks of 81 open PRs timed out (HTTP 504) every tick, so the coordinator spawned
-# nothing and the driver parked every ticket it started.
+# checks of 81 open PRs timed out (HTTP 504) on every read, so no ticket could start.
 # The forge here answers like GitHub did: a request for more than FAKE_GH_PRS_MAX
 # PRs at once is a 504.
 # Run: bash "$0"
@@ -101,9 +100,8 @@ jq '(.[0].baseRefName = "main")' "$FIX/prs.json" > "$FIX/p.json" && mv "$FIX/p.j
 want "develop's 80"                              "80" "$(bash -c '. "$1/gh-batch.sh"; gh_prs_paged number,baseRefName develop' _ "$HERE" | jq 'length')"
 
 echo "--- no script reads every open PR's checks or merge state in one gh pr list ---"
-# The sibling: merge-lane and claimable-issues made the same read. Continuation lines
-# are joined so a --json on the next line counts.
-heavy=$(cd "$HERE/.." && git ls-files '*.sh' 'driver/build-ticket' 2>/dev/null | grep -vE '(^|/)tests?/|\.test\.sh$' \
+# Continuation lines are joined so a --json on the next line counts.
+heavy=$(cd "$HERE/.." && git ls-files '*.sh' 2>/dev/null | grep -vE '(^|/)tests?/|\.test\.sh$' \
   | while IFS= read -r f; do
       awk -v f="$f" '{ line = line $0 } /\\$/ { sub(/\\$/, "", line); next }
         { if (line ~ /pr list/ && line !~ /--head/ && line ~ /statusCheckRollup|closingIssuesReferences|mergeable|mergeStateStatus/) print f ": " substr(line, 1, 120); line = "" }' "$f"

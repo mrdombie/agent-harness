@@ -4,11 +4,7 @@
 # WHY: macOS's dirhelper deletes files under $TMPDIR (/var/folders/…/T) that are
 # three days untouched, file by file, so a worktree there rots in place while
 # keeping its name. The origin project measured 54 of 103 claim worktrees with
-# no .git on 2026-09-27 and fixed it with this resolver — but the fix landed in
-# the project's own copy of /claim the day before that copy was retired in
-# favour of the kit's (#33), and the kit's copy never had it. A claim on
-# 2026-10-02 put its worktree back in $TMPDIR, and the project's dev server
-# refused to start there.
+# no .git on 2026-09-27.
 #
 # The function is read out of toolkit-env.sh itself, so this tests the shipped
 # text, with toolkit_cfg stubbed to the config each case needs.
@@ -66,10 +62,10 @@ echo "--- the refusal says what to do ---"
 msg=$(HARNESS_WORKTREE_ROOT=/tmp/wt toolkit_worktree_root 2>&1 >/dev/null)
 printf '%s' "$msg" | grep -q 'worktreeRoot' && ok "names the setting to change" || fail "refusal does not name worktreeRoot: $msg"
 
-echo "--- /claim takes its worktree from the resolver, never from TMPDIR ---"
-CLAIM="$(dirname "$ENV_SH")/../skills/claim/SKILL.md"
-grep -q 'WT_ROOT=$(toolkit_worktree_root)' "$CLAIM" && ok "claim Step 5 calls the resolver" || fail "claim Step 5 does not call toolkit_worktree_root"
-grep -nE 'WORKTREE=.*TMPDIR|TMP_BASE=' "$CLAIM" >/dev/null && fail "claim still builds a worktree path from TMPDIR" || ok "claim builds no worktree path from TMPDIR"
+echo "--- a build takes its worktree from the resolver, never from TMPDIR ---"
+BUILD="$(dirname "$ENV_SH")/plain-build.sh"
+grep -q 'WT="$(toolkit_worktree_root)/' "$BUILD" && ok "plain-build.sh calls the resolver" || fail "plain-build.sh does not call toolkit_worktree_root"
+grep -nE 'WT=.*TMPDIR' "$BUILD" >/dev/null && fail "a build's worktree path comes from TMPDIR" || ok "no worktree path comes from TMPDIR"
 
 echo
 echo "$PASS passed, $FAIL failed"

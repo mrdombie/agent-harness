@@ -10,8 +10,8 @@
 # stopped them when the ticket shipped. Measured on 2026-09-30: 16 servers up to
 # six days old, swap at 44 GB of 45, and one worktree holding three. Stopping the
 # ten oldest halved swap. So /finish stops its own worktree's servers, and the
-# sweep — run at the end of every reconcile — stops what a crashed or abandoned
-# window left.
+# sweep stops what a crashed or abandoned
+# window left. Nothing in the kit runs it on a timer: run it by hand or from a schedule.
 #
 # THE SWEEP STOPS A SERVER ONLY ON POSITIVE PROOF IT WAS ABANDONED, all of:
 #   1. its worktree's folder is named for a ticket — <branchPrefix><digits>-… —
@@ -23,7 +23,7 @@
 #   2. that ticket has no claim ref on origin, read with ls-remote — a read that
 #      fails stops nothing, and a local cache that happens to be empty cannot
 #      pass for "nothing is claimed". Or it is claimed and its holder is proved
-#      gone: the run has an .ended record, or its pid on this host is dead;
+#      gone: its pid on this host is dead;
 #   3. no shell, editor or agent session has its working directory in that
 #      worktree — somebody sitting there is somebody using it;
 #   4. the server is over the minimum age (default 2 hours).
@@ -68,7 +68,7 @@ age_sec() {
 
 real() { (cd "$1" 2>/dev/null && pwd -P) || printf '%s' "$1"; }   # /tmp and /private/tmp are one place
 # Every process's working directory, read ONCE: one lsof for the machine takes a
-# second, one per process takes half a minute, and this runs inside every /claim.
+# second, one per process takes half a minute.
 read_cwds() {
   if command -v lsof >/dev/null; then
     lsof -a -d cwd -Fpn 2>/dev/null | awk '/^p/{p=substr($0,2)} /^n/{print p "\t" substr($0,2)}'
@@ -120,7 +120,7 @@ stop_all() {
     fi
     echo "stopped $pid — $why ($root)"
   done
-  # One wait for the whole batch, not five seconds per server inside /claim.
+  # One wait for the whole batch, not five seconds per server.
   [ ${#stopped[@]} -gt 0 ] || return 0
   for _ in 1 2 3 4 5; do
     local left=0; for p in "${stopped[@]}"; do kill -0 "$p" 2>/dev/null && left=1; done
@@ -145,7 +145,6 @@ fi
 PREFIX="${STOP_DEV_BRANCH_PREFIX:-${BRANCH_PREFIX:-}}"
 [ -n "$PREFIX" ] || { echo "stop-dev-servers: no branch prefix — cannot tell a ticket worktree, stopping nothing"; exit 0; }
 . "$HERE/claim-proc.sh" || exit 0
-. "$HERE/claim-liveness.sh" || exit 0
 THIS_HOST=$(claim_host)
 STATE="${STOP_DEV_STATE_DIR:-${STATE_DIR:-}}"
 if [ -n "${STOP_DEV_CLAIMED+x}" ]; then
@@ -154,7 +153,7 @@ if [ -n "${STOP_DEV_CLAIMED+x}" ]; then
   # A fixture's claim list must never be judged against the machine's real claims.
   RECORDS="${STOP_DEV_CLAIM_RECORDS:-[]}"
 else
-  # Time-limited: this runs inside /claim, and a stalled network must not hang it.
+  # Time-limited: this runs inside a build, and a stalled network must not hang it.
   CLAIMED=$(perl -e 'alarm shift; exec @ARGV' 20 git -C "$MAIN_REPO" ls-remote origin 'refs/claims/*' 2>/dev/null) \
     || { echo "stop-dev-servers: the claims could not be read from origin — stopping nothing"; exit 0; }
   CLAIMED=$(printf '%s\n' "$CLAIMED" | sed -n 's#.*refs/claims/\([0-9][0-9]*\)$#\1#p')
@@ -202,17 +201,15 @@ records() {
 
 # 0 only on proof the holder is gone; a claim from another host or with no record keeps the server.
 holder_gone() { # <ticket>
-  local rec run host pid
+  local rec host pid
   records
   rec=$(jq -c --arg n "$1" '[.[] | select((.issue | tostring) == $n)][0] // empty' <<<"$RECORDS" 2>/dev/null)
   [ -n "$rec" ] || return 1
-  run=$(jq -r '.run_id // empty' <<<"$rec")
-  [ -n "$run" ] && [ -n "$STATE" ] && [ -f "$STATE/runs/$run.ended" ] && return 0
   host=$(jq -r '.host // empty' <<<"$rec"); pid=$(jq -r '.pid // empty' <<<"$rec")
   [ "$host" = "$THIS_HOST" ] || return 1
   case "$pid" in ''|null|*[!0-9]*) return 1 ;; esac
   if [ "$pid" != "${CLAIM_EXITED_PID:-}" ]; then claim_pid_alive "$pid" && return 1; fi
-  claim_run_fresh "$1" "$STATE" && return 1
+  plain_build_live "$STATE" "$1" && return 1
   return 0
 }
 
@@ -220,7 +217,7 @@ holder_gone() { # <ticket>
 # The sweep above stops Next servers only. A test run, a type check or a watcher
 # outlives its ticket just as well: on 2026-10-22 a `ci-tooling-scope/test.sh` sat
 # 12h29m at 95% of a core in a closed ticket's worktree, beside a 3-day tsc and a
-# 6-day vitest, all reparented to launchd — CPU the coordinator counts as taken.
+# 6-day vitest, all reparented to launchd — CPU a build could have used.
 #
 # A process is a stray when its cwd (or a path in its argv) is inside a worktree
 # under the project's worktree root (ticket folders only, as above) or the harness
@@ -233,13 +230,12 @@ holder_gone() { # <ticket>
 #     whose builders have neither) and only up to the max age, however
 #     alive its session is (the 12-hour test script was a VS Code session's
 #     subagent's). An agent session (`claude`) itself is never a stray;
-#   - it is older than STOP_DEV_STRAY_MIN_AGE (coordinator.strayMinAgeMin, 30 min);
-#   - its worktree has no live run (runs/<id>.worktrees, no .ended, pid alive) and,
-#     for a ticket folder, no live claim (the rule `holder_gone` applies above) and
-#     no fresh driver state;
+#   - it is older than STOP_DEV_STRAY_MIN_AGE (30 min);
+#   - its worktree has no live build (plain_build_trees) and, for a ticket folder, no
+#     live claim (the rule `holder_gone` applies above);
 #   - nobody sits there: no interactive or agent process has its cwd in it — or one
 #     does, the claim is gone, and the process is past STOP_DEV_STRAY_MAX_AGE
-#     (coordinator.strayMaxAgeMin, 3 h).
+#     (3 h).
 # A stray gets TERM, then KILL after STOP_DEV_STRAY_GRACE seconds. Next servers
 # and their launchers are left to the server sweep.
 if [ "$MODE" = strays ]; then
@@ -325,24 +321,17 @@ if [ "$MODE" = strays ]; then
 
   # Worktrees somebody sits in: a person's process or an agent session, never agent work.
   SEATED=$(awk -F'\t' '$1 == "I" || $1 == "A" { print $6 }' <<<"$ROWS" | sort -u)
-  # Worktrees a live run names. A run with no .ended whose pid is dead owns nothing.
+  # Worktrees a build running here names.
   LIVE_RUNS=""
-  if [ -n "$STATE" ] && [ -d "$STATE/runs" ]; then
-    for f in "$STATE"/runs/*.worktrees; do
-      [ -f "$f" ] || continue
-      rid="${f%.worktrees}"; [ -e "$rid.ended" ] && continue
-      pids=$(jq -r '[.pid, .child_pid] | map(select(. != null)) | .[]' "$rid.json" 2>/dev/null)
-      live=0; for p in $pids; do claim_pid_alive "$p" && live=1; done
-      [ "$live" = 1 ] || continue
-      while read -r w; do [ -n "$w" ] && LIVE_RUNS="$LIVE_RUNS$(real "$w")"$'\n'; done < "$f"
-    done
-  fi
+  while IFS=$'\t' read -r _ w; do
+    [ -n "$w" ] && LIVE_RUNS="$LIVE_RUNS$(real "$w")"$'\n'
+  done <<<"$([ -z "$STATE" ] || plain_build_trees "$STATE")"
   run_owns() { local w; while read -r w; do [ -n "$w" ] && { inside "$w" "$1" || inside "$1" "$w"; } && return 0; done <<<"$LIVE_RUNS"; return 1; }
-  # 0 when a live claim (or a fresh driver run) holds this ticket folder.
+  # 0 when a live claim or build holds this ticket folder.
   claim_holds() { # <worktree>
     local n base; base=$(basename "$1"); n=$(printf '%s' "${base#"$PREFIX"}" | sed -n 's/^\([0-9][0-9]*\)-.*/\1/p')
     [ -n "$n" ] || return 1
-    claim_run_fresh "$n" "$STATE" && return 0
+    plain_build_live "$STATE" "$n" && return 0
     grep -qx "$n" <<<"$CLAIMED" || return 1
     holder_gone "$n" && return 1
     return 0
@@ -358,7 +347,7 @@ if [ "$MODE" = strays ]; then
       # Agent work: a live claim or run keeps it up to the cap, nothing else does.
       if [ "$age" -ge "$STRAY_MAX" ]; then why="agent work past the $((STRAY_MAX / 60))-minute cap"
       elif run_owns "$wt" || { [ "$kind" = project ] && claim_holds "$wt"; }; then owned=$((owned+1)); continue
-      # Harness builders work there with no claim or run record, and one test run takes
+      # Harness builders work there with no claim or build record, and one test run takes
       # ~25 minutes under load: their work keeps to the cap, not the minimum age.
       elif [ "$kind" = harness ]; then harness=$((harness+1)); continue
       else why="agent work with no live claim or run on its worktree"; fi
@@ -397,8 +386,8 @@ servers | while read -r pid ppid age cwd; do
   tree="" n="" p="$cwd"
   while [ "$p" != / ] && [ -n "$p" ]; do
     base=$(basename "$p")
-    # /claim names the folder ${TICKET,,}-…, which carries the prefix only when
-    # the ticket was given with it: both sh-10576-… and 10576-… are ticket folders.
+    # A folder carries the prefix only when the ticket was given with it: both
+    # sh-10576-… and 10576-… are ticket folders.
     case "$base" in "$PREFIX"[0-9]*-*|[0-9]*-*)
       n=$(printf '%s' "${base#"$PREFIX"}" | sed -n 's/^\([0-9][0-9]*\)-.*/\1/p')
       [ -n "$n" ] && { tree="$p"; break; } ;;

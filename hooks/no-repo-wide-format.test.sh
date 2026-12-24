@@ -19,7 +19,7 @@ check(){ want=$1; shift; cmd=$1; shift; desc=$*
   else printf 'FAIL %-5s got %s — %s\n' "$want" "$got" "$desc"; fail=1; fi; }
 
 echo "--- formatter (always on) ---"
-unset CLAIM_RUN_LOG
+unset HARNESS_DRIVER_RUN
 check block 'npx prettier --write apps/'        'prettier over a folder'
 check block 'npx prettier --write .'            'prettier over the repo'
 check block "npx prettier --write 'src/**/*.ts'" 'prettier over a glob'
@@ -29,10 +29,10 @@ check allow 'npm run format:changed'            'the changed-only format script'
 check allow "echo 'npx prettier --write apps/'" 'the same words inside a string'
 
 echo "--- whole-app checks (unattended runs only) ---"
-export CLAIM_RUN_LOG=/tmp/fake.log
-check block 'npm run typecheck'                 'whole-app typecheck from a spawned agent'
-check block 'npm test'                          'the whole suite from a spawned agent'
-check block 'npm run lint'                      'whole-repo lint from a spawned agent'
+export HARNESS_DRIVER_RUN=7:plain
+check block 'npm run typecheck'                 'whole-app typecheck from a build'
+check block 'npm test'                          'the whole suite from a build'
+check block 'npm run lint'                      'whole-repo lint from a build'
 check allow 'npm run lint:changed'              'the changed-only lint is light and runs bare'
 
 echo "--- test and type-check runs go through the machine gate (unattended runs only) ---"
@@ -64,18 +64,18 @@ check block "cat <<EOF > /tmp/b.md && npm run test:changed${NL}body${NL}EOF" 'a 
 check allow "cat <<EOF${NL}ok${NL}npm run test:changed${NL}  EOF${NL}tsc${NL}EOF" 'an indented end word is still body'
 check allow 'npx tsc --version'                               'asking the compiler its version'
 check allow 'npm run typecheck:changed -- --plan'             'printing the plan compiles nothing'
-unset CLAIM_RUN_LOG
+unset HARNESS_DRIVER_RUN
 check allow 'npm run typecheck'                 'an interactive session is untouched'
 check allow 'npx vitest run src/a.test.ts'      'a person runs a test bare'
 check allow 'npm run typecheck:changed'         'a person runs the typecheck bare'
 
 echo "--- the message names the CONFIGURED commands ---"
 out=$( cd "$TMP"; printf '{"tool_input":{"command":"npm run typecheck"}}' \
-       | CLAIM_RUN_LOG=/tmp/f HARNESS_GATES_CHANGED='just check' bash "$H" 2>&1 >/dev/null )
+       | HARNESS_DRIVER_RUN=7:plain HARNESS_GATES_CHANGED='just check' bash "$H" 2>&1 >/dev/null )
 if printf '%s' "$out" | grep -q 'just check'; then echo "ok   the configured changed-only command is quoted back"
 else echo "FAIL the message ignored HARNESS_GATES_CHANGED"; fail=1; fi
 out=$( cd "$TMP"; printf '{"tool_input":{"command":"npm run test:changed"}}' \
-       | CLAIM_RUN_LOG=/tmp/f bash "$H" 2>&1 >/dev/null )
+       | HARNESS_DRIVER_RUN=7:plain bash "$H" 2>&1 >/dev/null )
 if printf '%s' "$out" | grep -q "$(cd "$D/.." && pwd)/scripts/machine-gate.sh"; then echo "ok   the refusal gives the gate's own path"
 else echo "FAIL the refusal did not name the gate: $out"; fail=1; fi
 

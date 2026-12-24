@@ -16,7 +16,7 @@
 #   swarm_load                        the 1-minute load average, a whole number
 #   swarm_cores                       logical cores
 #   Every reading prints NOTHING when it could not be taken. swarm_busy (the
-#   gate) reads that as idle 100 / load 0 / 4 cores; the coordinator as no room.
+#   gate) reads that as idle 100 / load 0 / 4 cores.
 #   swarm_free_mem_gb                 available memory in whole GB, less swap in use
 #                                     only while memory is tight; empty when unread
 #   swarm_free_mem_pct / swarm_swap_pct  available RAM / swap in use, in percent
@@ -113,7 +113,7 @@ _swarm_sample_idle() {
 }
 
 # Idle percent, or nothing when no sample could be taken. swarm_busy reads nothing
-# as 100 (the load backstop still holds); the coordinator reads it as no room.
+# as 100 (the load backstop still holds).
 swarm_cpu_idle() {
   if [ -n "${SWARM_IDLE_FILE:-}" ] && [ -f "$SWARM_IDLE_FILE" ]; then
     local f; f=$(head -1 "$SWARM_IDLE_FILE" 2>/dev/null); printf '%s' "${f%%.*}"; return

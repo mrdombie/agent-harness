@@ -4,33 +4,26 @@
 #
 #   harness.json:  "release": { "nonBlockingChecks": ["Design critic", "..."], "done": false }
 #
-# While release.done is not true, a red in a listed check is a WARNING: noted in the log
-# and once per head on the pull request, never a repair, a park, a fix round
-# count or a wait. The check still runs and reports. release.done true, an empty list or
+# While release.done is not true, a red in a listed check is a WARNING: never a
+# repair, a hold or a wait. The check still runs and reports. release.done true, an empty list or
 # no key: every check is what it was. A name matches a rollup entry's name, its context
 # (a commit status), or "<workflow> / <job>", ignoring case.
 #
 #   release_nonblocking_json [labels] → JSON array of the listed names, lowercased; [] when off
 #   release_check_nonblocking <name> [labels] → 0 when that check is listed and the switch is on
 #   CHECK_NEWEST_JQ                   → jq def `newest_runs`: each check's newest run only
-#   RELEASE_NB_JQ                     → CHECK_NEWEST_JQ, and jq defs: `release_nb($nb)` on a rollup entry is true
-#                                       when it is listed; `release_red` when it settled red
+#   RELEASE_NB_JQ                     → CHECK_NEWEST_JQ, and a jq def: `release_nb($nb)` on a rollup entry is true
+#                                       when it is listed
 #   release_blocking_required <json> [labels] → gates.requiredChecks less the listed checks
-#   release_warn_reds <rollup-json> [labels] → the listed checks whose newest run is red, ", "-joined
 #   [labels] is one ticket's or PR's labels, ","-joined (release_labels_of): an item that keeps
 #   the critic (review.judge.duringReleaseLabels, below) finds the critic's check not listed.
-#   release_warn_pr <pr> <head> <names> <log-fn> — the warning, logged and commented once per head
 #   release_merge_first               → 0 while release.mergeFirst is true and release.done is not
-#   release_review_priorities         → JSON array of the priorities the driver's review model runs
-#                                       for under merge first (release.reviewPriorities, ["P0","P1"])
 #
 # MERGE FIRST, FIX AFTER (the owner, 2026-10-22): "release": {"mergeFirst": true} is the one
 # switch for every gate that holds a change for a person or a picture until the release.
-# While it is on: no step adds the hold label; the review blocks on a Critical only, and
-# every Major and Minor becomes a follow-up ticket at the front of the queue (a Minor on a
-# screen goes on its polish list); only a screen:new or screen:redesign ticket owes a
-# picture; nothing waits for CI's shots or picture parity; and the design critic and the
-# picture check warn like a listed check. Real gates (typecheck, lint, tests) still block.
+# While it is on, nothing puts the hold label on or waits for CI's shots, and the design
+# critic and the picture check warn like a listed check. Real gates (typecheck, lint,
+# tests) still block.
 # Off, or release.done true: every gate is what it was.
 
 # CHECK_NEWEST_JQ — `newest_runs` on a rollup array: one entry per check, its NEWEST run.
@@ -43,15 +36,13 @@ CHECK_NEWEST_JQ='def newest_runs: [ .[]? | select(type == "object") ]
 
 RELEASE_NB_JQ="$CHECK_NEWEST_JQ"'def release_nb($nb): ((.name // .context // "") | ascii_downcase) as $n
   | (((.workflowName // "") + " / " + (.name // "")) | ascii_downcase) as $w
-  | any($nb[]; . == $n or . == $w);
-def release_red: (.conclusion // .state // "") | test("FAILURE|ERROR|TIMED_OUT|CANCELLED|ACTION_REQUIRED|STARTUP_FAILURE");'
+  | any($nb[]; . == $n or . == $w);'
 
 # _release_cfg — the file the release block is read from: the trunk's harness.json as
-# origin has it now, when that carries a release block; else the run's own config.
-# A run snapshots its config when it starts and a coordinator pins a copy, so a switch
-# flipped on the trunk mid-run reached neither: a repair begun before mergeFirst landed
-# still parked a signed-off screen's Major for the owner. The trunk ref is fetched at
-# most every HARNESS_RELEASE_FETCH_SECS (default 120) per clone.
+# origin has it now, when that carries a release block; else the caller's own
+# config. A build's worktree carries the config of the day it was cut, so a switch flipped
+# on the trunk since is seen only by asking the trunk. The trunk ref is fetched at most
+# every HARNESS_RELEASE_FETCH_SECS (default 120) per clone.
 _release_cfg() {
   local repo="${MAIN_REPO:-}" br="${INTEGRATION_BRANCH:-}" blob f stamp now was
   if [ -n "$repo" ] && [ -n "$br" ] && git -C "$repo" remote get-url origin >/dev/null 2>&1; then
@@ -120,24 +111,12 @@ release_evidence_waived() {
 }
 RELEASE_EVIDENCE_NOTE="shots follow when the workflow recovers"
 
-# release_review_priorities — under merge first the driver's review model runs only for a
-# ticket at one of these priorities; any other ships on CI. Read live, like the switch. A
-# value that is not a list of strings is the default.
-release_review_priorities() {
-  local cfg out=""; cfg=$(_release_cfg)
-  [ -n "$cfg" ] && [ -f "$cfg" ] \
-    && out=$(jq -c '(.release.reviewPriorities // null) | if type == "array" and all(.[]; type == "string") then . else empty end' "$cfg" 2>/dev/null)
-  printf '%s' "${out:-[\"P0\",\"P1\"]}"
-}
-
 # THE DESIGN CRITIC IS OFF UNTIL THE RELEASE (the owner, 2026-10-22: "anything after
 # release … turn it off"). While its check (review.judge.context) is listed here and the
 # release is not done, nothing calls the critic model, files its findings, hands them
-# to a step or asks about them: the sweep, a judge run, the driver's facts, fix and
-# review lists, the healing brief and the owner channel all ask this one predicate,
-# read live (_release_cfg). review.judge.duringRelease true keeps it running.
+# to a build or asks about them: the sweep, a judge run, screen-findings.sh and the
+# owner channel all ask this one predicate, read live (_release_cfg). review.judge.duringRelease true keeps it running.
 #   release_critic_paused [labels] → 0 while it is off (for the item with those labels)
-#   RELEASE_CRITIC_ID_RE   → a finding id that is the critic's ("critic-…"), any case
 #
 # KEPT FOR LISTED WORK. review.judge.duringReleaseLabels (["label", …], default none): while
 # the pause holds, a ticket or PR carrying one of them keeps the critic, run and blocking.
@@ -152,7 +131,6 @@ release_review_priorities() {
 #   release_critic_required <labels>  → ["<critic check>"] when kept, else []: a
 #                                       check the merge gate counts as required for that item
 RELEASE_CRITIC_OFF="design critic: off until the release"
-RELEASE_CRITIC_ID_RE='^critic[-_:]'
 RELEASE_LABELS_UNREAD='(unreadable)'
 _release_critic_ctx() {
   local ctx; ctx=$(jq -r '.review.judge.context // empty' "${HARNESS_CFG:-/dev/null}" 2>/dev/null)
@@ -214,32 +192,4 @@ release_blocking_required() {
   printf '%s' "${1:-[]}" | jq -c --argjson nb "$(release_nonblocking_json "${2:-}")" \
     'if type == "array" then map(select(type != "string" or ((ascii_downcase) as $r | any($nb[]; . == $r) | not))) else . end' 2>/dev/null \
     || printf '%s' "${1:-[]}"
-}
-
-release_warn_reds() { # <rollup json array> [labels-csv]
-  printf '%s' "${1:-[]}" | jq -r --argjson nb "$(release_nonblocking_json "${2:-}")" "$RELEASE_NB_JQ"'
-    [ newest_runs | .[]
-      | select(release_nb($nb)) | select(release_red) | (.name // .context // "?") ] | unique | join(", ")' 2>/dev/null
-}
-
-# release_warn_pr <pr> <head> <names> <log-fn> — once per pull request, head and set of
-# names: a line through <log-fn>, and a comment on the pull request. RELEASE_WARN_DRY=1
-# says what it would post and records nothing.
-release_warn_pr() {
-  local pr="$1" head="$2" names="$3" logf="${4:-echo}" ledger key body
-  [ -n "$pr" ] && [ -n "$names" ] || return 0
-  ledger="${RELEASE_WARN_LEDGER:-${STATE_DIR:-${TMPDIR:-/tmp}}/swarm/release-warnings.tsv}"
-  key="$pr	$head	$names"
-  grep -qxF -- "$key" "$ledger" 2>/dev/null && return 0
-  "$logf" "warning, not blocking: PR #$pr is red on $names at ${head:0:9} — listed in release.nonBlockingChecks, so no repair, park or heal count"
-  [ "${RELEASE_WARN_DRY:-0}" = 1 ] && return 0
-  body="**Warning, not blocking:** $names failed on \`${head:0:9}\`. Until the release these checks report but do not block (\`release.nonBlockingChecks\` in harness.json): nothing is sent to repair them, and they do not count this pull request as red. Read the check for what it found.
-
-<!-- harness:machine -->"
-  local ghf=gh; type swarm_gh >/dev/null 2>&1 && ghf=swarm_gh
-  if "$ghf" api "repos/${REPO_SLUG:?}/issues/$pr/comments" -X POST -f body="$body" >/dev/null 2>&1; then
-    mkdir -p "$(dirname "$ledger")" 2>/dev/null
-    printf '%s\n' "$key" >> "$ledger"
-  fi
-  return 0
 }

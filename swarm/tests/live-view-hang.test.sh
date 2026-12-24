@@ -11,18 +11,16 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/fixture.sh"
 swarm_fixture
-on_exit_keep_status 'for p in $(cat "$FIX"/hold-pids "$FIX"/hold-kids 2>/dev/null); do kill -9 "$p" 2>/dev/null; done; rm -rf "$FIX"'
+on_exit_keep_status 'fix_stop_builds; for p in $(cat "$FIX"/hold-pids "$FIX"/hold-kids 2>/dev/null); do kill -9 "$p" 2>/dev/null; done; rm -rf "$FIX"'
 command -v node >/dev/null 2>&1 || { suite_skip "SKIP live-view-hang: node is not on PATH"; }
 LV="$HERE/../live-view"
 
-printf '{"run_id":"claim-501-a","ticket":"501","child_pid":%s,"started_at":"%s","log":"%s"}\n' \
-  "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$STATE/logs/claim-501.log" > "$STATE/runs/claim-501-a.json"
-: > "$STATE/logs/claim-501.log"
+fix_building 501
 
 # serve <live-view dir> <requests> <gap-ms> [enospc] — one line per request: its status
 # and how many live rows it carried, or "none" when it did not answer within 3 s.
 serve() {
-  SWARM_RUNS_DIR="$STATE/runs" SWARM_REPO=acme/widgets SWARM_TITLES="$FIX/titles.json" SWARM_GH="$BIN/gh" \
+  SWARM_REPO=acme/widgets SWARM_TITLES="$FIX/titles.json" SWARM_GH="$BIN/gh" \
   SWARM_PROGRESS_CACHE="$FIX/progress.json" SWARM_BOARD_FILE="$FIX/board.json" SWARM_TREND_FILE="$FIX/trend.json" \
   SWARM_PLAIN_TITLES="$FIX/plain.json" SWARM_SERVER_MJS="$1/server.mjs" N="$2" GAP="$3" ENOSPC="${4:-}" \
   node --input-type=module -e "
@@ -71,45 +69,44 @@ out=$(SWARM_PROGRESS_SYNC=1 serve "$P" 3 100 enospc)
 [ "$(printf '%s' "$out" | paste -sd'|' -)" != "200 1|200 1|200 1" ] && ok "planted: the write unguarded → the page fails → red" \
   || bad "planted: the write unguarded and the page still answered → the test cannot see it"
 
-echo "--- a refresh whose child never lets go is killed at its deadline, and runs one at a time ---"
-# The hold script leaves a grandchild holding its stdout: execFile's own timeout
+echo "--- a refresh whose child never lets go is killed at its deadline ---"
+# The claim list leaves a grandchild holding its stdout: execFile's own timeout
 # kills the script and its callback still never comes.
-cat > "$BIN/stuck-hold" <<'SH'
+cat > "$BIN/stuck-claims" <<'SH'
 #!/usr/bin/env bash
 echo $$ >> "$FIX/hold-pids"
 sleep 600 &
 echo $! >> "$FIX/hold-kids"
 wait
 SH
-chmod +x "$BIN/stuck-hold"
-stuck() { # <live-view dir> — "<starts> <first grandchild alive: 1|0> <answers>"
+chmod +x "$BIN/stuck-claims"
+stuck() { # <live-view dir> — "<first grandchild alive: 1|0> <answers>"
   : > "$FIX/hold-pids"; : > "$FIX/hold-kids"
-  local out first
-  out=$(SWARM_HOLD_SCRIPT="$BIN/stuck-hold" SWARM_HOLD_MS=100 SWARM_REFRESH_TIMEOUT_MS=1000 serve "$1" 14 250)
+  rm -f "$STATE/swarm/claims.json"
+  local out first p
+  out=$(SWARM_CLAIM_LOCK="$BIN/stuck-claims" SWARM_REFRESH_TIMEOUT_MS=1000 serve "$1" 14 250)
   first=$(head -1 "$FIX/hold-kids")
-  if [ -n "$first" ] && kill -0 "$first" 2>/dev/null; then first=1; else first=0; fi
-  printf '%s %s %s' "$(grep -c . "$FIX/hold-pids")" "$first" "$(printf '%s\n' "$out" | grep -c '^200')"
+  if [ -n "$first" ] && kill -0 "$first" 2>/dev/null; then first=1; elif [ -n "$first" ]; then first=0; else first=never-started; fi
+  printf '%s %s' "$first" "$(printf '%s\n' "$out" | grep -c '^200')"
   for p in $(cat "$FIX"/hold-pids "$FIX"/hold-kids); do kill -9 "$p" 2>/dev/null; done
 }
-read -r starts first answers <<<"$(stuck "$LV")"
+read -r first answers <<<"$(stuck "$LV")"
 want "every request answered"                        14 "$answers"
-want "the first child's grandchild is gone"          0 "$first"
-[ "${starts:-99}" -le 6 ] && ok "one at a time: $starts starts in 3.5 s at a 1 s deadline" \
-  || bad "one at a time — $starts starts in 3.5 s at a 1 s deadline"
-# Plant: execFile back, its own timeout, no in-flight flag — the code as it was.
+want "the child's grandchild is gone"                0 "$first"
+# Plant: execFile back, with its own timeout — the code as it was.
 P2="$FIX/lv-plant2"; mkdir -p "$P2"; cp "$LV"/*.mjs "$LV"/index.html "$P2/"
 python3 - "$P2/server.mjs" <<'PY' || bad "plant 2 did not land"
 import sys
 p = sys.argv[1]; s = open(p).read()
-a = "  holding = true\n  runChild('hold', BASH, [HOLD_SCRIPT], { timeout: 20_000 }, (err, out) => { holding = false; if (!err) take(out) })"
+a = "  runChild('claims', CLAIM_LOCK, ['list', '--json'], { timeout: CLAIMS_TIMEOUT_MS, env }, (err, out) => {"
 if s.count(a) != 1: sys.exit(1)
 i = "import { execFileSync, spawn } from 'node:child_process'"
 if s.count(i) != 1: sys.exit(1)
 s = s.replace(i, "import { execFile, execFileSync, spawn } from 'node:child_process'")
-open(p, "w").write(s.replace(a, "  execFile(BASH, [HOLD_SCRIPT], { timeout: 1000 }, (err, out) => { if (!err) take(out) })"))
+open(p, "w").write(s.replace(a, "  execFile(CLAIM_LOCK, ['list', '--json'], { timeout: 1000, env }, (err, out) => {"))
 PY
-read -r starts first answers <<<"$(stuck "$P2")"
-{ [ "$first" = 1 ] || [ "${starts:-0}" -gt 6 ]; } && ok "planted: execFile's own timeout → grandchild kept ($first), $starts starts → red" \
-  || bad "planted: the old refresh and the test still passed ($starts starts, grandchild $first)"
+read -r first answers <<<"$(stuck "$P2")"
+[ "$first" = 1 ] && ok "planted: execFile's own timeout → the grandchild is still there → red" \
+  || bad "planted: the old refresh and the test still passed (grandchild $first)"
 
 suite_end "$FAILED"

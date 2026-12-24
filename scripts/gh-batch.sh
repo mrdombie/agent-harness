@@ -12,16 +12,12 @@
 #   gh_backoff_search_active        the same for the search bucket alone: only search
 #                                   calls (_gh_is_search) wait on it
 #   gh_backoff_reason               "<kind>: <GitHub's refusal text>" of the one that holds
-#   gh_backoff_wait [max-sec]       sleeps out a backoff ending within max-sec (300);
-#                                   1 at once when one holds longer
 #   gh_issues_batch <n…>            {"<n>": {number,state,title,updatedAt,labels:[name…]}}
 #                                   plus milestone (its title) when it has one,
 #                                   for every number GitHub resolved, in one
 #                                   GraphQL request per 50; exit 1 when a request
 #                                   came back with no data at all. GH_BATCH_BODY=1
 #                                   adds each body (a polish list's items)
-#   gh_prs_by_head_batch <branch…>  {"<branch>": [{number,state}…]}, newest
-#                                   first, same shape and exit as above
 #   gh_pr_commits_batch <n…>        {"<n>": {headRefOid, commits:[{oid,message,files,
 #                                   parents,parentOids}…]}}, the newest 50 commits, oldest
 #                                   first, five PRs a request; files is null when
@@ -32,13 +28,11 @@
 #                                   GH_PRS_PAGE (50) a request; exit 1 on any failed page
 #   gh_allowance_read / _low        what is left of the hourly allowance (free reads);
 #                                   _low holds below GH_ALLOWANCE_LOW_PCT (10)
-#   gh_limit_why                    the rate limit and its reset, as a sentence
 #   gh_budget_read / _low           REST and GraphQL left on THIS token, from one free
 #                                   `gh api rate_limit` kept GH_BUDGET_CACHE_SEC (60);
 #                                   _low holds while either is under GH_ALLOWANCE_LOW_PCT
 #   gh_budget_gate <gh args…>       what gh_call asks first: under the low mark a read
-#                                   that is not essential (GH_ESSENTIAL=1, or a caller in
-#                                   GH_ESSENTIAL_CALLERS) sleeps to the reset when that is
+#                                   that is not essential (GH_ESSENTIAL=1) sleeps to the reset when that is
 #                                   within GH_BUDGET_WAIT_MAX_SEC (900), else exit GH_WAIT
 #                                   (75). Writes always go through.
 #   GH_WAIT (75)                    gh_call's exit for "GitHub's rate limit: wait and ask
@@ -54,11 +48,11 @@
 #                                   GH_READ_MISSING (68), silently, for a caller
 #                                   asking whether a thing exists.
 #
-# Why: on 2026-10-16 a coordinator tick made 101 gh calls (59 of them one
+# Why: on 2026-10-16 one pass over the queue made 101 gh calls (59 of them one
 # `gh issue view` per queued ticket) and its housekeeping 89 more, all on the
 # token every builder and session shares. GitHub's secondary limits (requests
 # and points per minute, not the hourly quota) then refused that token for
-# everyone, and the tick, unable to read the open PRs, started nothing.
+# everyone, and nothing could start.
 #
 # Seams: SWARM_GH (the gh binary, default gh), SWARM_NOW (the clock),
 # GH_BACKOFF_FILE (default $STATE_DIR/swarm/gh-backoff); GH_PRS_FILE, GH_CALLS_FILE
@@ -85,16 +79,6 @@ gh_backoff_active() {
 gh_backoff_reason() {
   gh_backoff_active >/dev/null || return 1
   awk -F'\t' 'NR == 1 && $4 != "" { printf "%s: %s", $4, $5; f = 1 } END { exit !f }' "$(gh_backoff_file)" 2>/dev/null
-}
-
-# gh_backoff_wait [max-sec] — sleeps until a backoff ending within max-sec is over: 0
-# when none holds or it waited, 1 at once when the one that holds runs longer.
-gh_backoff_wait() {
-  local until left
-  until=$(gh_backoff_active) || return 0
-  left=$(( until - $(gh_batch_now) ))
-  [ "$left" -le "${1:-${GH_BACKOFF_WAIT_MAX_SEC:-300}}" ] || return 1
-  sleep $(( left + 1 ))
 }
 
 # The search bucket (30 a minute) is GitHub's own, apart from REST and GraphQL: a host
@@ -206,8 +190,7 @@ gh_backoff_note() {
 
 # ---- who spends the allowance ------------------------------------------------
 # One line per call that reached GitHub: <epoch> \t <caller> \t <verb>. The caller
-# is GH_CALLER when a parent set it (the tick sets it for everything it runs),
-# else the script's own name.
+# is GH_CALLER when a parent set it, else the script's own name.
 gh_calls_file() { printf '%s' "${GH_CALLS_FILE:-$(dirname "$(gh_backoff_file)")/gh-calls.log}"; }
 gh_calls_note() { # <args…>
   local f verb; f=$(gh_calls_file)
@@ -253,7 +236,7 @@ gh_calls_tally() {
 }
 # Keeps the last two hours, so the tally stays a cheap read. A row that does not open
 # with an epoch is dropped: compared as text it outlived every trim (7,201 of 9,765
-# rows on 2026-11-11, counted in each tick's "last hour" under no caller).
+# rows on 2026-11-11, counted in the "last hour" under no caller).
 gh_calls_trim() {
   local f; f=$(gh_calls_file); [ -s "$f" ] || return 0
   awk -F'\t' -v s="$(( $(gh_batch_now) - 7200 ))" '$1 ~ /^[0-9]+$/ && $1 + 0 >= s + 0' "$f" > "$f.$$" 2>/dev/null && mv -f "$f.$$" "$f"
@@ -284,62 +267,34 @@ gh_allowance_read() {
   printf '%s' "$rows"
 }
 
-# Every host on the account spends the one token's allowance: the other hosts'
-# readings ride on their heartbeats, kept in the coordinator's fleet file.
-gh_allowance_fleet_file() { printf '%s' "${GH_FLEET_FILE:-${COORDINATOR_DIR:-${STATE_DIR:-${HARNESS_STATE_DIR:-/tmp}}/coordinator}/fleet.json}"; }
-
-# gh_allowance_rows — <resource> \t <remaining> \t <limit> \t <reset-epoch> \t <host>, one row a
-# resource: the freshest of this host's reading and every host's heartbeat. Inside one
-# hourly window what is left only falls, so the lowest of the newest window is the newest.
+# gh_allowance_rows — <resource> \t <remaining> \t <limit> \t <reset-epoch>, one row a resource
+# whose reset is still ahead, from the last reading.
 gh_allowance_rows() {
-  { awk -F'\t' 'NF >= 4 { print $1 "\t" $2 "\t" $3 "\t" $4 "\there" }' "$(gh_allowance_file)" 2>/dev/null
-    jq -r '.hosts[]? | (.host // "?") as $h | (.gh // [])[]?
-           | select((.remaining | type) == "number" and (.limit | type) == "number" and (.reset | type) == "number")
-           | "\(.resource)\t\(.remaining)\t\(.limit)\t\(.reset)\t\($h)"' "$(gh_allowance_fleet_file)" 2>/dev/null
-    true   # no fleet file is no reading, never a failure: callers run under pipefail
-  } | awk -F'\t' -v now="$(gh_batch_now)" '
-    $4 + 0 > now + 0 { n++; K[n] = $1; L[n] = $0; Rm[n] = $2 + 0; Rs[n] = $4 + 0; if (Rs[n] > top[$1]) top[$1] = Rs[n] }
-    END { for (i = 1; i <= n; i++) { k = K[i]
-            if (Rs[i] >= top[k] - 300 && (!(k in best) || Rm[i] < best[k])) { best[k] = Rm[i]; row[k] = L[i] } }
-          for (k in row) print row[k] }'
+  # No reading yet is no rows, never a failure: callers run under pipefail.
+  { cat "$(gh_allowance_file)" 2>/dev/null; true; } | awk -F'\t' -v now="$(gh_batch_now)" 'NF >= 4 && $4 + 0 > now + 0'
 }
 
-# _gh_allowance_short <resource> — 0 while that resource is under the low mark on any host.
+# _gh_allowance_short <resource> — 0 while that resource is under the low mark.
 _gh_allowance_short() {
   gh_allowance_rows | awk -F'\t' -v r="$1" -v p="$GH_ALLOWANCE_LOW_PCT" '$1 == r && $3 + 0 > 0 && $2 * 100 < $3 * p { f = 1 } END { exit !f }'
 }
 
 # gh_allowance_low — 0 while a resource is under GH_ALLOWANCE_LOW_PCT of its limit
-# and its reset is still ahead, by the freshest reading on any host (gh_allowance_rows);
-# prints <resource> \t <remaining> \t <limit> \t <reset-epoch> \t <host it was read on>.
+# and its reset is still ahead, by the last reading (gh_allowance_rows); prints
+# <resource> \t <remaining> \t <limit> \t <reset-epoch>.
 gh_allowance_low() {
   gh_allowance_rows | awk -F'\t' -v p="$GH_ALLOWANCE_LOW_PCT" '
     $3 + 0 > 0 && $2 * 100 < $3 * p { if (!found || $2 / $3 < best) { best = $2 / $3; row = $0; found = 1 } }
     END { if (found) { print row; exit 0 } exit 1 }'
 }
 
-# gh_limit_why — one sentence naming the rate limit and its reset, when that is why GitHub is refusing.
-gh_limit_why() {
-  local row until
-  if row=$(gh_allowance_low); then
-    printf "GitHub's hourly API allowance is spent: %s %s of %s left until %s%s" "$(cut -f1 <<<"$row" | sed 's/graphql/GraphQL/; s/core/REST/')" \
-      "$(cut -f2 <<<"$row")" "$(cut -f3 <<<"$row")" "$(gh_batch_clock "$(cut -f4 <<<"$row")")" \
-      "$(h=$(cut -f5 <<<"$row"); [ -z "$h" ] || [ "$h" = here ] || printf ', as %s read it' "$h")"
-    return 0
-  fi
-  if until=$(gh_backoff_active); then
-    printf 'GitHub is rate-limiting this token until %s%s' "$(gh_batch_clock "$until")" \
-      "$(r=$(gh_backoff_reason) && printf ' (%s)' "$r")"; return 0
-  fi
-  return 1
-}
 gh_batch_clock() { date -u -r "$1" +%H:%MZ 2>/dev/null || date -u -d "@$1" +%H:%MZ 2>/dev/null; }
 
 # ---- the budget every call asks first ----------------------------------------
 # ONE TOKEN, TWO HOURLY ALLOWANCES (REST "core" and GraphQL), EVERY HOST AND SESSION ON
 # IT. On 2026-11-11 REST ran at 82 requests a minute (4,920 an hour of 5,000) and every
 # reader went blind for the end of each hour. Under the low mark a read that is not
-# essential waits for the reset; the coordinator's own reads and every write go through.
+# essential (GH_ESSENTIAL=1) waits for the reset; every write goes through.
 GH_WAIT=75
 # gh_token_key — names the token a reading belongs to without holding it: `login` for
 # gh's own stored login, else a checksum of the token's last six characters. A machine
@@ -381,8 +336,8 @@ gh_budget_read() {
 
 # gh_budget_low — 0, printing the shortest row, while REST or GraphQL is under
 # GH_ALLOWANCE_LOW_PCT on this token with its reset still ahead. This token's own reading
-# alone decides: the fleet's readings (gh_allowance_low) are not kept per token, and one
-# read on another token must not hold this one's readers. A reading GitHub could not
+# alone decides: gh_allowance_low's reading is not kept per token, and one read on another
+# token must not hold this one's readers. A reading GitHub could not
 # give is not low.
 gh_budget_low() {
   local rows
@@ -421,17 +376,11 @@ _gh_is_read() {
   return 1
 }
 
-_gh_essential() {
-  [ "${GH_ESSENTIAL:-0}" = 1 ] && return 0
-  case " ${GH_ESSENTIAL_CALLERS-coordinator-tick} " in *" ${GH_CALLER:-$(basename "${0:-?}" .sh)} "*) return 0 ;; esac
-  return 1
-}
-
 # gh_budget_gate <gh args…> — 0 to go on. Under the low mark, a read that is not essential
 # sleeps to the reset when that is within GH_BUDGET_WAIT_MAX_SEC (900) and then goes on;
 # when the reset is further off it is refused with GH_WAIT. One line on stderr either way.
 gh_budget_gate() {
-  _gh_essential && return 0
+  [ "${GH_ESSENTIAL:-0}" = 1 ] && return 0
   _gh_is_read "$@" || return 0
   local row left max what
   row=$(gh_budget_low 2>/dev/null) || return 0
@@ -448,24 +397,6 @@ gh_budget_gate() {
   return 0
 }
 
-# gh_budget_wait [max-sec] — sleeps while the budget is low: to the reset, or max-sec
-# (GH_BUDGET_WAIT_MAX_SEC) when that is sooner. 0 when it slept, 1 when nothing is low.
-gh_budget_wait() {
-  local row left max="${1:-${GH_BUDGET_WAIT_MAX_SEC:-900}}"
-  row=$(gh_budget_low 2>/dev/null) || return 1
-  left=$(( $(printf '%s' "$row" | cut -f4) - $(gh_batch_now) + 1 )); [ "$left" -ge 1 ] || return 1
-  [ "$left" -le "$max" ] || left=$max
-  sleep "$left"
-  rm -f "$(gh_budget_file)" 2>/dev/null
-  return 0
-}
-
-# gh_budget_used — "REST 4920 of 5000, GraphQL 792 of 5000" used this hour on this token.
-gh_budget_used() {
-  local rows; rows=$(gh_budget_read 2>/dev/null) || return 1
-  printf '%s\n' "$rows" | sort | awk -F'\t' '{ printf "%s%s %d of %d", (NR > 1 ? ", " : ""), ($1 == "core" ? "REST" : "GraphQL"), $5, $3 }'
-}
-
 # ---- the open pull requests, read once and shared ----------------------------
 # Every reader takes this file while it is younger than the age it can bear; past
 # that, the first one to ask reads GitHub for all of them. Its mtime is its time.
@@ -479,8 +410,8 @@ gh_prs_age() { # seconds since it was written; 1 when there is none
   printf '%s' $(( $(gh_batch_now) - m ))
 }
 
-# gh_open_prs [max-age-sec] — the open PRs as a JSON array. 0 asks GitHub now (the
-# tick); otherwise the shared copy while it is that young. Below the allowance
+# gh_open_prs [max-age-sec] — the open PRs as a JSON array. 0 asks GitHub now;
+# otherwise the shared copy while it is that young. Below the allowance
 # floor only a 0 asks, and every other reader takes the copy whatever its age.
 gh_open_prs() {
   local max="${1:-${GH_PRS_MAX_AGE:-300}}" age f slug prs
@@ -505,7 +436,7 @@ gh_open_prs() {
 # for 100 a request, and with statusCheckRollup on 81 open PRs GitHub answered
 # 504 every time while 50 came back. A page that times out is asked again at half
 # the size (GH_PRS_PAGE_TRIES, 3), since the timeout tracks the work per request.
-# 50, not 25: a tick's read is then one request for up to 50 open PRs, whatever their number.
+# 50, not 25: a read is then one request for up to 50 open PRs, whatever their number.
 GH_PRS_PAGE="${GH_PRS_PAGE:-50}"
 gh_prs_paged() {
   local fields="${1:?gh_prs_paged: need fields}" base="${2:-}" _o _r f sel="" proj="" q
@@ -570,7 +501,7 @@ gh_prs_paged() {
 
 # gh_call <args…> — gh through the backoff. Stdout and stderr pass through.
 # EVERY COMMENT THE HARNESS POSTS CARRIES THE MACHINE MARKER, so person-stop.sh can tell
-# the driver's words from a person's when both post on one token. It goes before a
+# a build's words from a person's when both post on one token. It goes before a
 # closing marker line (approval-kept.sh reads its marker as the body's last line).
 GH_MACHINE_MARK='<!-- harness:machine -->'
 _gh_mark_body() { # <body> — the body with the marker in it
@@ -787,31 +718,6 @@ gh_pr_commits_batch() {
     # Five a request: fifty commits with their messages each is a heavy node count.
     q="$q p$n:pullRequest(number:$n){headRefOid commits(last:50){nodes{commit{oid message changedFilesIfAvailable parents(first:2){totalCount nodes{oid}}}}}}"
     k=$((k+1)); [ "$k" -lt 5 ] || _ghb_flush
-  done
-  _ghb_flush
-  printf '%s\n' "$out"
-  return "$fail"
-}
-
-gh_prs_by_head_batch() {
-  local _o _r b q="" k=0 i=0 out="{}" part fail=0 map="{}"
-  _gh_batch_repo || return 1
-  _ghb_flush() {
-    [ -n "$q" ] || return 0
-    if part=$(_gh_graphql "query{repository(owner:\"$_o\",name:\"$_r\"){$q}}"); then
-      part=$(_gh_jq_acc "$out" '$acc + ([.data.repository | to_entries[]
-              | select($map[.key] != null)
-              | {key: $map[.key], value: [.value.nodes[]? | {number, state}]}] | from_entries)' --argjson map "$map" <<<"$part" 2>/dev/null) || part=""
-      [ -n "$part" ] && out="$part" || fail=1
-    else fail=1; fi
-    q=""; k=0; map="{}"
-  }
-  for b in "$@"; do
-    [ -n "$b" ] || continue
-    i=$((i+1))
-    map=$(jq -c --arg k "b$i" --arg v "$b" '. + {($k): $v}' <<<"$map")
-    q="$q b$i:pullRequests(headRefName:$(jq -Rn --arg v "$b" '$v'),first:20,states:[OPEN,MERGED,CLOSED],orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state}}"
-    k=$((k+1)); [ "$k" -lt 50 ] || _ghb_flush
   done
   _ghb_flush
   printf '%s\n' "$out"

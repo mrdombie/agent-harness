@@ -31,13 +31,14 @@
 #                                                free again, and a list with nothing left closes
 #
 # `-` reads the issue body from stdin, so a caller holding bodies from one batched
-# read (the coordinator) counts without asking GitHub again.
+# read counts without asking GitHub again.
 #
 # An item is ticked only when the pull request that fixed it merges. Ticked during
 # the build, an item whose PR never landed was marked done and lost; taken by two
-# runs, it was fixed twice. So a run records what it took (take), ship reserves
-# those items for its PR (reserve), and the coordinator's housekeeping settles them
-# once the PR is merged or closed (sweep). A list closes only when it has no item
+# runs, it was fixed twice. So a run records what it took (take), those items are
+# reserved for its PR (reserve), and `sweep` settles them once the PR is merged or
+# closed. Nothing runs these by itself: whoever takes items along runs all three.
+# A list closes only when it has no item
 # left, never by a PR: its own PR says "Refs", not "Closes".
 #
 # POLISH IS MINOR BY DEFINITION (rules/standing-rules.md: Minor = polish; Major = a

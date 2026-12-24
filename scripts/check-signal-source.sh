@@ -2,11 +2,11 @@
 # check-signal-source.sh — a signal is read from its source, never from text that
 # quotes it. A builder's log holds the CLI's own limit and error signals AND every
 # CI log, file and reply it read, so a phrase matched anywhere in it matches the
-# quotes too. Each such read lives in one marked reader per source:
+# quotes too. Such a read lives in a marked reader, and the kit has one:
 #
-#   swarm/swarm-env.sh         builder logs (claim-*.log), as CLI events
-#   swarm/live-view/server.mjs the live view's run summaries, as CLI result events
 #   hooks/usage-limit.sh       the StopFailure payload
+#
+# A build reads its session's own result event (`is_error`), which quotes nothing.
 #
 # This fails on a limit or error phrase matched in any other script, on a reader
 # marker in any other file, and on a listed reader whose markers are gone.
@@ -14,14 +14,14 @@
 #   check-signal-source.sh [root]    default: the kit this script sits in
 set -uo pipefail
 ROOT="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-READERS="swarm/swarm-env.sh swarm/live-view/server.mjs hooks/usage-limit.sh"
+READERS="hooks/usage-limit.sh"
 SELF_REL="scripts/check-signal-source.sh"
 # The CLI's own wording for a limit or a service error, and its event fields.
 PHRASES='hit your|"status":"rejected"|rate_limit_event|usage_limit_reached|resetsAt|API Error|Connection refused|ECONNRESET|ETIMEDOUT|[Oo]verloaded|socket hang up|503 Service|HTTP 429'
 
 fail=0
 files=$(cd "$ROOT" && find . \( -name .git -o -name node_modules -o -path ./reference -o -name tests -o -name fixtures \) -prune -o \
-          -type f \( -name '*.sh' -o -name '*.mjs' -o -name '*.js' -o -name '*.py' -o -name '*.jq' -o -name build-ticket \) -print \
+          -type f \( -name '*.sh' -o -name '*.mjs' -o -name '*.js' -o -name '*.py' -o -name '*.jq' \) -print \
         | sed 's|^\./||' | grep -v '\.test\.sh$' | sort)
 
 for f in $files; do

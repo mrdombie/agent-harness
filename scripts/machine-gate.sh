@@ -8,11 +8,9 @@
 # Or sourced, for a caller that holds one slot across several commands:
 #   . machine-gate.sh; machine_gate_wait_load; machine_gate_acquire; …; machine_gate_release
 #
-# Every path that starts heavy work calls it: /agent-harness:claim, :work, :auto
-# and :bug before they begin, and the local gate step of /agent-harness:finish,
-# the gate-runner agent and the driver's self-check around the gate commands.
-# The scheduler, the coordinator tick and repair-watch use the same busy test
-# (swarm_busy in swarm/load.sh).
+# Every path that runs the gate commands calls it: scripts/plain-build.sh around a
+# ticket's checks, the local gate step of /agent-harness:finish and the gate-runner
+# agent. The live page shows the same busy test (swarm_busy in swarm/load.sh).
 #
 # BUSY MEANS SAMPLED CPU IDLE BELOW THE FLOOR, not a high load average: macOS
 # counts runnable and blocked threads, and on 2026-10-15 it read load 42-103 on

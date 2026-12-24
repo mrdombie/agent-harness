@@ -10,7 +10,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/fixture.sh"
 swarm_fixture
-on_exit_keep_status 'rm -rf "$FIX"'
+on_exit_keep_status 'fix_stop_builds; rm -rf "$FIX"'
 M="$HERE/../live-view/progress.mjs"
 command -v node >/dev/null 2>&1 || { suite_skip "SKIP progress: node is not on PATH"; }
 
@@ -42,11 +42,8 @@ JUST_CLAIMED='{claim:true,commits:0,pushed:false,trailers:[],stampsReviews:true,
 want "claimed, nothing else done" "done now todo todo todo todo todo" "$(states "$JUST_CLAIMED")"
 ONE='{claim:true,commits:1,pushed:false,trailers:[],stampsReviews:true,prRead:true,pr:null}'
 # The spec says "commits on the branch" and names no number, so Build is given no
-# invented threshold: on a run that writes no plan the two cells move together.
+# invented threshold: nothing records a plan, so the two cells move together.
 want "a commit is both a plan and a build" "done done done now todo todo todo" "$(states "$ONE")"
-# The spec's other half: a written plan counts before anything is committed.
-PLANNED='{claim:true,commits:0,planFile:true,pushed:false,trailers:[],stampsReviews:true,prRead:true,pr:null}'
-want "a plan file is a plan" "done done now todo todo todo todo" "$(states "$PLANNED")"
 PUSHED='{claim:true,commits:6,pushed:true,trailers:[],stampsReviews:true,prRead:true,pr:null}'
 want "pushed means the gates ran" "done done done done now todo todo" "$(states "$PUSHED")"
 # The cursor is the later of the first gap and the step after the furthest one
@@ -120,22 +117,16 @@ want "a trailer does not move the cursor past the push" "4" \
 want "and it still sits ahead of it, which is the truth" "done" \
   "$(ask "return P.progressOf($LOCAL,null).steps[4].state")"
 
-echo "--- a record that says nothing is not a record that says nothing is done ---"
-DONE_MERGED='{claim:true,commits:17,pushed:true,trailers:["UI-Gate"],stampsReviews:true,prRead:true,pr:{number:9,state:"MERGED",fail:0,pending:0}}'
-want "an empty done-list is not a record" "7" \
-  "$(ask "return String(P.progressOf($DONE_MERGED,{done:[]}).step)")"
-# A step name this table does not know — spelled without quotes because ask()
-# passes its argument through a double-quoted shell word. Rename self-check
-# upstream and every card would quietly have reported step 1 of 7.
-want "nor is one naming steps we do not know" "7" \
-  "$(ask "return String(P.progressOf($DONE_MERGED,{done:[String.fromCharCode(120)]}).step)")"
-want "no record at all is not nought rounds" "null" \
-  "$(ask "return String(P.progressOf($DONE_MERGED,null).reviewRounds)")"
-
-echo "--- the step-runner's own record wins over the inference ---"
-DRIVER='{done:["start","plan","build","self-check"],step:"review",counters:{review_rounds:"1"}}'
-want "its four finished steps" "done done done done now todo todo" "$(states "$JUST_CLAIMED" "$DRIVER")"
-want "and the round it is on" "1" "$(ask "return String(P.progressOf($JUST_CLAIMED,$DRIVER).reviewRounds)")"
+echo "--- the build's own phase says where it is; GitHub still says whether it merged ---"
+want "writing: the plan is behind it"      "done done now todo todo unknown unknown" "$(states null "'write'")"
+want "checking"                            "done done done now todo unknown unknown" "$(states null "'check'")"
+want "checking the fix is the same step"   "done done done now todo unknown unknown" "$(states null "'recheck'")"
+want "pushed: reviewed and on to its PR"   "done done done done done unknown unknown" "$(states null "'push'")"
+want "following an open PR, checks running" "done done done done done now todo" \
+  "$(states '{claim:true,prRead:true,pr:{number:9,state:"OPEN",fail:0,pending:2}}' "'follow'")"
+want "following a green one"               "done done done done done done now" \
+  "$(states '{claim:true,prRead:true,pr:{number:9,state:"OPEN",fail:0,pending:0}}' "'follow'")"
+want "a phase this table does not know falls back to the facts" "done now todo todo todo todo todo" "$(states "$JUST_CLAIMED" "'xyz'")"
 
 echo "--- the plan bar: weighted, epics out, the unsized counted ---"
 ISSUES='[{state:"CLOSED",labels:[{name:"effort:M"}]},{state:"OPEN",labels:[{name:"effort:L"}]},{state:"OPEN",labels:[{name:"epic"},{name:"effort:XL"}]},{state:"OPEN",labels:[]}]'
@@ -211,11 +202,8 @@ want_not_in "a merged PR never is"             "^pr list .*tkt-702" "$(cat "$GH_
 touch -t 202601010000 "$STATE/swarm/memo-prs.json"; : > "$GH_LOG"; gather >/dev/null
 want "a stale copy proves nothing about a branch with no PR" "1" "$(grep -c '^pr list .*tkt-703' "$GH_LOG")"
 
-echo "--- the live view carries it, and so does the reporter ---"
-NOW_ISO=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-printf '{"run_id":"claim-601-a","ticket":"601","child_pid":%s,"started_at":"%s","budget_usd":150,"log":"%s"}\n' \
-  "$$" "$NOW_ISO" "$STATE/logs/claim-601.log" > "$STATE/runs/claim-601-a.json"
-: > "$STATE/logs/claim-601.log"
+echo "--- the live view carries it ---"
+fix_building 601 follow
 cat > "$FIX/titles.json" <<'JSON'
 {"601":{"title":"Harness phase 1 · the driver: build-ticket runs every step","project":"one-desk"}}
 JSON
@@ -224,7 +212,7 @@ printf '{"tickets":{"601":%s},"plans":{"one-desk":{"jobs":25,"done":3,"weightDon
   '{"claim":true,"commits":6,"pushed":true,"trailers":["UI-Gate"],"stampsReviews":true,"prRead":true,"pr":{"number":"9","state":"OPEN","fail":2,"pending":0}}' \
   > "$STATE/swarm/progress.json"
 snap() {
-  SWARM_RUNS_DIR="$STATE/runs" SWARM_REPO=acme/widgets SWARM_TITLES="$FIX/titles.json" \
+  SWARM_REPO=acme/widgets SWARM_TITLES="$FIX/titles.json" \
   SWARM_PLAIN_TITLES="$FIX/plain-titles.json" SWARM_PROGRESS_CACHE="$STATE/swarm/progress.json" \
   SWARM_PROGRESS_MS=999999 SWARM_GH="$BIN/gh" \
   node --input-type=module -e "
@@ -238,14 +226,4 @@ want "and the step it stops on" "6" "$(printf '%s' "$s" | jq -r '.live[0].progre
 want "and the plain title" "The step-runner" "$(printf '%s' "$s" | jq -r '.live[0].short')"
 want "the snapshot carries the plan" "16" "$(printf '%s' "$s" | jq -r '.plans[0].pct')"
 want "named in words" "One Desk" "$(printf '%s' "$s" | jq -r '.plans[0].name')"
-
-printf '%s' "$s" > "$FIX/live.json"
-r=$(SWARM_DIR="$STATE/swarm" SWARM_LOGS="$STATE/logs" RUNS_DIR="$STATE/runs" \
-    HARNESS_CFG_PATH="$REPO/.claude/harness.json" HARNESS_STATE_DIR="$STATE" HARNESS_MAIN_REPO="$REPO" \
-    SWARM_LIVE_URL=http://x SWARM_CURL="$BIN/curl" SWARM_GH="$BIN/gh" \
-    bash "$HERE/../report.sh" --json)
-want "the reporter passes the bar through" "bad" \
-  "$(printf '%s' "$r" | jq -r '.live[0].progress.steps[5].state')"
-want "and the plan" "16" "$(printf '%s' "$r" | jq -r '.plans[0].pct')"
-want "and the plain title" "The step-runner" "$(printf '%s' "$r" | jq -r '.live[0].short')"
 suite_end "$FAILED"

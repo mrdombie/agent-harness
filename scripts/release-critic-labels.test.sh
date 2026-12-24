@@ -75,26 +75,6 @@ want    "its labels unreadable: red"                      "red" "$(verdict 13 10
 cfg_plain
 want    "the key absent: green, as today"                 "green" "$(verdict 11 101)"
 
-echo "--- the driver: the critic's findings are blockers for a ticket that keeps it ---"
-cat > "$FIX/findings.sh" <<'SH'
-#!/usr/bin/env bash
-printf 'major\t1\tThe header narrates\n'
-SH
-chmod +x "$FIX/findings.sh"
-crit() { # <ticket>
-  KIT="$HERE/.." DRIVER_LOOKUP_RETRY_SEC=0 bash -c '
-    . "$KIT/driver/driver-env.sh" >/dev/null 2>&1 || exit 9
-    . "$KIT/driver/facts.sh" || exit 9
-    driver_state_get() { case "$2" in pr) echo 11 ;; *) echo "" ;; esac; }
-    DRIVER_SCREEN_FINDINGS="$1" driver_fact_critic_findings "$2"' _ "$FIX/findings.sh" "$1" 2>&1
-}
-cfg_scoped
-want_in "the ticket keeps it: its findings block"         '^The independent design critic failed PR #11 on these' "$(crit 101)"
-want_in "another ticket: off until the release"           '^\(none — design critic: off until the release' "$(crit 102)"
-want_in "a ticket that cannot be read: its findings block" '^The independent design critic failed PR #11 on these' "$(crit 103)"
-cfg_plain
-want_in "the key absent: off for every ticket, as today"  '^\(none — design critic: off until the release' "$(crit 101)"
-
 echo "--- the sweep judges only the PRs that keep it ---"
 J="$HERE/critic-judge.sh"
 jq -n '[[41,101],[42,102]] | map({number:.[0], headRefName:"tkt-\(.[1])-x", headRefOid:("a" * 40), isDraft:false, body:"", labels:[],
@@ -111,7 +91,7 @@ if [ "$1 $2" = "pr view" ]; then printf '%s\n' "$*" >> "$GH_LOG"; jq -c --argjso
 exec "$BIN/gh" "$@"
 SH
 chmod +x "$FIX/bin-pr/gh"
-judge() { SWARM_GH="$FIX/bin-pr/gh" CRITIC_JUDGE_LAUNCHER=coordinator bash "$J" run "$1" 2>&1; }
+judge() { SWARM_GH="$FIX/bin-pr/gh" CRITIC_JUDGE_LAUNCHER=sweep bash "$J" run "$1" 2>&1; }
 want_in     "a run on the other PR stops, paused"         'PR #42: design critic: paused until the release' "$(judge 42)"
 want_not_in "a run on the kept PR goes on past the pause" 'paused until the release' "$(judge 41)"
 cfg_plain

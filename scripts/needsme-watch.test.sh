@@ -94,7 +94,7 @@ bash "$W" done "$(bash "$W" pending --no-forge | cut -f1)"
 want "a done batch is never offered again" "" "$(bash "$W" pending)"
 want "and its line is ticked"              "0" "$(grep -c '^- \[ \]' "$C/needs-you.md")"
 
-echo "--- the tick's batch and the watcher's are one row, not two ---"
+echo "--- a batch already on the page and the watcher's are one row, not two ---"
 fresh; prs 1 2 3 4 5
 printf -- '- [ ] t — 5 screens <!-- key:signoff-batch:1@sha1abc,2@sha2abc,3@sha3abc,4@sha4abc,5@sha5abc -->\n' > "$C/needs-you.md"
 want "one row for the five"                "1" "$(bash "$W" pending | grep -c .)"

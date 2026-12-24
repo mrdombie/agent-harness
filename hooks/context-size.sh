@@ -23,7 +23,7 @@ IN=$(cat)
 LOG=/tmp/claude-context-size.log
 say() { echo "$(date -u +%FT%TZ) $*" >> "$LOG"; }
 
-# No operator reads a driver step or a headless run.
+# No operator reads a build or a headless run.
 [ -n "${HARNESS_DRIVER_RUN:-}" ] && exit 0
 [ -n "${HARNESS_HEADLESS:-}" ] && exit 0
 

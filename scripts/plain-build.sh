@@ -29,6 +29,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/issue-status.sh" || exit 1
 
 CLAUDE="${PLAIN_CLAUDE:-claude}"; GH="${PLAIN_GH:-gh}"; NAP="${PLAIN_NAP:-120}"; RETRY_NAP="${PLAIN_RETRY_NAP:-600}"
+QUIET="${PLAIN_QUIET:-3600}"; LOOK="${PLAIN_LOOK:-60}"   # a session silent this long has hung; how often that is read
 # The exact model, never an alias that moves (the owner, 2026-12-24: "Make sure we are using opus 5.6").
 WRITER="${PLAIN_WRITER:-claude-opus-5-6}"; READER="${PLAIN_READER:-claude-fable-5-2}"
 QUEUE_LABEL=$(toolkit_cfg merge.queueLabel 2>/dev/null) || QUEUE_LABEL=mergify-trial
@@ -48,7 +49,9 @@ stop() {
   keep stopped "$1"
   $GH issue comment "$T" --repo "$REPO_SLUG" --body "The build stopped: $1
 
-Work so far: \`${WT:-no worktree}\` on \`$BRANCH\`. Start it again with \`plain-build.sh $T\`." >/dev/null 2>&1
+Work so far: \`${WT:-no worktree}\` on \`$BRANCH\`. Start it again with \`plain-build.sh $T\`.
+
+<!-- harness:machine -->" >/dev/null 2>&1
   issue_status_set "$T" "$LBL_PARKED" >/dev/null 2>&1
   bash "$CL" release "$T" >/dev/null 2>&1
   osascript -e "display notification \"Ticket $T stopped: see the ticket\" with title \"Build stopped\"" >/dev/null 2>&1
@@ -69,26 +72,35 @@ held() { # a person's stop wins; one that cannot be read is waited out
 # The login is the account's own: no key and no token from this shell reaches it. It may
 # read GitHub, never push, merge or touch a deployed service. A usage limit, a dropped
 # network or a crash is waited out and tried again; it never ends the build.
+hung() { # <pid> <its output> <where to say so>   ends a session that has said nothing for $QUIET seconds
+  while sleep "$LOOK"; do   # GNU's stat first: its -f prints other text before it fails
+    [ $(($(date +%s) - $(stat -c %Y "$2" 2>/dev/null || stat -f %m "$2" 2>/dev/null || date +%s))) -ge "$QUIET" ] || continue
+    echo "it said nothing for $QUIET seconds, so it was ended" > "$3"; kill "$1"; sleep 10; kill -9 "$1"; return
+  done
+}
 session() { # <name> <model> <session flags…>   the prompt is on stdin
   local name="$1" model="$2"; shift 2
-  local out="$D/$name.jsonl" in="$D/$name.prompt" told=0
+  local out="$D/$name.jsonl" in="$D/$name.prompt" told=0 pid dog
   local DENY=('Bash(git push:*)' 'Bash(gh pr:*)' 'Bash(gh issue comment:*)' 'Bash(gh issue edit:*)' 'Bash(railway:*)')
   [ "$model" != "$READER" ] || DENY+=(Edit Write NotebookEdit)
   cat > "$in"
   while :; do
-    ( cd "$WT" && env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_MODEL -u GH_TOKEN -u GITHUB_TOKEN \
-        HARNESS_HEADLESS=plain HARNESS_DRIVER_RUN="$T:plain" \
+    rm -f "$out.hung"; : > "$out"
+    ( cd "$WT" && exec env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_MODEL -u GH_TOKEN -u GITHUB_TOKEN \
+        HARNESS_HEADLESS=plain HARNESS_DRIVER_RUN="$T:plain" HARNESS_SCRATCH_DIR="$TMPDIR" \
         "$CLAUDE" -p --model "$model" --name "$name" --output-format stream-json --verbose --permission-mode auto \
         --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
         --settings "{\"outputStyle\":\"default\",\"claudeMdExcludes\":[\"$HOME/.claude/CLAUDE.md\"]}" --add-dir "$WT" --add-dir "$TMPDIR" \
         --disallowedTools "${DENY[@]}" \
-        "$@" < "$in" > "$out" 2> "$out.err" )
+        "$@" < "$in" > "$out" 2> "$out.err" ) & pid=$!
+    hung "$pid" "$out" "$out.hung" >/dev/null 2>&1 & dog=$!
+    wait "$pid"; kill "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
     grep '"type":"result"' "$out" 2>/dev/null | tail -1 > "$D/$name.result"
     if jq -e '.is_error == false' "$D/$name.result" >/dev/null 2>&1; then
       jq -c --arg n "$name" --arg m "$(jq -r 'select(.type == "system" and .subtype == "init") | .model' "$out" 2>/dev/null | head -1)" '{name:$n, model:$m, turns:.num_turns, minutes:(.duration_ms/60000|round), usage}' "$D/$name.result" >> "$D/usage.jsonl"
       return 0
     fi
-    say "$name did not finish: $(jq -r '.result // empty' "$D/$name.result" 2>/dev/null | head -c 200) $(tail -1 "$out.err" 2>/dev/null | head -c 200)"
+    say "$name did not finish: $(jq -r '.result // empty' "$D/$name.result" 2>/dev/null | head -c 200) $(cat "$out.hung" 2>/dev/null) $(tail -1 "$out.err" 2>/dev/null | head -c 200)"
     [ "$told" = 1 ] || osascript -e "display notification \"Ticket $T is waiting on Claude and will try again\" with title \"Build waiting\"" >/dev/null 2>&1
     told=1; sleep "$RETRY_NAP"
     # The writing session may have been stored before it failed: then it is resumed.

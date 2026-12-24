@@ -670,7 +670,7 @@ expect_out "could not read src/desk.test.ts at $MBF" "naming the file and the co
 
 # --- a piped body larger than a pipe, on a branch that deletes nothing ------------
 # The clean exit comes before the body is read; a writer left on a full pipe dies of
-# SIGPIPE, and a pipefail caller (the driver's ship step) read that as a refusal.
+# SIGPIPE, and a pipefail caller (one that opens the PR) read that as a refusal.
 repo bigbody
 printf 'export const more = 1;\n' >> "$R/src/desk.ts"
 commit "touch source only"

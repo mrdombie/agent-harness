@@ -2,7 +2,7 @@
 # Plant tests for no-repo-settings-write.sh and its classifier. Exit 1 on any mismatch.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/lib/suite.sh" || exit 1
 H="$(dirname "$0")/no-repo-settings-write.sh"; L="$(dirname "$0")/lib/repo-settings-write.sh"; fail=0
-t(){ want=$1; shift; out=$(jq -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | CLAIM_RUN_ID=run-1 HARNESS_DRIVER_RUN= bash "$H"); r=allow; [ -n "$out" ] && r=deny; mark=OK; [ "$r" = "$want" ] || { mark=MISMATCH; fail=1; }; printf '%-8s want=%-5s got=%-5s %s\n' "$mark" "$want" "$r" "$1"; }
+t(){ want=$1; shift; out=$(jq -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | HARNESS_DRIVER_RUN=1:plain bash "$H"); r=allow; [ -n "$out" ] && r=deny; mark=OK; [ "$r" = "$want" ] || { mark=MISMATCH; fail=1; }; printf '%-8s want=%-5s got=%-5s %s\n' "$mark" "$want" "$r" "$1"; }
 t deny  'gh api -X PUT repos/o/r/rulesets/1 --input r.json'
 t deny  'gh api --method PATCH repos/o/r/rulesets/17138103 -f name=x'
 t deny  'gh api -X DELETE /repos/o/r/branches/develop/protection'
@@ -28,12 +28,12 @@ t allow 'gh pr create --title x --body y'
 t allow 'echo "gh api -X PUT repos/o/r/rulesets/1"'
 t allow 'git commit -m "gh api -X PUT repos/o/r/rulesets/1"'
 # A person's session (no build run marker) is the PM's and is not refused.
-out=$(jq -nc '{tool_name:"Bash",tool_input:{command:"gh api -X PUT repos/o/r/rulesets/1"}}' | env -u CLAIM_RUN_ID -u HARNESS_DRIVER_RUN bash "$H")
+out=$(jq -nc '{tool_name:"Bash",tool_input:{command:"gh api -X PUT repos/o/r/rulesets/1"}}' | env -u HARNESS_DRIVER_RUN bash "$H")
 [ -z "$out" ] && echo "OK       a person's own session is not refused" || { echo "MISMATCH a person's own session was refused"; fail=1; }
-# A driver step is a build run too.
-out=$(jq -nc '{tool_name:"Bash",tool_input:{command:"gh api -X PUT repos/o/r/rulesets/1"}}' | env -u CLAIM_RUN_ID HARNESS_DRIVER_RUN=1:build bash "$H")
-[ -n "$out" ] && echo "OK       a driver step is refused" || { echo "MISMATCH a driver step was let through"; fail=1; }
-# The argv form the driver's gh shim uses.
+# The marker plain-build.sh sets.
+out=$(jq -nc '{tool_name:"Bash",tool_input:{command:"gh api -X PUT repos/o/r/rulesets/1"}}' | env HARNESS_DRIVER_RUN=1:plain bash "$H")
+[ -n "$out" ] && echo "OK       a build is refused" || { echo "MISMATCH a build was let through"; fail=1; }
+# The argv form a gh wrapper uses.
 bash "$L" gh api -X PUT repos/o/r/rulesets/1 && echo "OK       argv form refuses a ruleset write" || { echo "MISMATCH argv form let a ruleset write through"; fail=1; }
 bash "$L" gh api repos/o/r/rulesets && { echo "MISMATCH argv form refused a read"; fail=1; } || echo "OK       argv form allows a read"
 suite_end "$fail"

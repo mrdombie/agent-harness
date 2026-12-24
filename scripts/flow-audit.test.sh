@@ -294,7 +294,7 @@ out=$(HARNESS_CFG="$HCFG" bash "$SUT" story compliance-queue 2>&1); rc=$?
 [ "$rc" -eq 2 ] && ok "a template that is not a clickable story is exit 2" || bad "html template: exit $rc, want 2: $out"
 out=$(HARNESS_CFG="$SCFG" bash "$SUT" story "../x y" 2>&1); rc=$?
 [ "$rc" -eq 2 ] && ok "a surface that is not a slug is exit 2" || bad "bad surface: exit $rc, want 2: $out"
-for f in auto bug needsme; do
+for f in bug needsme; do
   grep -qF 'flow-audit.sh story' "$KIT/skills/$f/SKILL.md" && ok "$f says where the story comes from" \
     || bad "skills/$f/SKILL.md does not get the story from flow-audit.sh story"
   grep -qF 'no clickable story' "$KIT/skills/$f/SKILL.md" && ok "$f parks a picture with no story" \

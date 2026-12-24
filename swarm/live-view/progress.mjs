@@ -3,7 +3,7 @@
 // Seven steps, in the order every agent walks them, each read from a FACT:
 //
 //   Set up   the claim ref exists
-//   Plan     the branch has a commit (or the step-runner recorded its plan step)
+//   Plan     the branch has a commit
 //   Build    the branch has more than one
 //   Check    the branch is on origin, so the pre-push gate chain ran and passed
 //   Review   a review verdict trailer on the branch
@@ -12,7 +12,7 @@
 //
 // NEVER from anything the agent said about itself. A card built on an agent's own
 // narration reports the story it tells, which is the one thing on the machine
-// that cannot be checked. Where the step-runner has written its own step record
+// that cannot be checked. Where the build has written down which phase it is in
 // that is read instead of inferred: it knows, this would guess.
 //
 // A fact that cannot be read is `unknown` and its step name travels with the row,
@@ -24,17 +24,16 @@
 //   no review on this branch  vs  this repo stamps none, ever    (stampsReviews)
 //
 // Every call out of this module goes through a seam so a test can record it:
-// SWARM_GH, SWARM_GIT, SWARM_CLAIM_LOCK, DRIVER_DIR.
+// SWARM_GH, SWARM_GIT, SWARM_CLAIM_LOCK.
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
 export const STEPS = ['Set up', 'Plan', 'Build', 'Check', 'Review', 'PR', 'Merged']
-// The step-runner's own step names, in the same order.
-// size is part of Set up; a quick run's one session (quick) edits and runs the gates, so
-// it stands for Plan, Build and Check together and is read as Check done.
-const DRIVER_STEP = { start: 0, size: 0, plan: 1, build: 2, quick: 3, 'self-check': 3, review: 4, ship: 5 }
+// The last step each plain-build.sh phase says is behind it. `follow` starts once the pull
+// request is open; whether that is green or merged is GitHub's to say.
+const PHASE_DONE = { write: 1, check: 2, recheck: 2, push: 4, follow: 4, merged: 4 }
 // Which steps a LATER step being done proves, in order: Set up and Review are
 // about what somebody did and nothing downstream proves them. See progressOf.
 const ENTAILED = [false, true, true, true, false, true, true]
@@ -52,7 +51,7 @@ export function noteGh(args) {
   try { fs.appendFileSync(f, `${Math.floor(Date.now() / 1000)}\tlive-view\t${args[0] || ''} ${args[1] || ''}\n`) } catch {}
 }
 
-// Below the floor the gather and the title reads wait for the reset; the tick keeps its read.
+// Below the floor the gather and the title reads wait for the reset.
 export function allowanceLow(now = Date.now() / 1000) {
   const pct = Number(env.GH_ALLOWANCE_LOW_PCT || 10)
   let rows = []
@@ -88,7 +87,7 @@ export function isSearch(args) {
 // True while a backoff that covers this call holds: it is not made, the last read stands.
 export const ghHeld = (args, now = Date.now() / 1000) => ghBackoff(now) > 0 || (isSearch(args) && searchBackoff(now) > 0)
 
-// The open PRs the tick last read, while they are young enough to stand in for a call.
+// The shared copy of the open PRs, while they are young enough to stand in for a call.
 function sharedPrs(maxAge = Number(env.SWARM_PRS_MAX_AGE || 300)) {
   const f = env.SWARM_PRS_FILE
   if (!f) return null
@@ -132,39 +131,23 @@ function sh(cmd, args, opts = {}) {
 
 // ---- the derivation, pure ---------------------------------------------------
 
-// Every run walks the build order: there is no repair route (a PR that cannot merge is
-// rebuilt fresh, scripts/rebuild.sh).
-export function progressOf(f, driver) {
+export function progressOf(f, phase = '') {
   const has = (v) => v !== null && v !== undefined
   const pr = f && f.pr
   const merged = pr ? pr.state === 'MERGED' : null
   const prRead = !!(f && f.prRead)
   const green = pr ? pr.state === 'MERGED' || (pr.state === 'OPEN' && !pr.fail && !pr.pending) : false
-  // A record has to SAY something to be read. An empty done-list, or one naming
-  // steps this table does not know, is not evidence that nothing is done — read
-  // as one it drew "step 1 of 7" over a ticket whose PR had already merged.
-  const claimed = driver && Array.isArray(driver.done)
-    ? driver.done.map((x) => DRIVER_STEP[x]) : null
-  const d = claimed && claimed.length && claimed.every((n) => n !== undefined) ? driver.done : null
+  const top = PHASE_DONE[phase]
 
   // Per step: true done, false not yet, null cannot be read.
   let at
-  if (d) {
-    const reached = d.map((s) => DRIVER_STEP[s]).filter((n) => n !== undefined)
-    const top = reached.length ? Math.max(...reached) : -1
-    // Steps 0-5 are the step-runner's record; only Merged, which it has no step
-    // for, comes from the PR. Letting a green PR mark step 5 done here would put
-    // PR ahead of Review on the bar, which reads as a bug rather than as work.
-    at = STEPS.map((_, i) => (i === 6 ? (prRead ? merged === true : null) : i <= top))
+  if (top !== undefined) {
+    at = STEPS.map((_, i) => (i === 6 ? (prRead ? merged === true : null) : i === 5 ? (prRead ? green : null) : i <= top))
   } else {
     at = [
       f && f.claim ? true : null,
-      // The ticket names two facts for this cell — "a plan file OR first commit"
-      // — so a written plan counts before anything is committed. Build is "commits
-      // on the branch", with no threshold named, so it is not given an invented
-      // one: the two move together on a run that writes no plan, which is what
-      // the spec says rather than what looks tidiest.
-      f && f.planFile ? true : has(f && f.commits) ? f.commits >= 1 : null,
+      // Nothing records a plan of its own, so it is done with the first commit.
+      has(f && f.commits) ? f.commits >= 1 : null,
       has(f && f.commits) ? f.commits >= 1 : null,
       f && has(f.pushed) ? !!f.pushed : null,
       f && Array.isArray(f.trailers) && f.trailers.length > 0 ? true
@@ -223,8 +206,6 @@ export function progressOf(f, driver) {
     of: STEPS.length,
     steps,
     commits: num(f && f.commits),
-    reviewRounds: driver?.counters?.review_rounds == null ? null
-      : Number(driver.counters.review_rounds) || 0,
     pr: pr ? String(pr.number) : '',
     // The page has to tell a green PR waiting to merge from one that merged and
     // from one somebody closed. Without the state it said "merged" about all
@@ -277,7 +258,7 @@ export function shortTitle(title, override, project, name = (x) => x) {
     // "One Desk: times inside quiet hours" is a programme labelling its own
     // ticket, so the name is what comes AFTER the colon. Otherwise three agents
     // on one programme render as three identically-named cards on a page whose
-    // only job is telling them apart. "the driver: build-ticket runs …" is not
+    // only job is telling them apart. "the picker: rows overlap when …" is not
     // that shape, and its name is the clause before.
     const flat = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '')
     const label = flat(name(project))
@@ -435,7 +416,7 @@ function branchOf(slug, branch, worktree) {
 // facts(tickets, opts) — one pass, one entry per ticket that has a claim record.
 // A ticket with no claim record is absent, which is what makes its whole bar read
 // `unknown` rather than `not started`.
-export function facts(tickets, { repo = '', queueRepo = '', driverDir = '', memo = { prs: {}, plans: {} } } = {}) {
+export function facts(tickets, { repo = '', queueRepo = '', memo = { prs: {}, plans: {} } } = {}) {
   const cl = CLAIM_LOCK()
   const owner = String(repo).split('/')[0]
   const seen = new Map()
@@ -455,16 +436,10 @@ export function facts(tickets, { repo = '', queueRepo = '', driverDir = '', memo
     if (!rec || !rec.branch) continue
     const slug = rec.repo ? `${owner}/${rec.repo}` : repo
     const { commits, trailers } = branchOf(slug, rec.branch, rec.worktree)
-
-    const dir = driverDir ? path.join(driverDir, String(t)) : ''
     out[String(t)] = {
       claim: true, branch: rec.branch, commits, pushed: pushedOf(slug, rec.branch),
-      // The ticket's wording for Plan is "a plan file or first commit", and the
-      // step-runner writes one before it commits anything.
-      planFile: !!(dir && fs.existsSync(path.join(dir, 'steps', 'plan.json'))),
       trailers: trailers || [], stampsReviews: stampsReviews(slug, seen),
       ...prOf(slug, rec.branch, shared, repo, memo),
-      driver: dir ? json(path.join(dir, 'state.json'), null) : null,
     }
   }
   return out
@@ -488,9 +463,9 @@ export function plans(ids, { repo = '', prefix = 'project:', memo = { plans: {} 
 
 // `node progress.mjs --gather '<json>'` — one refresh in a process of its own,
 // printed as JSON. The reads are synchronous git and forge calls, ~45 s a pass.
-export function gather({ tickets = [], ids = [], repo = '', queueRepo = '', driverDir = '', prefix = 'project:' } = {}) {
+export function gather({ tickets = [], ids = [], repo = '', queueRepo = '', prefix = 'project:' } = {}) {
   const memo = loadMemo()
-  const out = { tickets: facts(tickets, { repo, queueRepo, driverDir, memo }), plans: plans(ids, { repo, prefix, memo }) }
+  const out = { tickets: facts(tickets, { repo, queueRepo, memo }), plans: plans(ids, { repo, prefix, memo }) }
   saveMemo(memo)
   return out
 }

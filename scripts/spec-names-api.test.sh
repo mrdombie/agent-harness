@@ -3,12 +3,10 @@
 #
 # WHY: /finish's Gate 1 refuses a PR that ships UI without the API its ticket
 # describes. It used to decide "the ticket describes an API" by grepping for the
-# HEADING "## Backend contract" — the heading /claim's Gate 2 REQUIRES on every
-# screen ticket. So a polish ticket that wrote "## Backend contract — None, no
-# endpoint" to get past /claim was then refused by /finish for shipping UI
-# without its (non-existent) API (origin project, 2026-10-02). The two gates came
-# from one intervention on 2026-05-24 and contradicted each other whenever the
-# contract was empty — or listed only routes that already EXISTED.
+# HEADING "## Backend contract" — the heading every screen ticket carries. So a
+# polish ticket that wrote "## Backend contract — None, no endpoint" was refused
+# for shipping UI without its (non-existent) API (origin project, 2026-10-02), and
+# so was one that listed only routes that already EXISTED.
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/lib/suite.sh" || exit 1
 SUT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/spec-names-api.sh"

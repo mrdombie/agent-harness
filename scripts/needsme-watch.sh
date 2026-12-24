@@ -11,7 +11,7 @@
 #                                           and tick its line in needs-you.md
 #   needsme-watch.sh answer <key> "<answer>" a decision:<ticket>:* row answered: the
 #                                           label off, the answer on the ticket, the
-#                                           ticket requeued with it, the line ticked;
+#                                           ticket ready again, the line ticked;
 #                                           a failed step is retried by the next sync
 #   needsme-watch.sh card <pr>              what the sign-off prompt shows for one PR
 #   needsme-watch.sh open <pr>…             one review page for the batch, opened as one tab:
@@ -30,8 +30,7 @@
 #
 # Two sources: unticked needs-you.md lines, and full batches of held pixel PRs
 # green apart from the hold (signoff-batch.sh), read from the forge every
-# --forge-every seconds (default 300) so a batch reaches the owner even when no
-# tick is running. The asked file ($COORD_DIR/asked.keys) is on disk, so nothing is
+# --forge-every seconds (default 300). The asked file ($COORD_DIR/asked.keys) is on disk, so nothing is
 # asked twice across window restarts. A batch member already answered drops out of
 # its batch; a batch with none left is not offered.
 # One watcher per state dir: a second exits 3 and names the first.
@@ -98,7 +97,7 @@ pending() { # [--no-forge]
   cat "$ASKED" > "$exclude"
   printf '%s\n' "$rows" | cut -f1 | grep '^signoff-batch:' | sed 's/^signoff-batch://' | tr ',' '\n' \
     | awk -F@ 'NF==2 {print "pr:" $1 ":" $2}' >> "$exclude"
-  # The shared copy the tick refreshes; GitHub is asked only when it is older than this.
+  # The shared copy the live page refreshes; GitHub is asked only when it is older than this.
   prs=$(gh_open_prs "${NEEDSME_PRS_MAX_AGE:-300}")
   if jq -e 'type == "array"' >/dev/null 2>&1 <<<"$prs"; then
     printf '%s' "$prs" | bash "$SIGNOFF" batches "$exclude" | while IFS=$'\t' read -r key _; do

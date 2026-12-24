@@ -13,10 +13,10 @@
 # that is truly bounded says so on its line, or on the line above: `# argv-bounded: <why>`.
 #
 # The same for a glob over a state directory handed to a command: at 13,616 logs
-# `ls -t "$SWARM_LOGS"/claim-*.log "$DRIVER_DIR"/*/steps/*.log` was never run, its error went
-# to /dev/null, and every usage reader saw no log (2026-11-11). Flagged: an unquoted `*` in a
-# word rooted at a state directory's variable (STATE_DIR, SWARM_LOGS, RUNS_DIR, DRIVER_DIR,
-# COORD_DIR, …) or under a logs/, runs/, judges/ or steps/ folder of any variable, as an
+# `ls -t "$SWARM_LOGS"/claim-*.log` was never run, its error went to /dev/null, and every
+# usage reader saw no log (2026-11-11). Flagged: an unquoted `*` in a word rooted at a state
+# directory's variable (STATE_DIR, SWARM_LOGS, COORD_DIR, …) or under a logs/, runs/,
+# plain/, judges/ or steps/ folder of any variable, as an
 # argument to a command. A `for … in` loop, a builtin (printf, echo, set, test),
 # swarm_newest_logs, a case pattern and an assignment start no process and pass. List
 # through swarm_newest_logs, a `for` loop or `find`. --globs checks this rule alone (the
@@ -28,15 +28,15 @@ ONLY_GLOBS=""; [ "${1:-}" = --globs ] && { ONLY_GLOBS=1; shift; }
 if [ $# -eq 0 ]; then
   set --
   while IFS= read -r f; do set -- "$@" "$ROOT/$f"; done < <(
-    cd "$ROOT" && git ls-files 'scripts/*.sh' 'swarm/*.sh' 'driver/*.sh' 'hooks/*.sh' 'driver/build-ticket' 2>/dev/null \
+    cd "$ROOT" && git ls-files 'scripts/*.sh' 'swarm/*.sh' 'hooks/*.sh' 2>/dev/null \
       | grep -vE '(\.test\.sh$|/tests/|/fixtures/)')
 fi
 [ $# -gt 0 ] || exit 0
 rc=0
 perl - "$@" <<'PL' || rc=1
 use strict; use warnings;
-my $ROOTED = qr/^"?\$\{?(?:STATE_DIR|STATE|SWARM_LOGS|RUNS_DIR|DRIVER_DIR|COORD_DIR|COORDINATOR_DIR|JDIR|SWARM_DIR)\b/;
-my $FOLDER = qr!^(?:"?\$|~|/).*/(?:logs|runs|judges|steps)["}]*/!;
+my $ROOTED = qr/^"?\$\{?(?:STATE_DIR|STATE|SWARM_LOGS|RUNS_DIR|COORD_DIR|COORDINATOR_DIR|JDIR|SWARM_DIR)\b/;
+my $FOLDER = qr!^(?:"?\$|~|/).*/(?:logs|runs|plain|judges|steps)["}]*/!;
 my %QUIET = map { $_ => 1 } qw(for case select printf echo set local declare typeset export readonly compgen [ [[ test : swarm_newest_logs);
 my %KEYWORD = map { $_ => 1 } qw(! { then do else elif if while until time);
 # One logical line: every word with an unquoted * and the command it is an argument of.

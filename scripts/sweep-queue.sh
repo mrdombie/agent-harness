@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # sweep-queue.sh — where a pre-existing review finding goes: a defect in code the change
 # did not introduce is the nightly sweep's to fix, never the builder's and never a
-# ticket's. The review step adds to it; the sweep reads it.
+# ticket's. A reviewer adds to it by hand; the sweep reads it.
 #
 #   sweep-queue.sh add <ticket> [<round>]   findings on stdin (a JSON array or one per line)
 #   sweep-queue.sh list                     the queue, one JSON object a line
@@ -11,8 +11,7 @@
 #   exit 0 done · 2 usage, unreadable input, or no queue path
 #
 # The queue is $SWEEP_QUEUE, else <stateDir>/swarm/sweep/pre-existing.jsonl. Each defect is
-# kept once, by finding_key (scripts/finding-key.jq, the same key the review step's
-# never-twice ledger uses): two reviews raising the same old defect queue it once.
+# kept once, by finding_key (scripts/finding-key.jq): two reviews raising the same old defect queue it once.
 set -uo pipefail
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KEYDEF="$(cat "$SELF_DIR/finding-key.jq")" || { echo "sweep-queue: $SELF_DIR/finding-key.jq is missing" >&2; exit 2; }

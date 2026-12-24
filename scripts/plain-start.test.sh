@@ -14,18 +14,19 @@ cat > "$SB/bin/gh" <<GH
 q=""; prev=""; for a in "\$@"; do [ "\$prev" = -q ] && q="\$a"; prev="\$a"; done
 jq -r "\$q" "$SB/tickets"
 GH
-chmod +x "$SB/bin/gh"
+printf '#!/bin/sh\nexit 0\n' > "$SB/bin/osascript"; chmod +x "$SB/bin/gh" "$SB/bin/osascript"
 cat > "$SB/config" <<JSON
 { "repo":"acme/widgets","integrationBranch":"main","branchPrefix":"tkt-","stateDir":"$SB/state","sisterRepos":[],
   "labels":{"drafting":"st:drafting","ready":"st:ready","claimed":"st:claimed","inReview":"st:review","gated":"st:gated","partial":"st:partial",
    "blocked":"st:blocked","parked":"st:parked","externalBlocked":"st:ext","needsHuman":"st:human","pmDecision":"st:pmd","pmTrack":"st:pmt","hold":"hold:human","decision":["st:pmt"]}}
 JSON
-run() { rm -f "$SB/began"; ( cd "$SB/main" && PATH="$SB/bin:$PATH" HARNESS_MAIN_REPO="$SB/main" HARNESS_CFG_PATH="$SB/config" bash "$SB/kit/scripts/plain-start.sh" new "$1" ) > "$SB/out" 2>&1; sleep 1; }
+run() { rm -f "$SB/began"; ( cd "$SB/main" && PATH="$SB/bin:$PATH" PLAIN_FREE_GB="${FREE:-100}" HARNESS_MAIN_REPO="$SB/main" HARNESS_CFG_PATH="$SB/config" bash "$SB/kit/scripts/plain-start.sh" new "$1" ) > "$SB/out" 2>&1; sleep 1; }
 began() { sort "$SB/began" 2>/dev/null | tr '\n' ' '; }
 rec() { mkdir -p "$SB/state/plain/$1"; [ -z "$2" ] || echo "$2" > "$SB/state/plain/$1/phase"; echo /x > "$SB/state/plain/$1/wt"; }
 
 echo '[{"number":5,"labels":[{"name":"P1"}]},{"number":9,"labels":[{"name":"P0"}]},{"number":3,"labels":[]}]' > "$SB/tickets"
 touch "$SB/state/plain/pause"; run 5; is "paused starts nothing" "$(began)" ""; rm "$SB/state/plain/pause"
+FREE=29 run 5; is "a nearly full disk starts nothing" "$(began)" ""
 echo 3 > "$SB/state/plain/only.txt"; run 5; is "a ready ticket off the approved list is not started" "$(began)" "3 "
 pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; rm -rf "$SB/state/plain/"*
 : > "$SB/state/plain/only.txt"; run 5; is "an empty list approves nothing" "$(began)" ""; rm "$SB/state/plain/only.txt"

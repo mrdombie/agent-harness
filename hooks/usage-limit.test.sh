@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage-limit.sh — the StopFailure hook writes down when the plan's usage limit
-# resets, in the file the coordinator tick and the scheduler read. The reset is
+# resets, in the file swarm_usage_hold reads. The reset is
 # read exactly; other API errors hold nothing; the later of two walls is kept.
 # Then the plant: the write removed must turn the recording case red.
 set -uo pipefail

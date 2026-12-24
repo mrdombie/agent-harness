@@ -67,9 +67,9 @@ for seg in segs:
         seg = seg[1:]
     # Spawned agents check only what they changed (measured 2026-09-28: load 32-40 on 10
     # cores while every agent ran the whole-app typecheck and full suites; an instruction
-    # alone gets ignored). Only unattended runs — spawn-claim exports CLAIM_RUN_LOG, so a
-    # person's own interactive session is untouched.
-    if os.environ.get('CLAIM_RUN_LOG'):
+    # alone gets ignored). Only unattended runs — plain-build.sh exports HARNESS_DRIVER_RUN,
+    # so a person's own interactive session is untouched.
+    if os.environ.get('HARNESS_DRIVER_RUN'):
         heavy = None
         def full(name):
             # A project may have redefined the plain name to BE changed-only; read its

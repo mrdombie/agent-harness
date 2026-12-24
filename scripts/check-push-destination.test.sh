@@ -23,7 +23,7 @@ echo "--- the scan: the kit's own skills and scripts ---"
 if out=$(bash "$SUT" "$KIT" 2>&1); then ok "every push in the kit names its destination"
 else bad "the kit carries an unnamed push or a tracking worktree:"; printf '%s\n' "$out" | sed 's/^/       /'; fi
 
-P="$SB/plant"; mkdir -p "$P/scripts" "$P/skills/x" "$P/driver"
+P="$SB/plant"; mkdir -p "$P/scripts" "$P/skills/x" "$P/swarm"
 cat > "$P/scripts/a.sh" <<'SH'
 #!/bin/sh
 git push -u origin "$BRANCH"
@@ -32,7 +32,7 @@ git -C "$wt" push -u origin "$branch" > "$f" 2>&1 || rc=$?
 ok=$(git push)
 SH
 printf '```bash\ngit worktree add "$WT" -b "$B" origin/develop\n```\n' > "$P/skills/x/SKILL.md"
-printf 'git -C "$R" worktree add -q -B "$B" "$WT" upstream/main\n' > "$P/driver/w.sh"
+printf 'git -C "$R" worktree add -q -B "$B" "$WT" upstream/main\n' > "$P/swarm/w.sh"
 out=$(bash "$SUT" "$P" 2>&1); rc=$?
 [ "$rc" -eq 1 ] && ok "a finding exits 1" || bad "a finding exited $rc"
 for want in "a.sh:2  push names no destination" "a.sh:3  push names no destination" \
@@ -52,7 +52,7 @@ git push origin "HEAD:refs/heads/$(git branch --show-current)"
 echo "then git push it"
 SH
 printf '```bash\ngit worktree add --no-track "$WT" -b "$B" origin/develop\ngit worktree add -q --detach "$WT" "$SHA"\n```\ngit push in prose\n' > "$P/skills/x/SKILL.md"
-printf 'git -C "$R" worktree add -q "$WT" -b "$B" "$sha"\n' > "$P/driver/w.sh"
+printf 'git -C "$R" worktree add -q "$WT" -b "$B" "$sha"\n' > "$P/swarm/w.sh"
 mkdir -p "$P/scripts/fixtures"; printf 'git push\n' > "$P/scripts/fixtures/f.sh"; printf 'git push\n' > "$P/scripts/z.test.sh"
 out=$(bash "$SUT" "$P" 2>&1) && ok "named pushes, deletes, comments, prose, tests, --no-track and sha bases pass" \
   || bad "the scan flags a correct line: $out"

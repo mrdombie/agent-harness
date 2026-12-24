@@ -46,8 +46,8 @@ run() { # -> stdout of the guard, rc in LAST_RC
 }
 
 # A skill file that exists in the kit and is safe to append to.
-VICTIM="$REPO/skills/queue/SKILL.md"
-[ -f "$VICTIM" ] || { echo "fixture expects skills/queue/SKILL.md"; exit 2; }
+VICTIM="$REPO/skills/standup/SKILL.md"
+[ -f "$VICTIM" ] || { echo "fixture expects skills/standup/SKILL.md"; exit 2; }
 
 echo "check-project-agnostic fixture  (clone of $ROOT)"
 
@@ -80,7 +80,7 @@ out=$(bash "$REPO/scripts/check-project-agnostic.sh" 2>&1); rc=$?
 printf '%s' "$out" | grep -q 'check:invented-thing' \
   && ok "the guard names the identifier it caught" \
   || fail "the guard names the identifier it caught"
-git -C "$REPO" checkout -q -- skills/queue/SKILL.md
+git -C "$REPO" checkout -q -- skills/standup/SKILL.md
 
 # --- 5. a GENERIC script is not flagged ---------------------------------------
 # The probe must not fire on the scripts every project is assumed to have,
@@ -88,7 +88,7 @@ git -C "$REPO" checkout -q -- skills/queue/SKILL.md
 printf '\nRun `npm run %s` and `npm run %s`.\n' "typecheck" "lint" >> "$VICTIM"
 bash "$REPO/scripts/check-project-agnostic.sh" >/dev/null 2>&1
 [ $? -eq 0 ] && ok "generic scripts are not flagged" || fail "generic scripts are not flagged"
-git -C "$REPO" checkout -q -- skills/queue/SKILL.md
+git -C "$REPO" checkout -q -- skills/standup/SKILL.md
 
 # --- 6. a colon in the identifier survives the split --------------------------
 # `changelog:build` ends in `build`; a naive filter strips it as generic and the
@@ -98,7 +98,7 @@ out=$(bash "$REPO/scripts/check-project-agnostic.sh" 2>&1)
 printf '%s' "$out" | grep -q 'release:build' \
   && ok "a namespaced script ending in a generic word is still caught" \
   || fail "a namespaced script ending in a generic word is still caught"
-git -C "$REPO" checkout -q -- skills/queue/SKILL.md
+git -C "$REPO" checkout -q -- skills/standup/SKILL.md
 
 # --- 7. the baseline may only shrink ------------------------------------------
 # If the probe ever stops seeing what it used to see — a broken pattern, a moved

@@ -13,8 +13,7 @@
 #       whole comment, and whether the PR has a commit after it (the commit a "PM
 #       answer" needs: a merge of another branch is not one). A fixed finding still
 #       stands until a person clears it. For a caller that hands the finding on as a
-#       brief (the ship step's fix round, the coordinator's rebuild.sh); check's
-#       sentence keeps 240 characters of one line.
+#       brief; check's sentence keeps 240 characters of one line.
 #       0  none stands · 1 some, on stdout · 2 could not be read
 #   person-stop.sh drafted <pr>
 #       0  a person put it back to draft (one sentence on stdout) · 1 not · 2 unread
@@ -194,7 +193,7 @@ check() { # PS_MODE=findings: the Critical stop alone, each finding whole, as JS
 }
 
 # drafted <pr> — only the draft stop, from the timeline alone: one read, for a caller
-# that asks of every open draft (the coordinator's open-work count, repair-watch).
+# that asks of every open draft.
 drafted() {
   local pr="${1:-}" drivers tl
   case "$pr" in ''|*[!0-9]*) usage ;; esac

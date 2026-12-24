@@ -90,7 +90,7 @@ checks_() { printf '{"state":"OPEN","mergeable":"MERGEABLE","statusCheckRollup":
 c() { printf '{"name":"%s","status":"COMPLETED","conclusion":"%s","startedAt":"1","detailsUrl":"https://x/actions/runs/5/job/9"}' "$1" "$2"; }
 run() {
   ( cd "$FX/main" && PATH="$SB/bin:$PATH" HARNESS_MAIN_REPO="$FX/main" HARNESS_CFG_PATH="$FX/config" HARNESS_WORKTREE_ROOT="$FX/trees" \
-    ANTHROPIC_API_KEY=sk-must-not-pass PLAIN_NAP=0 PLAIN_RETRY_NAP=0 MACHINE_GATE_OFF=1 \
+    ANTHROPIC_API_KEY=sk-must-not-pass PLAIN_QUIET=3 PLAIN_LOOK=1 PLAIN_NAP=0 PLAIN_RETRY_NAP=0 MACHINE_GATE_OFF=1 \
     perl -e 'alarm 90; exec @ARGV' bash "$SB/kit/scripts/plain-build.sh" "$T" ) > "$FX/out" 2>&1; RC=$?
 }
 log() { echo "$FX/state/plain/$T/log"; }
@@ -209,6 +209,19 @@ if suite_case "with no branch rules on GitHub, the config's required checks stil
   new_case; touch "$FX/noplan"; pr "$(checks_ "$(c tests FAILURE)")" '{"state":"MERGED"}'
   echo 'echo fixed > thing; git commit -qam "fix: the red test"' > "$FX/say.fix-ci"; run
   is "exit" "$RC" 0; has "it says so" "no branch rules" "$(log)"; has "a red required test still went back" "^fix-ci" "$FX/claude.log"
+fi
+
+if suite_case "a session that hangs is ended and tried again"; then
+  new_case; cat > "$FX/say.write" <<'S'
+[ -f "$FX/hung" ] || { touch "$FX/hung"; exec sleep 300; }
+echo code > thing; git add thing; git commit -qm "feat: add a thing"
+S
+  run; is "exit" "$RC" 0; has "it says why" "said nothing for 3 seconds" "$(log)"
+fi
+
+if suite_case "its own stop is marked as the machine's, not a person's"; then
+  new_case; pr '{"state":"CLOSED"}'; run
+  is "it stopped" "$RC" 1; has "the mark is on the comment" "harness:machine" "$FX/gh.log"
 fi
 
 suite_end "$fail"

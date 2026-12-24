@@ -44,9 +44,9 @@ different groupings run to run.
 
 | Group | Commands |
 |---|---|
-| **Ticket lifecycle** | `file` `claim` `finish` `release` `release-stale` `queue` `project` `work` `auto` `bug` |
+| **Ticket lifecycle** | `file` `bug` `finish` `project` `needsme` |
 | **Design & review gates** | `design` `ui-gate` `critic` `flows` `reinvented` |
-| **Ops & housekeeping** | `push-to-uat` `release-notes-draft` `sweep-worktrees` `standup` `claim-status` `cheatsheet` |
+| **Ops & housekeeping** | `push-to-uat` `release-notes-draft` `sweep-worktrees` `standup` `cheatsheet` |
 
 **Anything on disk and not in those three lists prints under `Other`.** This is
 the part that stops this file rotting. Do not drop an ungrouped command, and do
@@ -60,7 +60,9 @@ not a command, so the tree cannot show it:
 
 | Mode | Run this |
 |---|---|
-| Work non-stop with no window open — a fresh process per check, never a growing conversation | `scripts/coordinator-queue.sh seed <area>[,<area>…]`, then `swarm/install.sh coordinator` (shadow until `COORDINATOR_SHADOW=0`) |
+| Build one ticket, start to merged, with no window open | `scripts/plain-build.sh <ticket>` (it must wear the ready label) |
+| Build every ready ticket that wears a label, urgent first, then oldest | `scripts/plain-start.sh <label> [<how many at once>]`; run it again, by hand or on a timer, for the next pass |
+| Stop new builds from starting | `touch "$STATE_DIR/plain/pause"`; the ones running finish |
 | Get every decision as a clickable choice, sign-offs five at a time — idle and free between them | Open one window, type `/agent-harness:needsme --watch`, and leave it |
 
 ## Skills

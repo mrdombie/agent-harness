@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # release-checks.test.sh — until a project's release, a check it lists in
-# release.nonBlockingChecks warns and never blocks: repair-watch notes it on the PR, it
-# does not count a PR red to the rebuild pass, the critic's findings are no step's
-# blockers, and the sign-off batch does not wait on it. release.done
+# release.nonBlockingChecks never blocks: the required list loses it and
+# the sign-off batch does not wait on it. release.done
 # true, or no key, is exactly as before; a red on a check not listed is red either way.
 # Run: bash "$0"
 set -uo pipefail
@@ -41,15 +40,9 @@ cfg_on
 want "while on: the listed names, any case" '["lesson / every fix ships a lesson","design critic","approved picture","widths and contrast on changed routes"]' "$(lib release_nonblocking_json)"
 lib release_check_nonblocking "design CRITIC"; want "a listed check is non-blocking, ignoring case" "0" "$?"
 lib release_check_nonblocking "Code gates";    want "a check not listed blocks"                    "1" "$?"
-want "the workflow / job form of a check run matches" "Design critic, Every fix ships a lesson" \
-  "$(lib release_warn_reds "$(red_pr 1 1 a Lesson "Design critic" | jq -c .statusCheckRollup)")"
-want "a red not listed is no warning" "" "$(lib release_warn_reds "$(red_pr 1 1 a "Code gates" | jq -c .statusCheckRollup)")"
-rerun() { # <rollup json> <name> <conclusion> <at> — one more run of <name>, a re-run
-  printf '%s' "$1" | jq -c --arg n "$2" --arg c "$3" --arg at "$4" \
-    '. + [{__typename:"CheckRun", name:$n, workflowName:"Lesson", status:"COMPLETED", conclusion:$c, startedAt:$at, completedAt:$at}]'
-}
-want "a listed red cleared by a re-run is no warning" "" \
-  "$(lib release_warn_reds "$(rerun "$(red_pr 1 1 a Lesson | jq -c .statusCheckRollup)" "Every fix ships a lesson" SUCCESS 2026-10-21T11:00:00Z)")"
+nb_reds() { HARNESS_CFG="$CFG" bash -c '. "$1"; jq -r --argjson nb "$(release_nonblocking_json)" "$RELEASE_NB_JQ"'"'"'[ newest_runs | .[] | select(release_nb($nb)) | (.name // .context) ] | sort | join(", ")'"'" _ "$HERE/release-checks.sh"; }
+want "the workflow / job form of a check run matches, an unlisted check does not" "Design critic, Every fix ships a lesson" \
+  "$(red_pr 1 1 a "Code gates" | jq -c .statusCheckRollup | nb_reds)"
 newest() { HARNESS_CFG="$CFG" bash -c '. "$1"; jq -c "$CHECK_NEWEST_JQ"'"'"'newest_runs | map(.conclusion // .state)'"'" _ "$HERE/release-checks.sh"; }
 want "newest_runs: a failure passed on re-run reads as its pass" '["SUCCESS"]' \
   "$(newest <<<'[{"name":"t","status":"COMPLETED","conclusion":"FAILURE","completedAt":"2026-10-21T08:00:00Z"},{"name":"t","status":"COMPLETED","conclusion":"SUCCESS","completedAt":"2026-10-21T10:00:00Z"}]')"
@@ -63,65 +56,6 @@ want "the required list loses the listed checks" '["Code gates"]' \
   "$(lib release_blocking_required '["Code gates","Design critic","Lesson / Every fix ships a lesson"]')"
 cfg_done
 want "after the release the required list is whole" '["Code gates","Design critic"]' "$(lib release_blocking_required '["Code gates","Design critic"]')"
-
-echo "--- repair-watch's warning: red only on Lesson and Design critic ---"
-W="$HERE/../swarm/repair-watch.sh"
-# The PR's checks are develop's required ones (pr-red.sh reads the live rules).
-fix_required "Every fix ships a lesson" "Code gates" "Design critic"
-fix_issue 101 OPEN "status:in-review,project:widgets"
-fix_issue 102 OPEN "status:in-review,project:widgets"
-fix_live widgets 0; fix_at "$(date -u +%s)"
-printf '{"id":1}\n' > "$FIX/gh/api-repos_acme_widgets_issues_11_comments.json"
-pass() { : > "$SPAWNS"; : > "$GH_LOG"; rm -f "$STATE/swarm/release-warnings.tsv"; bash "$W" --only warn 2>&1; }
-cfg_on
-jq -s . <(red_pr 11 101 aaaaaaaaa1 Lesson "Design critic") > "$FIX/gh/prs-all.json"
-out=$(pass)
-want "nothing is sent to it"                "0" "$(grep -c . "$SPAWNS")"
-want_in "a warning is noted in the log"     'warning, not blocking: PR #11 is red on Design critic, Every fix ships a lesson' "$out"
-want "and on the pull request, once"        "1" "$(grep -c 'api repos/acme/widgets/issues/11/comments -X POST' "$GH_LOG")"
-: > "$GH_LOG"; out=$(bash "$W" --only warn 2>&1)
-want "not again on the same head"           "0" "$(grep -c 'issues/11/comments' "$GH_LOG")"
-cfg_done
-out=$(pass)
-want_not_in "release done: nothing is called a warning" 'warning, not blocking' "$out"
-want "and nothing is posted as one"         "0" "$(grep -c 'issues/11/comments' "$GH_LOG")"
-
-echo "--- the rebuild pass: a red only on listed checks is not red ---"
-# rebuild_pr_state on the fixture PR: green, stuck or base-red, as the rebuild clock reads it.
-state_of() {
-  (cd "$REPO" && PJ="$(jq -c '.[0]' "$FIX/gh/prs-all.json")" COORDINATOR_SHADOW=1 bash -c '
-    . "$1/coordinator-env.sh" || exit 9; . "$1/pr-red.sh" || exit 9; . "$1/issue-status.sh" || exit 9; . "$1/rebuild.sh" || exit 9
-    rebuild_pr_state 101 "$PJ" | cut -f1' _ "$HERE" 2>&1)
-}
-cfg_on; fix_trunk green
-jq -s . <(red_pr 11 101 aaaaaaaaa1 "Design critic") > "$FIX/gh/prs-all.json"
-want "red only on a listed check: green to the rebuild clock" "green" "$(state_of)"
-cfg_done
-want "release done: the same reds are stuck, as before" "stuck" "$(state_of)"
-cfg_on
-jq -s . <(red_pr 12 102 bbbbbbbbb1 Lesson "Code gates") > "$FIX/gh/prs-all.json"
-want "red on Code gates as well: stuck, as before" "stuck" "$(state_of)"
-
-echo "--- the critic's findings are no step's blockers while its check warns ---"
-cat > "$FIX/findings.sh" <<'SH'
-#!/usr/bin/env bash
-printf 'major\t1\tThe header narrates\n'
-SH
-chmod +x "$FIX/findings.sh"
-crit() {
-  KIT="$HERE/.." bash -c '
-    . "$KIT/driver/driver-env.sh" >/dev/null 2>&1 || exit 9
-    . "$KIT/driver/facts.sh" || exit 9
-    driver_state_get() { case "$2" in pr) echo 11 ;; *) echo "" ;; esac; }
-    DRIVER_SCREEN_FINDINGS="$1" driver_fact_critic_findings 101' _ "$FIX/findings.sh" 2>&1
-}
-cfg_on
-want_in "listed: the critic is off, so no finding is handed on" '^\(none — design critic: off until the release \(release\.nonBlockingChecks\)' "$(crit)"
-want_not_in "and none of its findings is"                 'warns and does not block' "$(crit)"
-cfg_done
-want_in "release done: they block at their grade, as before" '^The independent design critic failed PR #11 on these' "$(crit)"
-cfg_off
-want_in "no release key: as before" '^The independent design critic failed PR #11 on these' "$(crit)"
 
 echo "--- the sign-off batch does not wait on a listed check ---"
 cfg_on

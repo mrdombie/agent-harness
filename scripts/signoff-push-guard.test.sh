@@ -20,7 +20,6 @@ swarm_fixture; on_exit_keep_status 'rm -rf "$FIX"'
 G="$HERE/signoff-push-guard.sh"
 jq '.design = {"surfacePaths": ["apps/web/**", ":(exclude)**/*.test.ts"], "surfacePathsComplete": true}' \
   "$HARNESS_CFG_PATH" > "$FIX/h.json" && mv "$FIX/h.json" "$HARNESS_CFG_PATH"
-export COORDINATOR_SHADOW=1
 WORK="$STATE/coordinator/agent-work.log"
 
 # gh: `pr list` from prlist.json, `api <endpoint>` from api-<endpoint>.json, edits and

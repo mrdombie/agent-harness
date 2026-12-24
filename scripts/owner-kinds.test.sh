@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # owner-kinds.test.sh — every alert sent with --class owner reaches the owner.
 # coordinator-notify.sh rewrites any key whose kind is not in OWNER_KINDS to agent
-# work, so a call site the list forgot is an owner alert that never arrives (the
-# stall alert and the missing-tools alert did exactly that). Each call site's kind
-# is read from the source, then sent through the real notify script, live, and must
+# work, so a call site the list forgot is an owner alert that never arrives. Each call site's kind
+# is read from the source, then sent through the real notify script, and must
 # land in needs-you.md.
 # Run: bash "$0"
 set -uo pipefail
@@ -21,7 +20,6 @@ echo "$1" >> "$FIX/ping.log"
 SH
 chmod +x "$BIN/ping"
 export COORDINATOR_NOTIFY_CMD="$BIN/ping"
-unset COORDINATOR_SHADOW
 
 # owner_sites — <file>:<line>\t<kind>, one per `--class owner` call outside the tests.
 # A key held in a variable takes its kind from the nearest assignment (var="kind:…")
@@ -54,10 +52,8 @@ SITES=$(owner_sites)
 echo "--- the owner call sites, as read from the source ---"
 printf '%s\n' "$SITES"
 n=$(printf '%s\n' "$SITES" | grep -c .)
-want "the reader finds the known owner call sites, not none" "1" "$([ "$n" -ge 7 ] && echo 1 || echo "$n")"
-for k in red-2h disk-low auth-hold blind decision signoff-batch host-tools; do
-  want_in "a call site sending $k is read" $'\t'"$k"'$' "$SITES"
-done
+want "the reader finds the known owner call sites, not none" "1" "$([ "$n" -ge 1 ] && echo 1 || echo "$n")"
+want_in "a call site sending decision is read" $'\tdecision''$' "$SITES"
 
 echo "--- every one of them reaches the owner ---"
 while IFS=$'\t' read -r site kind; do
@@ -67,14 +63,14 @@ while IFS=$'\t' read -r site kind; do
     continue
   fi
   rm -rf "$C"; : > "$FIX/ping.log"
-  COORDINATOR_SHADOW=0 bash "$N" --class owner "$kind:probe" "probe from $site"
+  bash "$N" --class owner "$kind:probe" "probe from $site"
   want_in "$site ($kind) lands in needs-you.md" "<!-- key:$kind:probe -->" "$(cat "$C/needs-you.md" 2>/dev/null)"
   want_in "$site ($kind) pings the owner"      "probe from $site" "$(cat "$FIX/ping.log")"
 done <<<"$SITES"
 
 echo "--- agent work still never reaches the owner ---"
 rm -rf "$C"; : > "$FIX/ping.log"
-COORDINATOR_SHADOW=0 bash "$N" --class owner "red-pr:41:abc" "PR #41 is red"
-want "a red PR on the rebuild clock is not the owner's" "" "$(cat "$C/needs-you.md" 2>/dev/null)"
+bash "$N" --class owner "red-pr:41:abc" "PR #41 is red"
+want "a red PR is not the owner's" "" "$(cat "$C/needs-you.md" 2>/dev/null)"
 
 suite_end "$FAILED"

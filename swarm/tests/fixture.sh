@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
-# The runner's own swarm settings are no case's input: a driver session exports its live ones.
-for _v in $(compgen -e | grep -E '^(SWARM|COORDINATOR|MERGE_LANE)_'); do unset "$_v"; done; unset _v
+# The runner's own swarm settings are no case's input: a shell the live view started exports its own.
+for _v in $(compgen -e | grep -E '^(SWARM|COORDINATOR)_'); do unset "$_v"; done; unset _v
 # No suite reads the real login: the account is unknown, and readings count as they did (swarm_account).
 export SWARM_CLAUDE_BIN=false
 # fixture.sh — the world every swarm test runs against: a throwaway repo with a
-# harness.json, a throwaway state dir, and recorders standing in for gh, curl and
-# the spawner.
+# harness.json, a throwaway state dir, and recorders standing in for gh and
+# curl.
 #
 # Sourced by each suite. `swarm_fixture` sets it up and exports:
 #   FIX      the temp root (removed by the caller's trap)
 #   REPO     a real git repo holding .claude/harness.json
-#   STATE    the state dir: runs/, logs/, swarm/
+#   STATE    the state dir: plain/, logs/, swarm/
 #   BIN      the stub directory, first on PATH
 #   GH_LOG   one line per gh call
-#   SPAWNS   one line per ticket the spawner was asked to launch
 #
 # The stubs answer from files the test writes, so a suite never touches the
 # network and never starts an agent:
@@ -26,23 +25,12 @@ set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/time.sh" || exit 1
 
 swarm_fixture() {
-  # The runner's own disk is no case's input: a case that tests the guard plants its free space.
-  export HARNESS_DISK_GUARD=off
-  # Nor is its own plugin estate: no case updates the runner's installed harness.
-  export COORDINATOR_SELF_UPDATE=off COORDINATOR_PLUGINS_ENSURE=off
-  # Nor are its own builds: the host lists no process unless a case plants its ps.
-  export COORDINATOR_HOST_PS=true
   FIX=$(mktemp -d)
-  # The runner's installed harness is no case's version: the floor and the self-update read this.
-  export SWARM_PLUGIN_REGISTRY="$FIX/no-plugin-registry.json"
   REPO="$FIX/repo"; STATE="$FIX/state"; BIN="$FIX/bin"
-  GH_LOG="$FIX/gh.log"; SPAWNS="$FIX/spawns.log"
-  mkdir -p "$REPO/.claude" "$STATE/runs" "$STATE/logs" "$STATE/swarm" "$BIN" "$FIX/gh"
+  GH_LOG="$FIX/gh.log"
+  mkdir -p "$REPO/.claude" "$STATE/plain" "$STATE/logs" "$STATE/swarm" "$BIN" "$FIX/gh"
   printf '[]\n' > "$FIX/gh/api-repos_acme_widgets_rules_branches_develop.json"   # develop requires nothing until a case says
-  : > "$GH_LOG"; : > "$SPAWNS"
-  # The integration branch is green unless a test says otherwise (fix_trunk).
-  printf '{"check_runs":[{"name":"build","conclusion":"success"}]}\n' \
-    > "$FIX/gh/api-repos_acme_widgets_commits_develop_check-runs_per_page_100.json"
+  : > "$GH_LOG"
 
   git -C "$REPO" init -q
   cat > "$REPO/.claude/harness.json" <<'JSON'
@@ -164,14 +152,6 @@ case "$1 $2" in
     # Keyed by the endpoint with every / and ? flattened, so "the commits on the
     # trunk" and "the branch compared with the trunk" can answer differently.
     f="$FIX/gh/api-$(printf '%s' "$2" | tr '/?&=' '____').json"
-    # Self-hosted runners, a repo's or its org's: none unless a case seeds them; runners-unread
-    # fails the read, and refuse-<endpoint> holding an HTTP status refuses it as GitHub does.
-    case "$2" in repos/*/actions/runners*|orgs/*/actions/runners*)
-      [ ! -e "$FIX/gh/runners-unread" ] || exit 1
-      r="$FIX/gh/refuse-$(printf '%s' "$2" | tr '/?&=' '____')"
-      [ ! -s "$r" ] || { printf 'gh: Resource not accessible by integration (HTTP %s)\n' "$(cat "$r")" >&2; exit 1; }
-      [ -f "$f" ] || { printf '{"total_count":0,"runners":[]}\n'; exit 0; } ;;
-    esac
     [ -f "$f" ] || exit 1
     emit "$f" ;;
   *) : ;;
@@ -183,20 +163,9 @@ SH
   cat > "$BIN/curl" <<'SH'
 #!/usr/bin/env bash
 # Answers with $FIX/live.json when it exists. When it does NOT, it fails the way
-# a down live view fails — empty output, non-zero — which is the case the
-# scheduler has to read as "busy", never as "no agents running".
+# a down live view fails — empty output, non-zero — which is never "no agents running".
 [ -f "$FIX/live.json" ] || exit 7
 cat "$FIX/live.json"
-SH
-
-  # ---- stub: the spawner ------------------------------------------------------
-  cat > "$BIN/spawn" <<'SH'
-#!/usr/bin/env bash
-# The brief is flattened onto ONE line: a run is one row, so `grep -c .` counts
-# spawns rather than the lines of whatever brief they carried.
-printf '%s\tbudget=%s\tbrief=%s\n' "$1" "${CLAIM_BUDGET_USD:-}" \
-  "$(printf '%s' "${CLAIM_EXTRA:-}" | tr '\n' ' ')" >> "$SPAWNS"
-echo "→ spawned claim-$1"
 SH
 
   # ---- stub: gh whose issue edits stick ---------------------------------------
@@ -217,19 +186,18 @@ fi
 exec "$BIN/gh" "$@"
 SH
 
-  # The tick reads the CLI's version every pass; a suite's own `claude` stub counts calls.
-  printf '#!/usr/bin/env bash\necho "2.1.999 (Claude Code)"\n' > "$BIN/claude-version"
-  chmod +x "$BIN/gh" "$BIN/curl" "$BIN/spawn" "$BIN/gh-labels" "$BIN/claude-version"
-  export COORDINATOR_CLAUDE_CLI="$BIN/claude-version"
+  chmod +x "$BIN/gh" "$BIN/curl" "$BIN/gh-labels"
 
-  export FIX REPO STATE BIN GH_LOG SPAWNS
+  export FIX REPO STATE BIN GH_LOG
   GH_OPEN_PRS_PAGE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../scripts/fixtures" && pwd)/gh-open-prs-page.sh"; export GH_OPEN_PRS_PAGE
   export GH_PRS_RETRY_SEC=0
   export PATH="$BIN:$PATH"
   export HARNESS_REPO_ROOT="$REPO" HARNESS_MAIN_REPO="$REPO" HARNESS_STATE_DIR="$STATE"
   export HARNESS_CFG_PATH="$REPO/.claude/harness.json"
   export HARNESS_LOGIN=tester CLAIM_AGENT="tester@fixture"
-  export SWARM_SPAWN="$BIN/spawn" SWARM_GH="$BIN/gh" SWARM_CURL="$BIN/curl"
+  export SWARM_GH="$BIN/gh" SWARM_CURL="$BIN/curl"
+  # Without it the live view's server would keep its caches in the runner's home.
+  export SWARM_PLAIN_DIR="$STATE/plain"
   export SWARM_LOAD=1 SWARM_IDLE=90
   # Each case writes its own PRs: the shared copy is read fresh unless a case says otherwise.
   export NEEDSME_PRS_MAX_AGE=0 SWARM_PRS_MAX_AGE=0 SWARM_STATUS_PRS_MAX_AGE=0
@@ -244,9 +212,6 @@ fix_issue() {
     > "$FIX/gh/issue-$n.json"
 }
 
-# fix_no_pr <ticket> — an empty open-PR answer for that ticket's branch
-fix_no_pr() { printf '[]\n' > "$FIX/gh/prs-${BRANCH_PREFIX:-tkt-}$1_.json"; }
-
 # A live-view answer: fix_live <programme> <count>  (no call = the view is down)
 fix_live() { # <programme> <count> [taken-at ISO]
   local p=$1 n=$2 at=${3:-$(swarm_iso "${SWARM_NOW:-$(date +%s)}")} out
@@ -256,10 +221,30 @@ fix_live() { # <programme> <count> [taken-at ISO]
 }
 fix_live_down() { rm -f "$FIX/live.json"; }
 
-# A live run record for <ticket> owned by a pid that is alive (this shell).
-fix_running() { # <ticket>
-  printf '{"run_id":"claim-%s-t","ticket":"%s","child_pid":%s,"started_at":"%s"}\n' \
-    "$1" "$1" "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$STATE/runs/claim-$1-t.json"
+# fix_building <ticket> [phase] — a live plain build of <ticket>: its record, and a process whose
+# command line is plain-build.sh <ticket>. fix_stop_builds ends them; call it on exit.
+FIX_BUILD_PIDS=""
+fix_building() {
+  local d="$STATE/plain/$1"
+  mkdir -p "$d"
+  bash -c 'sleep 600; :' plain-build.sh "$1" >/dev/null 2>&1 &
+  printf '%s' "$!" > "$d/pid"; FIX_BUILD_PIDS="$FIX_BUILD_PIDS $!"
+  printf '%s' "${2:-write}" > "$d/phase"; printf '%s' "$FIX/wt-$1" > "$d/wt"
+  printf '%s started ticket %s\n' "$(date -u +%FT%TZ)" "$1" > "$d/log"
+}
+# fix_ended <ticket> <phase> [why it stopped] — a build whose process is gone.
+fix_ended() {
+  local d="$STATE/plain/$1"
+  mkdir -p "$d"
+  printf '%s' 999999999 > "$d/pid"
+  printf '%s' "$2" > "$d/phase"; printf '%s' "$FIX/wt-$1" > "$d/wt"
+  printf '%s started ticket %s\n' "$(date -u +%FT%TZ)" "$1" > "$d/log"
+  [ -z "${3:-}" ] || printf '%s' "$3" > "$d/stopped"
+}
+fix_stop_builds() {
+  local p
+  for p in $FIX_BUILD_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done
+  FIX_BUILD_PIDS=""
 }
 
 # --- the tiny assertion kit every suite shares --------------------------------
@@ -284,32 +269,7 @@ want_not_in() { # <label> <regex> <text>
 # answers for exactly that label set.
 fix_issue_list() { printf '%s\n' "$2" > "$FIX/gh/issue-list-$1.json"; }
 
-# fix_ready <programme> <ticket…> — the two answers a scheduler pass needs:
-# the ready list (which claimable-issues.sh reads) and the programme's members.
-fix_ready() {
-  local p=$1; shift
-  local arr; arr=$(printf '%s\n' "$@" | jq -R 'tonumber' | jq -s --arg p "$p" \
-    'map({number: ., title: "Ticket \(.)", labels: [{name:"status:ready"},{name:"P1"},{name:"area:OPS"},{name:("project:"+$p)}]})')
-  fix_issue_list "status:ready" "$arr"
-  fix_issue_list "project:$p" "$arr"
-  fix_issue_list "status:in-review" "[]"
-  local t; for t in "$@"; do fix_issue "$t" OPEN "status:ready,project:$p"; done
-}
-
-# fix_trunk <green|red|unreadable> — what the integration branch's newest commit reports.
-fix_trunk() {
-  local f="$FIX/gh/api-repos_acme_widgets_commits_develop_check-runs_per_page_100.json"
-  case "$1" in
-    green) printf '{"check_runs":[{"name":"build","conclusion":"success"}]}\n' > "$f" ;;
-    red)   printf '{"check_runs":[{"name":"build","conclusion":"failure"},{"name":"lint","conclusion":"success"}]}\n' > "$f" ;;
-    unreadable) rm -f "$f" ;;
-  esac
-}
-
-# ---- pull requests, comments and finished runs -------------------------------
-# The repair watcher reads three things the queue never does: the open pull
-# requests, an issue's comments, and the runs that have already ENDED.
-
+# ---- pull requests ---------------------------------------------------------------
 # fix_prs <tsv…> — one row per open PR:
 #   <pr> <ticket> <sha> <mergeState> <pendingChecks> <failedCheckName-or-->
 # mergeState CLEAN + 0 pending + "-" failed is a healthy PR nothing should touch.
@@ -333,25 +293,8 @@ fix_prs() {
   _fix_require_add $(jq -r '[.[].statusCheckRollup[]?.name] | unique | .[]' <<<"$out")
 }
 
-# fix_pr_for <ticket…> — an open draft PR for each, checks settled: a queued repair has a
-# change to finish (the coordinator starts none on a ticket without one). Count-neutral: a
-# filler PR a case seeded (a branch ending "-open") is re-pointed at the ticket first, so
-# the open-change count the case set stays; with none left, one is added.
-fix_pr_for() {
-  local t f="$FIX/gh/prs-all.json"
-  [ -s "$f" ] || printf '[]\n' > "$f"
-  for t in "$@"; do
-    jq --argjson t "$t" --arg br "${BRANCH_PREFIX:-tkt-}$t-fix" '
-      ([.[] | .headRefName] | index([.[] | select(endswith("-open"))][0])) as $i
-      | if $i != null then .[$i] += {headRefName: $br, isDraft: true, statusCheckRollup: []}
-        else . + [{number: ($t + 5000), headRefName: $br, headRefOid: "f\($t)", isDraft: true,
-                   mergeStateStatus: "CLEAN", labels: [], statusCheckRollup: []}] end' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-  done
-}
-
 # fix_required <name…> — the checks develop's live rules require (rules/branches/develop),
-# replacing the list. Every check fix_prs, fix_pr_status and fix_pr_run name is added to
-# it, so a fixture PR's checks are required unless a case says otherwise.
+# replacing the list. Every check fix_prs names is added to it, so a fixture PR's checks are required unless a case says otherwise.
 fix_required() {
   printf '%s\n' "$@" | jq -R 'select(. != "")' | jq -s \
     '[{type: "required_status_checks", parameters: {required_status_checks: map({context: .})}}]' \
@@ -362,45 +305,6 @@ _fix_require_add() { # <name…>
   have=$(jq -r '.[]?.parameters.required_status_checks[]?.context' "$f" 2>/dev/null)
   # shellcheck disable=SC2086  # one name per line, read whole
   fix_required $have "$@"
-}
-
-# fix_pr_status <pr> <context> <state> — add a commit status (StatusContext) to a PR
-# fix_prs wrote: it carries a state and no status or conclusion, as GitHub returns it.
-fix_pr_status() {
-  local f="$FIX/gh/prs-all.json"
-  jq --argjson n "$1" --arg c "$2" --arg s "$3" \
-    'map(if .number == $n then .statusCheckRollup += [{__typename:"StatusContext", context:$c, state:$s}] else . end)' \
-    "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-  _fix_require_add "$2"
-}
-
-# fix_pr_run <pr> <name> <status> <conclusion> <completedAt> — add one more CHECK RUN of
-# <name> to a PR fix_prs wrote: a re-run sits beside the earlier run, as GitHub returns it.
-fix_pr_run() {
-  local f="$FIX/gh/prs-all.json"
-  jq --argjson n "$1" --arg c "$2" --arg st "$3" --arg co "$4" --arg at "$5" \
-    'map(if .number == $n then .statusCheckRollup += [{__typename:"CheckRun", name:$c, status:$st,
-       conclusion:(if $co == "-" then null else $co end), startedAt:$at, completedAt:(if $st == "COMPLETED" then $at else null end)}] else . end)' \
-    "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-  _fix_require_add "$2"
-}
-
-# fix_comments <ticket> <body…> — the comments `gh issue view --json comments` returns
-fix_comments() {
-  local n=$1; shift
-  local c; c=$(printf '%s\n' "$@" | jq -R '{body: .}' | jq -s '.')
-  local f="$FIX/gh/issue-$n.json"
-  [ -f "$f" ] || fix_issue "$n" OPEN ""
-  jq --argjson c "$c" '.comments = $c' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-}
-
-# fix_done <ticket> <endedAgoMin> <summary> [infra] — a finished run in the live
-# view's `done` list, which is where an infrastructure death is visible.
-fix_done() {
-  [ -f "$FIX/live.json" ] || fix_live "" 0
-  jq --arg t "$1" --argjson a "$2" --arg s "$3" --argjson i "${4:-false}" \
-    '.done += [{ticket:$t, endedAgoMin:$a, summary:$s, exit:1, infra:$i}]' \
-    "$FIX/live.json" > "$FIX/live.json.tmp" && mv "$FIX/live.json.tmp" "$FIX/live.json"
 }
 
 # fix_at <epoch> — move the clock AND re-stamp the live view, so a test that

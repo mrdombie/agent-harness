@@ -98,17 +98,16 @@ echo "--- sourced: the functions every step calls come with toolkit-env ---"
 ( . "$HERE/toolkit-env.sh" && issue_status_set 509 "$LBL_IN_REVIEW" ) 2>/dev/null
 want "sourced set works" "status:in-review" "$(after 509)"
 
-echo "--- the driver's start and park leave one status (the #10638 shapes) ---"
-# start: in-review stayed beside claimed. park (machine): in-review stayed beside ready.
-want_in "start calls the helper" 'issue_status_set "\$t" "\$LBL_CLAIMED"' "$(cat "$HERE/../driver/steps/start.sh")"
-want_in "park calls the helper" 'issue_status_set "\$t" "\$LBL_READY"' "$(cat "$HERE/../driver/steps/park.sh")"
+echo "--- a build sets its statuses through the helper ---"
+want_in "claimed when it starts" 'issue_status_set "\$T" "\$LBL_CLAIMED"' "$(cat "$HERE/plain-build.sh")"
+want_in "parked when it stops" 'issue_status_set "\$T" "\$LBL_PARKED"' "$(cat "$HERE/plain-build.sh")"
 
 echo "--- guard: the kit itself adds no status label outside the helper ---"
 out=$(bash "$CHECK" "$HERE/.." 2>&1); rc=$?
 want "the repo is clean" 0 "$rc"
 
 echo "--- guard: a planted status add goes red, in a script and in a skill ---"
-P="$FIX/plant"; mkdir -p "$P/scripts" "$P/skills/x" "$P/driver/tests"
+P="$FIX/plant"; mkdir -p "$P/scripts" "$P/skills/x" "$P/swarm/tests"
 cat > "$P/scripts/bad.sh" <<'SH'
 swarm_gh issue edit "$t" --repo "$REPO_SLUG" \
   --remove-label "$LBL_CLAIMED" --add-label "$LBL_READY" >/dev/null 2>&1
@@ -123,19 +122,11 @@ printf 'gh api "repos/$REPO_SLUG/issues/$n/labels" -f "labels[]=$LBL_PARTIAL"\n'
 out=$(bash "$CHECK" "$P" 2>&1); want "a gh api labels write is caught" 1 "$?"
 printf 'x=$(issue_status_set "$t" "$_to")\n' > "$P/scripts/fine.sh"
 printf 'gh issue edit "$N" --repo "$R" --add-label "$HOLD_LABEL"\n' > "$P/skills/x/SKILL.md"
-printf 'gh issue edit 1 --add-label status:ready\n' > "$P/driver/tests/t.sh"
+printf 'gh issue edit 1 --add-label status:ready\n' > "$P/swarm/tests/t.sh"
 out=$(bash "$CHECK" "$P" 2>&1); want "the helper, the hold label and test files pass" 0 "$?"
 
-echo "--- the documented lifters drop the holds a plain set now keeps ---"
+echo "--- the docs name the holds a plain set keeps ---"
 K="$HERE/.."
-rel=$(grep -E 'issue-status.sh" set .*LBL_READY' "$K/skills/release/SKILL.md")
-want "the release skill sets ready twice" 2 "$(printf '%s\n' "$rel" | grep -c .)"
-want "each release line drops needs-human" 2 "$(printf '%s\n' "$rel" | grep -c -- '--drop "\$LBL_NEEDS_HUMAN"')"
-want "each release line drops external-blocked" 2 "$(printf '%s\n' "$rel" | grep -c -- '--drop "\$LBL_EXTERNAL_BLOCKED"')"
-want_not_in "no release line says it takes every other status off" 'takes every other status off too' "$rel"
-for f in skills/release-stale/SKILL.md skills/claim/SKILL.md; do
-  want_in "$f: the flip back names the --drop of needs-human" '--drop "\$LBL_NEEDS_HUMAN"' "$(cat "$K/$f")"
-done
 for f in README.md skills/finish/SKILL.md; do
   for l in labels.needsHuman labels.externalBlocked; do
     want_in "$f names $l as kept by set" "$l" "$(grep -E 'stays on|kept|keeps' "$K/$f" | grep -E 'labels.blocked|LBL_BLOCKED')"

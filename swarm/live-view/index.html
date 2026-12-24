@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Coordinator, live</title>
+<title>Builds, live</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Pixelify+Sans:wght@400;600;700&display=swap" rel="stylesheet">
@@ -59,7 +59,6 @@ h1{font:var(--h1)/1.3 var(--px);margin:0;color:var(--gold);text-shadow:3px 3px 0
 .pulse.beat{animation:beat 1.2s steps(6)}
 .pulse.lost{background:var(--bad)}
 @keyframes beat{0%{box-shadow:0 0 0 2px var(--windark),0 0 0 2px #4fe36bcc}100%{box-shadow:0 0 0 2px var(--windark),0 0 0 12px #4fe36b00}}
-.meta.stale{color:var(--bad);animation:blink 1s steps(2) infinite}
 @keyframes blink{50%{opacity:.25}}
 
 /* the HUD: five figures across the top */
@@ -124,7 +123,6 @@ h1{font:var(--h1)/1.3 var(--px);margin:0;color:var(--gold);text-shadow:3px 3px 0
 .pips i.done{background:var(--good);border-color:#b8ffc5}
 .pips i.now{background:var(--gold);border-color:#fff3b0;animation:blink 1s steps(2) infinite}
 .row.next .step{font-size:15px}
-.row.next .pf{color:var(--pink)}
 
 /* a row that just arrived slides in and glows gold for a moment; older rows loaded on scroll only fade in */
 .enter{animation:rowin .4s steps(4),glow 2.4s steps(8)}
@@ -145,17 +143,6 @@ h1{font:var(--h1)/1.3 var(--px);margin:0;color:var(--gold);text-shadow:3px 3px 0
 .mmore{color:var(--ink3);font-size:var(--fs-s);padding:12px 4px 4px;text-align:center}
 .mmore.wait::after{content:'';display:inline-block;width:8px;height:8px;margin-left:8px;background:var(--gold);animation:blink 1s steps(2) infinite}
 
-/* the coordinator's log */
-.feed{list-style:none;margin:0;padding:0;max-height:clamp(18rem,50vh,40rem);overflow:auto;scrollbar-color:var(--winmid) transparent}
-.feed li{display:grid;grid-template-columns:62px 20px minmax(0,1fr);gap:6px;padding:5px 0;border-top:2px dashed #ffffff1c;font-size:16px;line-height:1.3}
-.feed li:first-child{border-top:0}
-.feed .t{font:9px/2 var(--px);color:var(--ink3)}
-.feed .ic{font-family:var(--px);font-size:11px;line-height:1.8;text-align:center}
-.feed .x{color:var(--ink2);overflow-wrap:anywhere}
-.feed .start .ic{color:var(--good)} .feed .done .ic{color:var(--cyan)} .feed .requeue .ic{color:var(--warn)}
-.feed .stopped .ic,.feed .red .ic{color:var(--bad)} .feed .signoff .ic{color:var(--pink)} .feed .held .ic,.feed .event .ic{color:var(--ink3)}
-.feed .held .x{color:var(--ink3)}
-.feed .start .x,.feed .done .x{color:var(--ink)}
 
 /* the release: an experience bar */
 .ptitle{font:9px/1.6 var(--px);color:var(--ink2);text-transform:uppercase;margin-bottom:8px}
@@ -190,13 +177,6 @@ h1{font:var(--h1)/1.3 var(--px);margin:0;color:var(--gold);text-shadow:3px 3px 0
 .today b{font:16px/1 var(--px);color:var(--ink)}
 .delta{font-weight:600}
 .delta.ok{color:var(--good)} .delta.bad{color:var(--bad)} .delta.neutral{color:var(--ink3)}
-.measures{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px 22px;margin-top:8px}
-.measures .fig{min-width:0}
-.measures .k{display:block;color:var(--ink3);font-size:15px}
-.measures b{font:14px/1.6 var(--px);color:var(--ink)}
-.measures b small{font-size:9px;color:var(--ink3)}
-.measures .base{display:block;color:var(--ink3);font-size:14px}
-.proxies{margin:6px 0 0;padding-left:20px;color:var(--ink2);font-size:16px}
 .allclear{color:var(--good);font:11px/1.6 var(--px)}
 
 details summary{cursor:pointer;color:var(--cyan);font-size:16px;margin-top:6px}
@@ -213,7 +193,6 @@ tr:first-child td{border-top:0}
 .tablewrap{overflow-x:auto}
 .pill{display:inline-block;padding:3px 6px 2px;font:8px/1.4 var(--px);white-space:nowrap;text-transform:uppercase;color:var(--night)}
 .pill.ok{background:var(--good)} .pill.warn{background:var(--warn)} .pill.bad{background:var(--bad);color:#fff} .pill.neutral{background:var(--ink3)}
-.ran{color:var(--ink3);font-size:15px;margin-top:3px}
 .num{white-space:nowrap;color:var(--ink2)}
 .note{color:var(--ink2);font-size:15px;margin-top:3px;overflow-wrap:anywhere}
 .note.muted{color:var(--ink3)}
@@ -221,11 +200,9 @@ tr:first-child td{border-top:0}
 .scope{color:var(--ink3);font-size:14px;white-space:nowrap}
 
 footer{color:var(--ink3);font-size:15px;line-height:1.7}
-.disklow{color:var(--bad);font-weight:600} .diskheld{color:var(--warn);font-weight:600} .behind{color:var(--warn);font-weight:600}
 
 @media (max-width:620px){
   .hud{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .feed li{grid-template-columns:54px 18px minmax(0,1fr)}
   .sprite{width:32px;height:32px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -233,10 +210,9 @@ footer{color:var(--ink3);font-size:15px;line-height:1.7}
 </head>
 <body>
 <div class="page">
-  <header><div class="logo"><svg class="sprite" id="logo" viewBox="0 0 12 12" width="36" height="36" aria-hidden="true"></svg><h1>Coordinator, live</h1></div><span class="live"><span class="pulse" id="pulse" aria-hidden="true"></span><span class="meta" id="meta">loading…</span></span></header>
+  <header><div class="logo"><svg class="sprite" id="logo" viewBox="0 0 12 12" width="36" height="36" aria-hidden="true"></svg><h1>Builds, live</h1></div><span class="live"><span class="pulse" id="pulse" aria-hidden="true"></span><span class="meta" id="meta">loading…</span></span></header>
   <div class="hud" id="hud"></div>
   <div class="banner" id="hold" role="status" hidden></div>
-  <p class="sub" id="processfirst" hidden></p>
   <div class="grid">
     <div class="col">
       <section class="win"><h2 id="buildinghead">Building now</h2><div id="building"></div></section>
@@ -245,7 +221,6 @@ footer{color:var(--ink3);font-size:15px;line-height:1.7}
     <div class="col side">
       <div class="col">
         <section class="win red" id="needswin"><h2 id="needshead">Needs you</h2><div id="needs"></div></section>
-        <section class="win dim"><h2 id="feedhead">What the coordinator did</h2><div id="feed"></div></section>
       </div>
       <section class="win"><h2 id="mergedhead">Merged</h2><div class="mlist" id="mergedbox"><div id="merged"></div><div class="mmore" id="mergedmore"></div></div></section>
     </div>
@@ -253,7 +228,6 @@ footer{color:var(--ink3);font-size:15px;line-height:1.7}
   <div class="lower">
   <section class="win headline wide" id="headline"><div class="ptitle">Release progress</div><div class="big">Release: counting…</div></section>
   <section class="win"><h2>Today</h2><div class="today" id="today"><span class="empty">Not read yet.</span></div></section>
-  <section class="win"><h2 id="measureshead">How the build is doing</h2><div id="measures"><p class="empty">Not measured yet.</p></div></section>
   <section class="win dim wide"><details class="fold" id="donefold"><summary class="wh" id="donehead">Finished recently</summary>
     <div class="tablewrap foldbody"><table id="done"></table></div></details></section>
   <section class="win dim wide"><h2>Machine</h2><footer id="machine">Machine: not read yet.</footer></section>
@@ -367,38 +341,24 @@ const esc =(s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&
 const ago = (sec) => sec == null ? '—' : sec < 60 ? `${sec}s ago` : sec < 3600 ? `${Math.round(sec/60)} min ago` : `${Math.round(sec/3600)} h ago`
 const dur = (min) => min < 60 ? `${min} min` : `${Math.floor(min/60)} h ${min%60} min`
 let repo = ''
-// An instant the reader can act on: "Tue 20 Oct, 20:00". A bare reset wording
-// ("7:20pm") is shown as it was written.
+// An instant the reader can act on: "Tue 20 Oct, 20:00".
 const when = (u) => {
   const d = /^\d{4}-\d{2}-\d{2}T/.test(u || '') ? new Date(u) : null
   if (!d || isNaN(d)) return u || ''
   return d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
-function holdBanner(h){
+function pausedBanner(on){
   const el = document.getElementById('hold')
-  if (!h || !h.held) { el.hidden = true; el.innerHTML = ''; return }
-  const head = h.kind === 'usage'
-    ? `Not starting new work: ${esc(h.reason || 'the usage limit was reached')}`
-    : h.allows === 'process' ? `Not starting new work except process fixes: paused by the owner`
-    : `Not starting new work: paused by the owner`
-  const sub = h.kind === 'usage'
-    ? (h.until ? `Starts again ${esc(when(h.until))}. ` : '')
-      + (h.rechecked ? `Last re-checked ${esc(when(h.rechecked))}: ${esc(h.recheck || 'still at the limit')}. ` : '')
-      + 'Work already running carries on.'
-    : `${esc(h.reason || '')}${h.reason ? '. ' : ''}Work already running carries on.`
-  put('hold', `<span class="dot"></span><div><b>${head}</b><span>${sub}</span></div>`)
-  el.hidden = false
+  el.hidden = !on
+  put('hold', on ? '<span class="dot"></span><div><b>Not starting new work: paused by hand</b><span>Work already running carries on.</span></div>' : '')
 }
 
 // One plain row per builder: what it is, how far along, how long, what it last did.
 const STEP_WORD = { 'Set up': 'Setting up', Plan: 'Planning', Build: 'Building', Check: 'Checking',
-  Review: 'Being reviewed', PR: 'Opening the pull request', Merged: 'Merging',
-  'Back on the PR': 'Going back to the pull request', Repair: 'Repairing', Fix: 'Fixing', Record: 'Recording', Push: 'Pushing the fix' }
-// The step as the record that knows it names it: the driver's state, else the claim's step.
+  Review: 'Being reviewed', PR: 'On its pull request', Merged: 'Merging' }
 function stepText(a){
   const p = a.progress
-  if (a.stepFrom === 'claim' || (!a.stepFrom && a.claimStep)) return `<b>${esc(CLAIM_WORD[a.claimStep] || a.claimStep)}</b>`
-  if (!a.stepFrom || !p || !p.of) return (a.startedAgoMin ?? 0) < 5 ? '<b>Starting</b>' : '<b>Step not reported yet</b>'
+  if (!p || !p.of || (p.unreadable || []).length >= p.of) return (a.startedAgoMin ?? 0) < 5 ? '<b>Starting</b>' : '<b>Step not reported yet</b>'
   const name = (p.steps || [])[p.step - 1]?.name || ''
   return `${esc(p.step)} of ${esc(p.of)} · <b>${esc(STEP_WORD[name] || name)}</b>`
 }
@@ -409,34 +369,15 @@ const ticketLink = (n, kind = 'issues') => repo
 // The machine a row runs on, in plain words. thisHost comes from the snapshot.
 let thisHost = ''
 const machineOf = (h) => !h ? 'Machine not recorded' : h === thisHost ? `This machine (${esc(h)})` : `On ${esc(h)}`
-// Another machine's claim: its step as the claim names it; progress and activity
-// stay in logs on that machine, so they are left out, never invented.
-const CLAIM_WORD = { start: 'Setting up', plan: 'Planning', build: 'Building', 'self-check': 'Checking', review: 'Being reviewed',
-  size: 'Sizing the change', quick: 'Making the quick change',
-  ship: 'Opening the pull request', fix: 'Fixing', push: 'Pushing the fix',
-  'usage-hold': 'Waiting for usage to reset' }
-// Another machine's run, from its heartbeat: coloured like a local row while the
-// heartbeat is fresh; the grey ring only when the machine itself has stopped reporting.
+// How long since a build last wrote anything, as the colour it is drawn in.
 const quietCls = (q) => q < 90 ? 'ok' : q < 600 ? 'slow' : 'stuck'
+// Another machine's build: only its claim is readable from here.
 function remoteRow(a){
-  const step = a.claimStep ? `<b>${esc(CLAIM_WORD[a.claimStep] || a.claimStep)}</b>` : ''
   const time = a.startedAgoMin != null ? `claimed ${esc(dur(a.startedAgoMin))} ago` : ''
-  const away = a.beatStale !== false
-  // A fresh heartbeat that names no activity for this run (an older harness there) is not a stuck run.
-  const cls = away || a.quietSec == null ? 'away' : quietCls(a.quietSec)
-  const last = a.steps?.length ? a.steps[a.steps.length - 1].text : ''
-  const line = a.beatStale === true ? `${esc(a.host)} not reporting since ${esc(a.beatTime || 'its last heartbeat')}`
-    : away ? `No heartbeat from ${esc(a.host)} on record`
-    : a.quietSec == null ? `${esc(a.host)} reports no activity for this run yet`
-    : last ? esc(last) : 'No activity reported yet'
-  const tip = cls === 'away' ? 'no activity reported from its machine' : `last active ${ago(a.quietSec)}`
-  return `<div class="row build remote" data-key="b-${esc(a.ticket)}"><span class="dot ${cls}" title="${esc(tip)}"></span><div class="main">
+  return `<div class="row build remote" data-key="b-${esc(a.ticket)}"><span class="dot away" title="its activity is only recorded on its own machine"></span><div class="main">
     <div class="title">${tagOf(a)}${esc(a.short || a.title)} <span class="sub">${ticketLink(a.ticket)}</span></div>
-    <div class="step">${[machineOf(a.host), step, time].filter(Boolean).join(' · ')}</div>
-    <div class="line">${line}</div></div></div>`
+    <div class="step">${[machineOf(a.host), time].filter(Boolean).join(' · ')}</div></div></div>`
 }
-// The route the driver chose for the run: a quick change or a full build.
-const routeText = (a) => a.route === 'quick' ? 'Quick change · ' : a.route === 'full' ? 'Full build · ' : ''
 // A builder drawn as a 12×12 sprite: hard hat, face, a body in its status colour, a hammer.
 const SPRITE = ['....HHHH....','...HHHHHH...','..HHHHHHHH..','...FFFFFF...','...FEFFEF...','...FFFFFF...',
   '....BBBB...T','..BBBBBBB.TT','.ABBBBBBBA.T','..BBBBBBB...','...LL..LL...','...LL..LL...']
@@ -451,22 +392,14 @@ function pips(p){
   if (!p || !p.of || !(p.steps || []).length) return ''
   return `<div class="pips" aria-hidden="true">${p.steps.map((st, i) => `<i class="${i + 1 < p.step ? 'done' : i + 1 === p.step ? 'now' : ''}" title="${esc(st.name)}"></i>`).join('')}</div>`
 }
-// A build started here by hand, outside the queue: it holds a place, and its steps live in its own log.
-function outsideRow(a){
-  return `<div class="row build outside" data-key="b-${esc(a.ticket)}"><span title="started outside the queue">${sprite('away')}</span><div class="main">
-    <div class="title">${tagOf(a)}${esc(a.short || a.title)} <span class="sub">${ticketLink(a.ticket)}</span></div>
-    <div class="step">${machineOf(a.host)} · <b>Started outside the queue</b></div>
-    <div class="line">Run by hand, so the coordinator counts its place but does not report its steps</div></div></div>`
-}
 function buildRow(a){
-  if (a.outside) return outsideRow(a)
   if (a.remote) return remoteRow(a)
   const cls = quietCls(a.quietSec ?? 99999)
   const last = a.steps?.length ? a.steps[a.steps.length - 1].text : 'No activity yet'
   return `<div class="row build" data-key="b-${esc(a.ticket)}"><span title="last active ${esc(ago(a.quietSec))}">${sprite(cls)}</span><div class="main">
     <div class="title">${tagOf(a)}${esc(a.short || a.title)} <span class="sub">${ticketLink(a.ticket)}</span></div>
-    <div class="step">${machineOf(a.host)} · ${routeText(a)}${stepText(a)} · ${esc(dur(a.startedAgoMin))} running</div>
-    <div class="line" title="${esc(last)}">${esc(last)}</div>${a.stepFrom === 'driver' || (!a.stepFrom && !a.claimStep) ? pips(a.progress) : ''}</div></div>`
+    <div class="step">${machineOf(a.host)} · ${stepText(a)} · ${esc(dur(a.startedAgoMin))} running</div>
+    <div class="line" title="${esc(last)}">${esc(last)}</div>${pips(a.progress)}</div></div>`
 }
 const num = (n) => Number(n).toLocaleString()
 const DAY = (d) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd) }
@@ -489,7 +422,7 @@ function outsideLine(b){
     .filter(([n]) => n).map(([n, w]) => `${num(n)} ${w}`)
   return parts.length ? `<div class="sub outside">Outside the release: ${parts.join(' · ')}</div>` : ''
 }
-// The left side, split as the coordinator splits it: product first, our own tooling after.
+// The left side, split in two: product first, our own tooling after.
 const splitLine = (l) => l && Number.isInteger(l.product) && Number.isInteger(l.tooling)
   ? `<div class="pline split"><span>Left: Product <b>${num(l.product)}</b> · Our tooling <b>${num(l.tooling)}</b></span></div>` : ''
 function releaseTop(l, b){
@@ -534,31 +467,6 @@ function todayLine(t){
     : d < 0 ? `<span class="delta bad">List growing by ${num(-d)}</span>` : '<span class="delta neutral">List holding steady</span>'
   return `<span><b>${v(t.merged)}</b> merged</span><span><b>${v(t.done)}</b> done</span><span><b>${v(t.made)}</b> new</span>${delta}`
 }
-// The figures the build is judged by (scripts/build-measures.sh): the newest day beside the
-// frozen baseline, and under them what each figure actually counts.
-const MEASURE_FIGS = [
-  ['merged', 'Merged', (r) => fig(r.merged?.n)],
-  ['reverted', 'Reverted', (r) => share(r.reverted?.share)],
-  ['reviewsToPass', 'Reviews to pass', (r) => `${fig(r.reviewsToPass?.mean)} <small>· 5+ ${share(r.reviewsToPass?.fivePlusShare)}</small>`],
-  ['waitHours', 'Open to merge', (r) => `${fig(r.waitHours?.median, 'h')} <small>· p75 ${fig(r.waitHours?.p75, 'h')}</small>`],
-  ['featureLeadHours', 'Feature lead time', (r) => `${fig(r.featureLeadHours?.median, 'h')} <small>· p75 ${fig(r.featureLeadHours?.p75, 'h')}</small>`],
-  ['findingTickets', 'Finding tickets filed', (r) => fig(r.findingTickets?.n)],
-  ['findingsPerRun', 'Findings sent back per run', (r) => fig(r.findingsPerRun?.mean)],
-  ['approvalsPerPr', 'Approvals per PR', (r) => fig(r.approvalsPerPr?.mean)],
-  ['incidents', 'Incidents', (r) => r.incidents?.n == null ? 'not measured' : fig(r.incidents.n)],
-]
-const fig = (x, unit = '') => x == null ? '—' : `${num(x)}${unit}`
-const share = (x) => x == null ? '—' : `${Math.round(x * 1000) / 10}%`
-function measuresBlock(m){
-  if (!m || !m.latest) return '<p class="empty">Not measured yet: the first row lands within the hour.</p>'
-  const r = m.latest, b = m.baseline && m.baseline.day !== r.day ? m.baseline : null
-  const figs = MEASURE_FIGS.map(([k, label, show]) => `<div class="fig" title="${esc(r[k]?.proxy || '')}"><span class="k">${esc(label)}</span><b>${show(r)}</b>${
-    b ? `<span class="base">baseline ${show(b).replace(/<[^>]+>/g, '')}</span>` : ''}</div>`).join('')
-  const proxies = MEASURE_FIGS.filter(([k]) => r[k]?.proxy).map(([k, label]) => `<li><b>${esc(label)}</b> counts ${esc(r[k].proxy)}</li>`).join('')
-  return `<p class="sub">${esc(dateName(r.day))}${r.complete ? '' : ', so far'}${b ? ` · baseline ${esc(dateName(b.day))}` : ''}</p>
-    <div class="measures">${figs}</div>
-    <details class="fold"><summary>What each figure counts</summary><ul class="proxies">${proxies}</ul></details>`
-}
 const NEEDS_SHOWN = 8
 function needsList(b){
   if (!b) return '<p class="empty">Not read yet.</p>'
@@ -571,53 +479,10 @@ function needsList(b){
     ? `<details><summary>${rest.length} more</summary><div class="rows" style="margin-top:6px">${rest.map(row).join('')}</div></details>` : '')
 }
 function machineLine(s){
-  const c = s.capacity, parts = []
-  const bs = (n) => `${n} builder${n === 1 ? '' : 's'}`
-  parts.push(c && c.ceiling != null ? `${s.live.length} of ${bs(c.ceiling)} running` : `${bs(s.live.length)} running`)
-  const r = String(c?.reading || '')
-  const cpu = /cpu idle (\d+)%/.exec(r), mem = /(\d+(?:\.\d+)?) GB free/.exec(r)
-  if (cpu) parts.push(`CPU ${100 - Number(cpu[1])}% busy`)
-  if (mem) parts.push(`${mem[1]} GB memory free`)
-  const d = s.disk
-  if (d && d.freeGb != null) {
-    const fr = `${esc(d.freeGb)} GB disk free${d.where ? ' ' + esc(d.where) : ''}`
-    parts.push(d.low ? `<span class="disklow">${fr} — under ${esc(d.stopBelowGb)} GB, nothing new starts</span>`
-      : d.held ? `<span class="diskheld">${fr} — starts resume at ${esc(d.resumeAtGb)} GB</span>`
-      : fr)
-  } else if (d) parts.push('disk free not read')
-  // No five-hour line: Claude dropped that limit (2026-10-31). A pacer reading still shows below.
-  const p = c && c.pace
-  // Pacing to the five-hour window, the week only with coordinator.paceToWindow.week: ahead, only process fixes start.
-  if (p && (p.fiveHour || p.week)) {
-    const ws = [p.fiveHour && ['5h', p.fiveHour], p.week && ['week', p.week]].filter(Boolean)
-      .sort((a, b) => (b[1].ahead ? 1 : 0) - (a[1].ahead ? 1 : 0))
-      .map(([n, w]) => `${n} ${esc(Math.round(w.u * 100))}% used against a target of ${esc(Math.round(w.line * 100))}%`)
-    const ahead = p.pacing === 'ahead'
-    const said = `pacing: ${ahead ? 'ahead' : 'behind'} — ${ws.join('; ')}`
-    const ex = (p.settings && p.settings.exempt || []).join('/')
-    parts.push(ahead ? `<span class="diskheld">${said}: no new builder starts but process fixes${ex ? ' and ' + esc(ex) : ''}</span>` : `${said}: places fill`)
-  }
-  // The tooling cap (coordinator.toolingCap): harness and process runs on every machine together.
-  const tl = c && c.tooling
-  if (tl) parts.push(`tooling ${esc(tl.live)} / cap ${esc(tl.cap)}` + (tl.waiting ? `, ${esc(tl.waiting)} waiting` : ''))
-  // The open-work cap (coordinator.openPrCap): over it, only quick new tickets start until changes land.
-  const op = c && c.openPrs
-  if (op && op.cap) parts.push(op.over ? `<span class="diskheld">open changes ${esc(op.count)} / cap ${esc(op.cap)}: finishing before starting</span>`
-    : `open changes ${esc(op.count)} / cap ${esc(op.cap)}`)
-  if (c && c.usageHold) parts.push(`<span class="disklow">usage hold at ${esc(c.usageHold.pct)}%: running builds wait before their next step</span>`)
+  const n = s.live.length, free = s.disk?.freeGb
+  const parts = [`${n} builder${n === 1 ? '' : 's'} running`, free != null ? `${esc(free)} GB disk free` : 'disk free not read']
   const hosts = (s.hosts || []).map(h => `${esc(h.host)} (${esc(h.n)})`).join(', ')
-  return `Machine: ${parts.join(' · ')}<br>Building on: ${hosts || 'no host'} · updated ${esc(new Date(s.at).toLocaleTimeString())}` + fleetLines(s.fleet)
-}
-// One line per machine from the heartbeats on the shared sheet; "behind" under its version floor.
-function fleetLines(f){
-  if (!f || !Array.isArray(f.hosts) || !f.hosts.length) return ''
-  const line = (h) => [
-    `${esc(h.host)}: harness ${esc(h.version || '?')}` + (h.behind ? ` <span class="behind">behind — starts nothing new until it updates to ${esc(f.minHarness)}</span>` : ''),
-    h.freeGb == null ? 'disk not read' : `${esc(h.freeGb)} GB disk free`,
-    `${esc(h.builds)} building`,
-    h.tickAgoMin == null ? 'no tick on record' : h.tickAgoMin < 1 ? 'last tick just now' : `last tick ${esc(dur(h.tickAgoMin))} ago`,
-  ].join(' · ')
-  return `<br>Machines${f.minHarness ? ` (harness floor ${esc(f.minHarness)})` : ''}:` + f.hosts.map((h) => `<br>${line(h)}`).join('')
+  return `Machine: ${parts.join(' · ')}<br>Building on: ${hosts || 'no host'} · updated ${esc(new Date(s.at).toLocaleTimeString())}`
 }
 
 // Where the ticket stands now, read from GitHub, not how its last run ended: a run
@@ -625,25 +490,18 @@ function fleetLines(f){
 const TONES = { ok: 'ok', warn: 'warn', bad: 'bad', neutral: 'neutral' }
 const prLink = (n) => repo && n ? `<a href="https://github.com/${esc(repo)}/pull/${esc(n)}" target="_blank" rel="noopener">PR #${esc(n)}</a>` : ''
 function nowPill(d){
-  const n = d.now || { text: d.exit === 0 ? 'Run ended' : 'Stopped', tone: d.exit === 0 ? 'neutral' : 'bad' }
+  const n = d.now
   const pr = prLink(d.pr || n.pr)
-  const detail = n.detail ? `<div class="note">${esc(n.detail)}</div>` : ''
   // Report-only checks that failed: beside the state, muted, never the state.
   const notes = (n.notes || []).length ? `<div class="note muted">notes: ${esc(n.notes.join(', '))}</div>` : ''
-  return `<span class="pill ${TONES[n.tone] || 'neutral'}">${esc(n.text)}</span>${pr ? `<div class="note">${pr}</div>` : ''}${detail}${notes}`
-}
-function ranOut(d){
-  if (d.lastRun === 'out-of-budget') return 'Last run ran out of budget'
-  if (d.exit === 0) return 'Last run ended'
-  return `Last run ended (exit ${esc(d.exit)})`
+  return `<span class="pill ${TONES[n.tone] || 'neutral'}">${esc(n.text)}</span>${pr ? `<div class="note">${pr}</div>` : ''}${notes}`
 }
 function doneRow(d){
   const link = repo ? `<a href="https://github.com/${esc(repo)}/issues/${esc(d.ticket)}" target="_blank" rel="noopener">#${esc(d.ticket)}</a>` : `#${esc(d.ticket)}`
   const fin = d.finishedAt ? `finished ${esc(when(d.finishedAt))}` : ago(d.endedAgoMin*60)
   return `<tr data-key="d-${esc(d.ticket)}">
       <td>${nowPill(d)}</td>
-      <td><b>${esc(d.title)}</b> <span class="sub">${link}</span><div class="ran">${ranOut(d)}</div><details><summary>What it reported</summary><div class="said" style="margin-top:6px">${esc(d.summary || 'No report.')}</div></details></td>
-      <td class="num">${d.cost != null ? '$'+d.cost.toFixed(0) : '—'}</td>
+      <td><b>${esc(d.title)}</b> <span class="sub">${link}</span><details><summary>What it reported</summary><div class="said" style="margin-top:6px">${esc(d.summary || 'No report.')}</div></details></td>
       <td class="num">${fin}</td></tr>`
 }
 // Merged: every pull request merged into the trunk, newest first, under a heading per
@@ -737,66 +595,36 @@ function nearEnd(){
   if (box.scrollHeight - box.scrollTop - box.clientHeight < box.clientHeight) mergedOlder()
 }
 
-// Coming up next: the coordinator's queue in the order it starts them, minus what is building now.
+// Coming up next: the ready tickets in the order they are started, minus what is building now.
 const NEXT_SHOW = 12
-const NEXT_KIND = { new: 'New' }
 function nextList(q, building){
   const busy = new Set(building.map((a) => String(a.ticket)))
-  const rows = ((q && q.tickets) || []).filter((r) => !busy.has(String(r.ticket)))
+  if (!q) return { n: null, html: '<p class="empty">Not read yet.</p>' }
+  const rows = q.filter((r) => !busy.has(String(r.ticket)))
   if (!rows.length) return { n: 0, html: '<p class="empty">Nothing is waiting to start.</p>' }
   const row = (r, i) => `<div class="row next" data-key="q-${esc(r.ticket)}"><span class="pos">${i + 1}</span><div class="main">
     <div class="title">${tagOf(r)}${esc(r.title || `Ticket ${r.ticket}`)} <span class="sub">${ticketLink(r.ticket)}</span></div>
-    <div class="step">${r.process ? '<b class="pf">Process fix</b> · ' : ''}${esc(NEXT_KIND[r.class] || r.class)}${r.note ? ` · ${esc(r.note)}` : ''}</div></div></div>`
+    <div class="step">${esc(r.priority)}</div></div></div>`
   const more = rows.length > NEXT_SHOW ? `<p class="sub">${num(rows.length - NEXT_SHOW)} more after these</p>` : ''
   return { n: rows.length, html: `<div class="rows">${rows.slice(0, NEXT_SHOW).map(row).join('')}</div>${more}` }
 }
-// The coordinator stamps its log with the time of day only: how long ago that was, today.
-function clockAgoMin(hms, at){
-  const m = /^(\d\d):(\d\d)(?::(\d\d))?$/.exec(hms || '')
-  if (!m) return null
-  const now = new Date(at), then = new Date(now)
-  then.setHours(Number(m[1]), Number(m[2]), Number(m[3] || 0), 0)
-  let d = (now - then) / 60000
-  if (d < -5) d += 1440
-  return Math.max(0, Math.round(d))
-}
-const SILENT_MIN = 12
 function hud(s, building, nx){
-  const c = s.capacity || {}
-  const lc = s.feed?.lastCheck, lcAgo = clockAgoMin(lc, s.at)
-  const silent = lcAgo != null && lcAgo > SILENT_MIN
   const needs = s.board?.needsYou?.length
   const merged = s.mergedToday?.total
-  const held = s.hold?.held
   const stat = (cls, k, v, sub) => `<div class="stat ${cls}"><span class="k">${k}</span><b>${v}</b><span class="s">${sub}</span></div>`
   return [
-    stat(held ? 'alert' : 'go', 'Building', `${building.length}${c.ceiling != null ? `<small>/${esc(c.ceiling)}</small>` : ''}`,
-      held ? 'new starts paused' : c.room ? 'room for more' : 'machine full'),
-    stat('gold', 'Up next', num(nx.n), nx.n ? 'in the queue' : 'queue empty'),
+    stat(s.paused ? 'alert' : 'go', 'Building', building.length, s.paused ? 'new starts paused' : 'right now'),
+    stat('gold', 'Up next', nx.n == null ? '—' : num(nx.n), nx.n == null ? 'not read yet' : nx.n ? 'ready to build' : 'nothing ready'),
     stat('cool', 'Merged today', merged == null ? '—' : num(merged), s.launch?.today ? `${num(s.launch.today.added)} new tickets` : 'pull requests'),
     stat(needs ? 'alert' : 'go', 'Needs you', needs == null ? '—' : num(needs), needs ? 'waiting on a person' : 'all clear'),
-    stat(silent ? 'alert' : '', 'Last check', lc ? esc(lc.slice(0, 5)) : '—', lc == null ? 'no log read' : silent ? `silent ${dur(lcAgo)}` : lcAgo < 1 ? 'just now' : `${dur(lcAgo)} ago`),
   ].join('')
-}
-const FEED_ICON = { start: '▶', done: '★', requeue: '↻', stopped: '✖', red: '▲', signoff: '!', held: '‖', event: '•' }
-function feedList(f, titles){
-  if (!f) return '<p class="empty">The coordinator\'s log could not be read.</p>'
-  if (!f.rows.length) return '<p class="empty">Nothing in the log yet.</p>'
-  const named = (r) => {
-    const t = r.ticket && titles.get(String(r.ticket))
-    return t && (r.kind === 'start' || r.kind === 'done') ? ` <span class="sub">${esc(t)}</span>` : ''
-  }
-  const link = (x) => esc(x).replace(/#(\d{3,})/g, (_, n) => ticketLink(n))
-  return `<ul class="feed">${f.rows.map((r) => `<li class="${esc(r.kind)}" data-key="f-${esc(r.t)}-${esc(String(r.text).slice(0, 80))}"><span class="t">${esc(r.t.slice(0, 5))}</span><span class="ic">${FEED_ICON[r.kind] || '•'}</span><span class="x">${link(r.text)}${named(r)}</span></li>`).join('')}</ul>`
 }
 let lastSnap = null
 function render(s){
   lastSnap = s
   repo = s.repo || ''
   document.getElementById('meta').textContent = `updated ${new Date(s.at).toLocaleTimeString()}`
-  holdBanner(s.hold)
-  const pf = document.getElementById('processfirst'), np = s.queue?.processFirst || 0
-  pf.hidden = !np; pf.textContent = np ? `Process fixes first: ${np}` : ''
+  pausedBanner(s.paused)
   put('headline', headline(s.board, s.launch))
   const td = s.launch?.today
   const tl = td ? { merged: td.merged, done: td.done, made: td.added, delta: td.done - td.added } : s.board?.today
@@ -804,24 +632,15 @@ function render(s){
   // Today's merges ride on every snapshot: the list's newest rows before its own read lands.
   if (s.mergedToday) mergeRows(s.mergedToday.items)
   drawMerged()
-  put('measures', measuresBlock(s.measures))
   thisHost = s.thisHost || ''
   const building = [...s.live, ...(s.elsewhere || [])]
-  building.push(...(s.outside || []))
   text('buildinghead', building.length ? `Building now · ${building.length}` : 'Building now')
   put('building', building.length
     ? `<div class="rows">${building.map(buildRow).join('')}</div>` : '<p class="empty">Nothing is being built.</p>')
-  const nx = nextList(s.queue, building)
+  const nx = nextList(s.ready, building)
   text('nexthead', nx.n ? `Coming up next · ${nx.n}` : 'Coming up next')
   put('next', nx.html)
   put('hud', hud(s, building, nx))
-  const titles = new Map()
-  for (const r of [...(s.queue?.tickets || []), ...s.done, ...building]) if (r.ticket && (r.short || r.title)) titles.set(String(r.ticket), r.short || r.title)
-  put('feed', feedList(s.feed, titles))
-  const lcAgo = clockAgoMin(s.feed?.lastCheck, s.at)
-  const metaEl = document.getElementById('meta')
-  metaEl.className = lcAgo != null && lcAgo > SILENT_MIN ? 'meta stale' : 'meta'
-  if (lcAgo != null && lcAgo > SILENT_MIN) metaEl.textContent = `Coordinator silent since ${s.feed.lastCheck.slice(0, 5)} · page updated ${new Date(s.at).toLocaleTimeString()}`
   text('needshead', s.board?.needsYou?.length ? `Needs you · ${s.board.needsYou.length}` : 'Needs you')
   put('needs', needsList(s.board))
   document.getElementById('needswin').className = s.board?.needsYou?.length ? 'win red' : 'win'

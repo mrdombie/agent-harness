@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Self-test for scratch-dir-only.sh: a build step's write or script run in the shared
 # temp dirs is refused and told its own scratch directory; a write inside that
-# directory, a read, and every session that is not a driver step are left alone.
+# directory, a read, and every session that is not a build are left alone.
 # Run: bash "$0"
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/lib/suite.sh" || exit 1
 H="$(cd "$(dirname "$0")" && pwd)/scratch-dir-only.sh"; fail=0
@@ -15,7 +15,7 @@ hook() {
 }
 bash_call()  { jq -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}'; }
 write_call() { jq -nc --arg t "${2:-Write}" --arg f "$1" '{tool_name:$t,tool_input:{file_path:$f,content:"x",new_string:"x"}}'; }
-SC="$S"   # the scratch directory the session under test carries; "" is no driver step
+SC="$S"   # the scratch directory the session under test carries; "" is no build
 deny()  { o=$(hook "$SC" "$1"); if grep -q '"deny"' <<<"$o"; then echo "ok   deny  $2"; else echo "FAIL deny  $2"; fail=1; fi; }
 allow() { o=$(hook "$SC" "$1"); if [ -z "$o" ]; then echo "ok   allow $2"; else echo "FAIL allow $2 — $o"; fail=1; fi; }
 names_scratch() { o=$(hook "$SC" "$1"); if grep -qF "$S" <<<"$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$o" 2>/dev/null)"; then echo "ok   $2"; else echo "FAIL $2 — $o"; fail=1; fi; }
@@ -104,12 +104,12 @@ EOF
 python3 /tmp/ed.py")"                                  "a command after the heredoc closes"
 fi
 
-if suite_case "only a driver step is judged"; then
+if suite_case "only a build is judged"; then
   SC=""
   allow "$(write_call /tmp/ed.py)"                    "Write /tmp/ed.py from a session with no scratch directory"
   allow "$(bash_call 'echo x > /tmp/ed.py')"          "the same redirect"
   allow "$(bash_call 'python3 /tmp/ed.py')"           "the same script run"
-  # HARNESS_DRIVER_RUN alone is not the marker: a step the driver gave no directory has nowhere to be sent.
+  # HARNESS_DRIVER_RUN alone is not the marker: a session given no directory has nowhere to be sent.
   o=$(write_call /tmp/ed.py | env -u HARNESS_SCRATCH_DIR HARNESS_DRIVER_RUN=7:size bash "$H")
   if [ -z "$o" ]; then echo "ok   allow a driver call with no scratch directory"; else echo "FAIL allow a driver call with no scratch directory"; fail=1; fi
   SC="$S"

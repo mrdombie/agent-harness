@@ -8,7 +8,7 @@ C=$(mktemp -d); REPO=$(mktemp -d); on_exit_keep_status 'rm -rf "$C" "$REPO"'
 export CLAUDE_CONFIG_DIR="$C" CLAUDE_PLUGIN_ROOT="$KIT"
 
 mkdir -p "$C/commands" "$C/agents" "$C/hooks/lib"
-: > "$C/commands/claim.md"                 # the plugin ships /claim
+: > "$C/commands/finish.md"                # the plugin ships /finish
 : > "$C/commands/my-own-thing.md"          # it does not ship this
 : > "$C/agents/gate-runner.md"
 : > "$C/hooks/keep-working.sh"; : > "$C/hooks/keep-working.test.sh"
@@ -40,7 +40,7 @@ INST
 echo "--- --check reports and changes nothing ---"
 out=$(bash "$D/retire-duplicates.sh" --check 2>&1); rc=$?
 [ "$rc" -ne 0 ] && ok "--check exits non-zero while duplicates exist" || bad "--check exited 0"
-[ -f "$C/commands/claim.md" ] && ok "--check moved nothing" || bad "--check moved a file"
+[ -f "$C/commands/finish.md" ] && ok "--check moved nothing" || bad "--check moved a file"
 printf '%s' "$out" | grep -q 'my-own-thing.md' && ok "a command the kit does not ship is reported, not moved" \
   || bad "the unshipped command was not reported"
 printf '%s' "$out" | grep -q 'no-repo-wide-format.py' && ok "the python judge goes with its wrapper" \
@@ -55,7 +55,7 @@ printf '%s' "$out" | grep -q 'commands/flows.md' && ok "--check names the old fl
 echo "--- apply ---"
 bash "$D/retire-duplicates.sh" >/dev/null 2>&1
 A="$C/retired-$(date +%Y-%m-%d)"
-[ ! -e "$C/commands/claim.md" ] && [ -f "$A/commands/claim.md" ] && ok "the duplicate command was moved, not deleted" || bad "commands/claim.md"
+[ ! -e "$C/commands/finish.md" ] && [ -f "$A/commands/finish.md" ] && ok "the duplicate command was moved, not deleted" || bad "commands/finish.md"
 [ -f "$C/commands/my-own-thing.md" ] && ok "the unshipped command was left alone" || bad "an unshipped command was moved"
 [ -f "$A/hooks/no-repo-wide-format.py" ] && ok "the python judge went with its wrapper" || bad "the .py was left behind"
 [ ! -e "$C/skills/screen-flow-audit" ] && [ "$(cat "$A/skills/screen-flow-audit/SKILL.md" 2>/dev/null)" = "local edit" ] \

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # person-hold.sh — the one home for "a person acts next" on a ticket.
 #
-#   . scripts/person-hold.sh          (after coordinator-env.sh)
+#   . scripts/person-hold.sh          (after swarm-env.sh)
 #   person_hold_labels                the labels a person puts on or takes off, one a line
 #   person_hold_check <ticket>        0 free; 1 held, printing "<label> put on by <login> at <iso>";
 #                                     2 its labels could not be read. A label a bot or a
@@ -12,12 +12,11 @@
 #                                     takes the ticket, and the PR is the PM's own work on it;
 #                                     put on after, the PM is taking the PR over, and it holds
 #
-# The labels are read fresh from GitHub on every check, never from a run's ticket snapshot:
+# The labels are read fresh from GitHub on every check, never from a build's ticket.json:
 # a hold put on while a build runs must be seen at the next step boundary.
-# Parked, gated and batched are not here: they are the machine's own park states, and a
-# resumed run starts wearing them.
+# Parked, gated and batched are not here: they are the machine's own states, not a person's.
 if [ -z "${REPO_SLUG:-}" ] || ! declare -F gh_read >/dev/null; then
-  . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/coordinator-env.sh" || return 1 2>/dev/null || exit 1
+  . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../swarm/swarm-env.sh" || return 1 2>/dev/null || exit 1
 fi
 
 person_hold_labels() {
@@ -41,7 +40,7 @@ person_hold_check() { # <ticket> [<when its pull request was opened>]
                 elif (.actor.type // "") == "Bot" or ((.actor.login // "") | endswith("[bot]"))
                      or ((.actor.login // "") as $u | $drivers | index([$u]) != null) then "-machine"
                 else "\(.actor.login // "someone") at \(.created_at)" end' <<<"$tl" 2>/dev/null)
-    # The driver's own park label (a PM park, an owner hold it could not hand on): start refuses those.
+    # A label the machine put on itself is no hold.
     [ "$who" = "-machine" ] && continue
     # GitHub's times are one shape (2026-12-14T13:49:16Z), so the earlier one sorts first.
     # A time nobody could read is never "before".

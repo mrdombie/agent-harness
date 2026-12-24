@@ -3,7 +3,7 @@
 #
 # The phantom-worktree-path and main-clone-edit traps are gone: they stopped one builder
 # writing into a tree another used, and every builder now has a tree of its own, cut and
-# installed by the driver (scripts/builder-install.sh).
+# installed by scripts/builder-install.sh.
 #
 # 3. CREDENTIAL IN MEMORY — never store a pasted key/token/secret in a memory
 #    file. Deny when the written content matches a secret shape.
@@ -71,7 +71,7 @@ esac
 # 6. a glob over a state directory as arguments
 case "$f" in
   *.test.sh|*/tests/*|*/fixtures/*) ;;
-  */scripts/*.sh|*/swarm/*.sh|*/driver/*.sh|*/hooks/*.sh|*/driver/build-ticket)
+  */scripts/*.sh|*/swarm/*.sh|*/hooks/*.sh)
     content=$(printf '%s' "$payload" | jq -r '.tool_input.content // .tool_input.new_string // ""' 2>/dev/null || echo "")
     _chk="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)/scripts/check-argv-json.sh"
     if [ -n "$content" ] && [ -f "$_chk" ] && grep -q '\*' <<<"$content"; then

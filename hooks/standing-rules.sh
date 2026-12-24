@@ -34,9 +34,9 @@
 #   project's own .claude/harness.json only: an override path could name a file
 #   an agent wrote.
 #
-#   A DRIVER STEP THAT RESUMES ITS SESSION is given nothing: the rules went into the
+#   A BUILD THAT RESUMES ITS SESSION is given nothing: the rules went into the
 #   conversation when the session started, and after a compaction this hook fires again
-#   (source `compact`) and puts them back. One build session takes every task of a plan as
+#   (source `compact`) and puts them back. One build session takes every repair as
 #   a resumed call, and each one carried the whole file again (read on the origin project:
 #   24,835 bytes on `SessionStart:resume`). A person's resumed session is not changed.
 #

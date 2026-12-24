@@ -59,7 +59,7 @@ node -e '
 SH
 chmod +x "$FIX/gh-search"
 
-export SWARM_GH="$FIX/gh-search" SWARM_REPO=acme/widgets SWARM_RUNS_DIR="$STATE/runs" SWARM_PROGRESS_SYNC=1
+export SWARM_GH="$FIX/gh-search" SWARM_REPO=acme/widgets SWARM_PROGRESS_SYNC=1
 export SWARM_MERGED_FILE="$STATE/swarm/merged-history.json" SWARM_INTEGRATION_BRANCH=develop
 walk() { # [server dir] — every page from the newest back to the end, one JSON line per page
   SWARM_SERVER_MJS="${1:-$LV}/server.mjs" node --input-type=module -e "

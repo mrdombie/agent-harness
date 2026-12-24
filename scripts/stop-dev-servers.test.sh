@@ -60,7 +60,7 @@ read -r agent asrv <<<"$(launch "claude --name claim-next" "$T/tk-106-agent/apps
 # A real Next server runs workers in its own folder: they are the server's, not somebody.
 worker_srv=$( (mkdir -p "$T/tk-108-workers/apps/web"; cd "$T/tk-108-workers/apps/web" && exec -a next-server bash -c '(exec -a turbopack-worker sleep 600) & exec -a next-server sleep 600') >/dev/null 2>&1 & echo $!)
 PIDS+=("$worker_srv")
-# /claim names the folder without the prefix when the ticket was given as digits.
+# A folder has no prefix when the ticket was given as digits.
 bare=$(serve "$T/109-bare-digits/apps/web"); PIDS+=("$bare")
 sleep 1
 CLAIMED=$(printf '102\n999\n')
@@ -92,10 +92,8 @@ alive "$bare" && fail "a ticket folder named without the prefix was not swept" |
 echo "stop-dev-servers: sweep — a claimed ticket whose holder is gone"
 # The holder states a claim can be in. Only proof the holder is gone stops anything.
 HOST=$(. "$(dirname "${BASH_SOURCE[0]}")/claim-proc.sh"; claim_host)
-STATE_T="$T/state"; mkdir -p "$STATE_T/runs"
+STATE_T="$T/state"; mkdir -p "$STATE_T"
 sleep 0 & DEAD=$!; wait "$DEAD" 2>/dev/null                       # a pid that has exited
-printf '{"run_id":"run-201","exit_code":0}\n' > "$STATE_T/runs/run-201.ended"
-ended=$(serve "$T/tk-201-ended/apps/web");   PIDS+=("$ended")     # its run has an .ended record
 dead=$(serve "$T/tk-202-dead/apps/web");     PIDS+=("$dead")      # held here by a pid that has exited
 live=$(serve "$T/tk-203-live/apps/web");     PIDS+=("$live")      # held here by a live pid
 away=$(serve "$T/tk-204-away/apps/web");     PIDS+=("$away")      # held on another machine
@@ -112,9 +110,8 @@ PIDS+=("${npmsh:-}" "${npmsrv:-}")
 # An agent's tool shell whose line merely mentions next is somebody there, not the launch chain.
 read -r tsh tsrv <<<"$(launch "zsh -c source snap.sh && eval 'npx next dev'" "$T/tk-207-tool/apps/web")"; PIDS+=("$tsh" "$tsrv")
 sleep 1
-CLAIMED2=$(printf '102\n201\n202\n203\n204\n205\n')   # 102: claimed, no record
+CLAIMED2=$(printf '102\n202\n203\n204\n205\n')   # 102: claimed, no record
 RECS=$(jq -cn --arg h "$HOST" --argjson dead "$DEAD" --argjson live "$$" '[
-  {issue:201, host:$h, pid:$live, run_id:"run-201"},
   {issue:202, host:$h, pid:$dead},
   {issue:203, host:$h, pid:$live},
   {issue:204, host:"some-other-machine", pid:$dead},
@@ -127,7 +124,6 @@ alive "$dead" && ok "a claimed ticket's server younger than the minimum age is k
 
 sweep2 0 >/dev/null
 sleep 1
-alive "$ended" && fail "a server whose claim's run has ended is still running"   || ok "a claimed ticket whose run has an .ended record has its server stopped"
 alive "$dead"  && fail "a server whose holder's pid is dead is still running"     || ok "a claimed ticket held by a dead pid on this host has its server stopped"
 alive "$live"  && ok "a claimed ticket whose holder is alive here keeps its server" || fail "a live holder's server was stopped"
 alive "$away"  && ok "a claim held on another machine keeps its server"            || fail "a server was stopped on a claim this host cannot check"
@@ -186,7 +182,7 @@ under_chain() {
   for _ in $(seq 1 25); do [ -s "$f" ] && break; sleep 0.2; done
   cat "$f" 2>/dev/null
 }
-P="$T/proj" H="$T/hw" ST="$T/stray-state"; mkdir -p "$P" "$H" "$ST/runs"
+P="$T/proj" H="$T/hw" ST="$T/stray-state"; mkdir -p "$P" "$H" "$ST/plain/501" "$ST/plain/502"
 gone=$(orphan "$P/tk-401-gone/apps/web" "node vitest run");              PIDS+=("$gone")
 held=$(orphan "$P/tk-402-held" "node tsc --noEmit");                     PIDS+=("$held")
 argv=$(orphan "$T" "node $P/tk-404-argv/node_modules/.bin/tsc --noEmit"); PIDS+=("$argv")
@@ -207,10 +203,9 @@ agent_login=$(under_chain "$P/tk-409-agent-login" "$CLAUDE_BIN" "-zsh"); PIDS+=(
 human=$(under_chain "$P/tk-408-human" "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal" "-zsh"); PIDS+=("$human")
 mkdir -p "$P/tk-406-stub"
 stub=$(cd "$P/tk-406-stub" || exit; (trap '' TERM; exec -a "stubborn run" sleep 600) </dev/null >/dev/null 2>&1 & echo $!); PIDS+=("$stub")
-printf '%s\n' "$H/live-build" > "$ST/runs/run-501.worktrees"
-jq -cn --argjson p "$$" '{run_id:"run-501", pid:$p}' > "$ST/runs/run-501.json"
-printf '%s\n' "$P/tk-401-gone" > "$ST/runs/run-502.worktrees"                     # a run that ended
-jq -cn --argjson p "$$" '{run_id:"run-502", pid:$p}' > "$ST/runs/run-502.json"; : > "$ST/runs/run-502.ended"
+bash -c "sleep 600; :" plain-build.sh 501 </dev/null >/dev/null 2>&1 & PIDS+=("$!")                  # a build running now
+printf "%s" "$!" > "$ST/plain/501/pid"; printf "%s" "$H/live-build" > "$ST/plain/501/wt"
+printf "%s" "$$" > "$ST/plain/502/pid"; printf "%s" "$P/tk-401-gone" > "$ST/plain/502/wt"   # a dead build whose pid is now another process
 sleep 1
 SCL=$(printf '402\n401\n')
 SRECS=$(jq -cn --arg h "$HOST" --argjson live "$$" --argjson dead "$DEAD" '[{issue:402, host:$h, pid:$live}, {issue:401, host:$h, pid:$dead}]')
@@ -238,7 +233,7 @@ alive "$held"  && ok "a process in a worktree a live claim holds is kept"       
 alive "$argv"  && fail "a process naming an unowned worktree in its argv was kept" || ok "a process whose argv names an unowned worktree is reaped"
 alive "$prev"  && ok "a project folder with no ticket number (a preview) is kept"  || fail "a preview's process was reaped"
 alive "$hfree" && fail "an unowned harness-root build process was kept"            || ok "an unowned process in the harness worktree root is reaped"
-alive "$hrun"  && ok "a process in a worktree a live run names is kept"            || fail "a live run's process was reaped"
+alive "$hrun"  && ok "a process in a worktree a live build names is kept"          || fail "a live build's process was reaped"
 alive "$vsc"   && ok "a process with VS Code in its ancestry is kept"              || fail "a VS Code-started process was reaped"
 alive "$login" && ok "a process under an interactive login shell is kept"         || fail "a login shell's process was reaped"
 alive "$seatbg" && ok "under the cap, a process beside somebody working there is kept" || fail "a process beside somebody's editor was reaped under the cap"
@@ -248,7 +243,7 @@ alive "$agent_gone" && fail "a claude subagent's process under VS Code was kept 
 printf '%s' "$out" | grep -q "^strays: reaped pid $agent_gone, .*— agent work with no live claim or run" \
   && ok "and the log names it agent work" || fail "no agent-work reap line for $agent_gone: '$out'"
 alive "$agent_login" && fail "a login shell with claude above it was kept as a person's" || ok "a login shell an agent started is agent work, not a person"
-# Past the minimum age and under the cap: a 45-minute harness test run, no claim, no run record.
+# Past the minimum age and under the cap: a 45-minute harness test run, no claim, no build record.
 alive "$agent_hw"   && ok "agent work in the harness root with no claim, past the minimum age but under the cap (a 45-minute run), is kept" \
   || fail "a harness builder's agent work was reaped before the cap"
 alive "$agent_held" && ok "agent work under a live claim is kept, up to the cap"   || fail "agent work under a live claim was reaped under the cap"

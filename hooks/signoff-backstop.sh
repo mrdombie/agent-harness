@@ -21,13 +21,10 @@ IN=$(cat)
 LOG=/tmp/claude-signoff-backstop.log
 say() { echo "$(date -u +%FT%TZ) $*" >> "$LOG"; }
 
-# 0. A DRIVER STEP IS NOT A PERSON'S TURN. The driver exports HARNESS_DRIVER_RUN
-#    for the step it is running, and both Stop hooks stand down on it. Measured on
-#    the 2026-09-27 trial: this hook's exit 2 made the model replace its whole final
-#    answer with the four-line banner, so the driver read no JSON at all on either
-#    ticket and both runs parked at step 1 of 7. A banner is an instruction to an
-#    operator's terminal; there is no operator here, and nothing to keep track of
-#    that the run record does not already hold.
+# 0. A BUILD IS NOT A PERSON'S TURN. plain-build.sh exports HARNESS_DRIVER_RUN for its
+#    sessions, and both Stop hooks stand down on it: an exit 2 here makes the model
+#    replace its whole final answer with a banner, and the build reads that answer. A
+#    banner is an instruction to an operator's terminal; there is no operator here.
 [ -n "${HARNESS_DRIVER_RUN:-}" ] && { say "exit0 driver-run ${HARNESS_DRIVER_RUN}"; exit 0; }
 
 # 1. The documented escape hatch. We have already blocked once this turn.

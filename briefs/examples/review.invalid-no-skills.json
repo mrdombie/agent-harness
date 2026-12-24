@@ -1,8 +1,0 @@
-{
-  "step": "review",
-  "status": "reviewed",
-  "round": 2,
-  "verdict": "SHIP",
-  "findings": [],
-  "notes": "one Nit left. It is dropped; it never held this round."
-}

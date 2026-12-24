@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# close-ticket.sh <ticket> <pr> — /finish's close-out once a ticket's PR merged:
+# close-ticket.sh <ticket> <pr> — the close-out once a ticket's PR merged:
 # close the ticket, unless it is a polish list or another open PR still names it.
 #
 # A polish list (labels.polishList, default polish-list) is not done because one PR
@@ -32,7 +32,7 @@ if printf '%s\n' "$labels" | grep -qxF -- "$LBL_POLISH_LIST"; then
   echo "polish list #$T left open"; exit 0
 fi
 # One merge is not the whole ticket: another open PR naming it leaves it open, and that
-# PR's own close-out (or close-merged.sh's) closes it on the last merge.
+# PR's own close-out closes it on the last merge.
 others=$(ticket_open_prs "$T" "$PR") \
   || { echo "close-ticket: the open pull requests could not be read, so whether #$T has work still open is unknown — not closed; run it again" >&2; exit 1; }
 if [ -n "$others" ]; then

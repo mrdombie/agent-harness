@@ -24,7 +24,7 @@
 #
 # SO, in this order, and nothing a builder can reach:
 #   1. A build run cannot call this: HARNESS_DRIVER_RUN refuses, `run` needs the
-#      coordinator's launch (CRITIC_JUDGE_LAUNCHER=coordinator) or a person's
+#      sweep's launch (CRITIC_JUDGE_LAUNCHER=sweep) or a person's
 #      CRITIC_JUDGE_MANUAL=1, and hooks/no-self-design-verdict.sh denies it to any session.
 #   2. Only CI's pinned shots of the head count (scripts/ci-evidence.sh). Stale shots,
 #      from before a merge that changed this PR's screens, are a failure, not a pass.
@@ -87,7 +87,7 @@
 # builders need. So the sweep starts nothing then; review.judge.duringRelease: true runs it.
 #
 # PLACES. One judge place is always open; each place above it is taken only while the
-# coordinator's own room test (coord_room) says the machine fits another agent. A run
+# machine is not busy (swarm_busy against swarm.minCpuIdle and swarm.maxLoad). A run
 # that passes timeoutMin is stopped, its place given back and the try counted, so one
 # PR cannot hold a place; and the PRs owed a judgement are started least recently
 # started first, so a PR that keeps coming back cannot keep the others waiting.
@@ -315,8 +315,8 @@ run() { # <pr>
   local -a popt=()
   JUDGING_PR="$pr"
   [ -z "${HARNESS_DRIVER_RUN:-}" ] || die "a build run ($HARNESS_DRIVER_RUN) cannot judge screens: the verdict comes from a critic the build did not start"
-  [ "${CRITIC_JUDGE_LAUNCHER:-}" = coordinator ] || [ "${CRITIC_JUDGE_MANUAL:-}" = 1 ] \
-    || die "the independent critic is started by the coordinator (or by a person with CRITIC_JUDGE_MANUAL=1), never by a build"
+  [ "${CRITIC_JUDGE_LAUNCHER:-}" = sweep ] || [ "${CRITIC_JUDGE_MANUAL:-}" = 1 ] \
+    || die "the independent critic is started by its own sweep (or by a person with CRITIC_JUDGE_MANUAL=1), never by a build"
   # Off until the release for every caller, not the sweep alone: a launch that got past
   # a paused sweep still paid the model and posted SLOP on a signed-off PR.
   if [ "${CRITIC_JUDGE_MANUAL:-}" != 1 ] && release_paused && ! release_critic_scoped; then say "PR #$pr: $PAUSED_WHY — not judged"; return 0; fi
@@ -486,7 +486,7 @@ run() { # <pr>
     } > "$W/prompt.md"
     rc=0
     ( cd "$W" && "$CLAUDE_BIN" -p --agent "$AGENT" --max-turns "$TURNS" \
-        --permission-mode "${CRITIC_JUDGE_PERMISSION_MODE:-${COORDINATOR_PERMISSION_MODE:-auto}}" \
+        --permission-mode "${CRITIC_JUDGE_PERMISSION_MODE:-auto}" \
         --add-dir "$W" --output-format text < "$W/prompt.md" ) > "$answer" 2>"$W/claude.err" || rc=$?
     if [ "$rc" -ne 0 ] || [ ! -s "$answer" ]; then
       note_try "$pr" "$head"; say "PR #$pr: the critic did not answer (exit $rc) — $(head -1 "$W/claude.err" 2>/dev/null)"; return 2
@@ -570,7 +570,7 @@ run() { # <pr>
   } > "$body"
   url=$(swarm_gh pr comment "$pr" --repo "$REPO_SLUG" --body-file "$body" 2>/dev/null | grep -oE 'https://[^ ]+' | tail -1)
   [ -n "$url" ] || { say "PR #$pr: the verdict comment could not be posted, so no status is set"; note_try "$pr" "$head"; return 2; }
-  # The driver's steps read the open findings from here, never from a PR comment.
+  # The open findings are read from here, never from a PR comment.
   if [ "$pass" = success ]; then rm -f "$JDIR/findings-$pr.txt"; else printf '%s\n' "$blocks" > "$JDIR/findings-$pr.txt"; fi
   if [ "$pass" = success ]; then record "$pr" "$head" "$set" SHIP success "$url" "$PREFIX: SHIP on shots $set ($n) at ${evsha:0:9}${deriv:+ · $deriv}" || return 2
   else record "$pr" "$head" "$set" "$verdict" failure "$url" "$PREFIX: $verdict on shots $set ($n) at ${evsha:0:9} — $(printf '%s\n' "$blocks" | grep -c .) blocking${deriv:+ · $deriv}" || return 2; fi
@@ -633,11 +633,10 @@ reap() {
   done
 }
 
-# room — the places the machine fits beyond the first, by the coordinator's own test.
+# room — the places open beyond the first: all of them while the machine is not busy, else none.
 room() {
   if [ -n "${CRITIC_JUDGE_ROOM:-}" ]; then printf '%s' "$CRITIC_JUDGE_ROOM"; return; fi
-  ( . "$SELF_DIR/coordinator-env.sh" >/dev/null 2>&1 || { printf 0; exit 0; }
-    r=$(coord_room 2>/dev/null) && printf '%s\n' "$r" | cut -f1 || printf 0 )
+  if swarm_busy "$SWARM_MIN_CPU_IDLE" "$SWARM_MAX_LOAD" >/dev/null; then printf 0; else printf '%s' "$MAXLIVE"; fi
 }
 
 # by_last_start — the due list, least recently started first (never started first).
@@ -675,7 +674,7 @@ sweep() { # [--dry-run]
     [ "$(tried "$pr" "$head")" -lt "$TRIES" ] || { say "PR #$pr: $TRIES tries at ${head:0:9} gave no usable verdict — left for a person"; continue; }
     [ "$slots" -gt 0 ] || { say "PR #$pr owed a judgement; $live_now of $cap judge place(s) in use (most $MAXLIVE, machine room for $r more)"; continue; }
     if [ "$dry" = 1 ]; then say "would judge PR #$pr at ${head:0:9}"; slots=$((slots - 1)); continue; fi
-    CRITIC_JUDGE_LAUNCHER=coordinator bash "$SELF_DIR/../swarm/detach.sh" bash "$SELF_DIR/critic-judge.sh" run "$pr" >> "$JDIR/judge.out" 2>&1 < /dev/null &
+    CRITIC_JUDGE_LAUNCHER=sweep bash "$SELF_DIR/../swarm/detach.sh" bash "$SELF_DIR/critic-judge.sh" run "$pr" >> "$JDIR/judge.out" 2>&1 < /dev/null &
     printf '%s %s %s\n' "$!" "$head" "$(date +%s)" > "$JDIR/$pr.pid"; slots=$((slots - 1)); live_now=$((live_now + 1))
     printf '%s\t%s\t%s\n' "$pr" "$head" "$(date +%s)" >> "$JDIR/launched.tsv"
     say "judging PR #$pr at ${head:0:9}"
