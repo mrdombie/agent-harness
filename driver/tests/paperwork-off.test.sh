@@ -16,8 +16,8 @@ want() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 — wanted '$2', got '$3
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/paperwork-off-XXXXXX"); on_exit_keep_status 'rm -rf "$TMP"'
 
 # live_sources <kit root> — every file a builder runs or reads: skills, briefs, hooks,
-# the driver and its steps, templates, shared instructions, rules and agents. Tests and
-# reference/ (the retired copies, never loaded) are not live.
+# the driver and its steps, templates, shared instructions, rules and agents. Tests
+# are not live.
 live_sources() {
   local k="$1"
   { find "$k/skills" "$k/briefs" "$k/templates" "$k/shared" "$k/rules" "$k/agents" -type f 2>/dev/null

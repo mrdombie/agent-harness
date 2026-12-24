@@ -236,7 +236,6 @@ swarm/     agents that run with no session open: scheduler · queue · repair-wa
 rules/     standing-rules.md — put in front of every session by a hook, so a
            second machine behaves like the first
 shared/    operator.md · agent-signoff.md
-reference/ the copies this plugin replaced, kept for history. Loaded by nothing.
 ```
 
 Invoke a skill as `/agent-harness:<name>` — plugin skills are namespaced by Claude Code. Agents are `agent-harness:<name>` in the Agent tool.

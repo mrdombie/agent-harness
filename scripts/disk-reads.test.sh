@@ -20,7 +20,7 @@ READS='(^|[^A-Za-z0-9_-])df +(-[A-Za-z]+ +)*(-[A-Za-z]+|/|"?\$)|statfs|disk_usag
 # readers <root> — "<file>:<line>:<text>" for every free-space read outside the allowed two.
 readers() {
   ( cd "$1" && find . -type f \( -name '*.sh' -o -name '*.mjs' -o -name '*.js' -o -name '*.cjs' -o -name '*.py' \) \
-      -not -path './.git/*' -not -path './reference/*' -not -path '*/node_modules/*' \
+      -not -path './.git/*' -not -path '*/node_modules/*' \
       -not -name '*.test.sh' -not -path './swarm/tests/*' -not -path './scripts/fixtures/*' -print \
     | sed 's|^\./||' | sort | while IFS= read -r f; do
         printf '%s\n' "$f" | grep -qE "$ALLOWED" && continue

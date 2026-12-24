@@ -133,7 +133,7 @@ TOTAL=$repo_findings
 [ "$STRICT" -eq 1 ] && TOTAL=$((repo_findings + home_findings))
 if [ "$TOTAL" -gt 0 ]; then
   echo "FAIL — $TOTAL second cop$([ "$TOTAL" -eq 1 ] && echo y || echo ies) of something the plugin already provides."
-  echo "Delete them (keep history in the kit's reference/), or run scripts/retire-duplicates.sh."
+  echo "Delete them (git keeps the history), or run scripts/retire-duplicates.sh."
   exit 1
 fi
 if [ "$STRICT" -eq 0 ] && [ "$home_findings" -gt 0 ]; then

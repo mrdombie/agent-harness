@@ -19,10 +19,8 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 # The files the kit SHIPS. README.md tells the origin story and is allowed the
-# names; reference/ holds the copies this plugin replaced, kept verbatim for
-# history and loaded by nothing — de-projecting an archive would make it a worse
-# record and a better-looking gate, which is the wrong trade.
-shipped() { git ls-files | grep -vE '^README\.md$|^reference/'; }
+# names.
+shipped() { git ls-files | grep -vE '^README\.md$'; }
 
 RC=0
 

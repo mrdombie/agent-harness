@@ -103,7 +103,7 @@ want "develop's 80"                              "80" "$(bash -c '. "$1/gh-batch
 echo "--- no script reads every open PR's checks or merge state in one gh pr list ---"
 # The sibling: merge-lane and claimable-issues made the same read. Continuation lines
 # are joined so a --json on the next line counts.
-heavy=$(cd "$HERE/.." && git ls-files '*.sh' 'driver/build-ticket' 2>/dev/null | grep -vE '(^|/)tests?/|\.test\.sh$|^reference/' \
+heavy=$(cd "$HERE/.." && git ls-files '*.sh' 'driver/build-ticket' 2>/dev/null | grep -vE '(^|/)tests?/|\.test\.sh$' \
   | while IFS= read -r f; do
       awk -v f="$f" '{ line = line $0 } /\\$/ { sub(/\\$/, "", line); next }
         { if (line ~ /pr list/ && line !~ /--head/ && line ~ /statusCheckRollup|closingIssuesReferences|mergeable|mergeStateStatus/) print f ": " substr(line, 1, 120); line = "" }' "$f"

@@ -17,7 +17,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [ $# -eq 0 ]; then
   set --
   while IFS= read -r f; do set -- "$@" "$f"; done < <(
-    cd "$ROOT" && git ls-files '*.sh' 2>/dev/null | grep -vE '(\.test\.sh$|/tests/|^reference/)' \
+    cd "$ROOT" && git ls-files '*.sh' 2>/dev/null | grep -vE '(\.test\.sh$|/tests/)' \
       | sed "s#^#$ROOT/#")
 fi
 [ $# -gt 0 ] || exit 0

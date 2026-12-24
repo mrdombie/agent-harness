@@ -17,7 +17,7 @@ files=$(cd "$ROOT" && git ls-files -co --exclude-standard -- '*.sh' '*.md' '*.py
 bad=0
 while IFS= read -r f; do
   case "$f" in
-    ''|reference/*|*/tests/*|*.test.sh|*.test.py|*.test.mjs|scripts/issue-status.sh|scripts/check-status-label-writes.sh) continue ;;
+    ''|*/tests/*|*.test.sh|*.test.py|*.test.mjs|scripts/issue-status.sh|scripts/check-status-label-writes.sh) continue ;;
   esac
   [ -f "$ROOT/$f" ] || continue
   # Continuation lines joined, so a call split over `\` lines is read as one.
