@@ -254,4 +254,23 @@ if suite_case "a build of one ticket hears nothing about several, and both sessi
   has "the reviewer looks for a second one" "another place that does the same job" "$FX/prompt.review"
 fi
 
+if suite_case "each session is told what the other running builds are writing, and only the running ones"; then
+  new_case; P="$FX/state/plain"; mkdir -p "$P/7701" "$P/7702" "$P/7703" "$FX/wt-live" "$FX/wt-dead"
+  echo '{"title":"Alive"}' > "$P/7701/ticket.json"; echo $$ > "$P/7701/pid"; echo "$FX/wt-live" > "$P/7701/wt"
+  echo '{"title":"Dead"}' > "$P/7702/ticket.json"; echo 999999 > "$P/7702/pid"; echo "$FX/wt-dead" > "$P/7702/wt"
+  echo '{"title":"Gone"}' > "$P/7703/ticket.json"; echo $$ > "$P/7703/pid"; echo "$FX/wt-gone" > "$P/7703/wt"
+  run
+  for s in write review; do
+    has "$s: the running one, with its working copy" "^- #7701 Alive: $FX/wt-live" "$FX/prompt.$s"
+    hasnt "$s: not a stopped one, one whose copy is gone, or itself" "^- #(7702|7703|$T) " "$FX/prompt.$s"
+  done
+  has "the reviewer grades what two of them add" "a second place doing one job: major" "$FX/prompt.review"
+fi
+
+if suite_case "a build on its own is told of no others"; then
+  new_case; run
+  hasnt "the writer" "OTHER BUILDS UNDER WAY" "$FX/prompt.write"
+  hasnt "the reviewer" "OTHER BUILDS UNDER WAY" "$FX/prompt.review"
+fi
+
 suite_end "$fail"

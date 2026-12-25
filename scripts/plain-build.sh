@@ -200,6 +200,7 @@ review() { # <name> <from commit> <what to read>: one fresh session that has not
     printf 'You are the only review this change gets. Read the code around it too, and run a test when that settles a doubt. Change no file.\n'
     printf 'Hold it against the ticket below: every acceptance point, and every rule and test the comments ask for. A point with no test that would go red without the code is a finding.\n'
     printf 'Read the design the ticket links to as well, and hold the structure against it: who owns the job, which layer it sits in, where the data lives. For each function, type, list, table, route, store or check the change adds, search the repository, old code and new, for another place that does the same job. A second place doing one job with no step named that removes the other, a call that goes round the owner, or an owner, layer or data model that is not the one in the design, is major.\n'
+    others_said 'Something this change adds that another of them adds as well, under any name, is a second place doing one job: major, unless the design gives it to this ticket.'
     printf 'Grades: critical = wrong or lost data, a security hole, something published without approval. major = a person misled or stuck, a requirement missing, a guard that cannot fail. minor = anything else worth fixing. Leave out taste, and faults in lines this change did not touch.\n\n'
     ticket
   } | session "$1" "$READER" --json-schema "$FINDINGS"
@@ -212,6 +213,21 @@ ticket() { # every ticket of this build, with its comments, in the order it is b
 }
 one_ticket() { # <ticket> <its record>
   jq -r --arg t "$1" '"THE TICKET  #\($t): \(.title)\n\n\(.body)\n" + (if (.comments|length) > 0 then "\nCOMMENTS ON IT (the later one wins where two disagree)\n\n" + ([.comments[] | "— \(.author.login), \(.createdAt):\n\(.body)"] | join("\n\n")) else "" end)' "$2"
+}
+
+# The other builds under way, so two sessions at once do not each write the same thing: neither
+# can find the other's work by searching the repository, because it has not merged yet.
+others() {
+  local d w t
+  for d in "$STATE_DIR"/plain/*/; do
+    t=$(basename "$d"); [ "$d" != "$D/" ] && [ -f "$d/pid" ] && [ -f "$d/wt" ] || continue
+    kill -0 "$(cat "$d/pid")" 2>/dev/null || continue
+    w=$(cat "$d/wt"); [ -d "$w" ] || continue
+    printf -- '- #%s %s: %s\n' "$t" "$(jq -r '.title // ""' "$d/ticket.json" 2>/dev/null)" "$w"
+  done
+}
+others_said() { # <what to do about them>
+  local o; o=$(others); [ -z "$o" ] || printf '\nOTHER BUILDS UNDER WAY. Their work has not merged, so searching this tree does not find it. Read their working copies (`git -C <path> diff origin/%s`), never write in one. %s\n%s\n' "$INTEGRATION_BRANCH" "$1" "$o"
 }
 
 first_prompt() {
@@ -228,6 +244,7 @@ $([ -z "$(kept also)" ] || printf '\nThis build takes %s tickets, given below in
 6. Write the pull request description to $D/pr-body.md: what changed; each acceptance point and the test that proves it; a \`## Deleted tests\` section if you removed any; a \`## Evidence routes\` list of the routes if a screen changed; and \`## Open questions\` with anything the ticket or its design left undecided or got wrong and what you chose, or \`None\`. Do not write "Closes".
 
 If something is undecided, do not stop: build what the ticket says and write the question down there.
+$(others_said 'Before you add something shared, look for it there too. If another build is making it, its ticket and the design say who owns it: build on the same name and place, and write it under `## Open questions`.')
 
 $(ticket)
 EOF
