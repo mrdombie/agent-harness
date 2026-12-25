@@ -99,8 +99,9 @@ echo "--- sourced: the functions every step calls come with toolkit-env ---"
 want "sourced set works" "status:in-review" "$(after 509)"
 
 echo "--- a build sets its statuses through the helper ---"
-want_in "claimed when it starts" 'issue_status_set "\$T" "\$LBL_CLAIMED"' "$(cat "$HERE/plain-build.sh")"
-want_in "parked when it stops" 'issue_status_set "\$T" "\$LBL_PARKED"' "$(cat "$HERE/plain-build.sh")"
+want_in "each ticket of a build, through the helper" 'issue_status_set "\$t" "\$1"' "$(cat "$HERE/plain-build.sh")"
+want_in "claimed when it starts" 'label_all "\$LBL_CLAIMED"' "$(cat "$HERE/plain-build.sh")"
+want_in "parked when it stops" 'label_all "\$LBL_PARKED"' "$(cat "$HERE/plain-build.sh")"
 
 echo "--- guard: the kit itself adds no status label outside the helper ---"
 out=$(bash "$CHECK" "$HERE/.." 2>&1); rc=$?
