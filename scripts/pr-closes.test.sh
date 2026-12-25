@@ -62,7 +62,7 @@ want_not_in "never Closes"             'Closes #900' "$(tr '\n' ' ' < "$GH_LOG")
 echo "--- every PR body the kit writes names its ticket ---"
 # /finish's template once wrote "Closes ticket \$TICKET", which GitHub links to nothing.
 want "/finish never writes 'Closes ticket'" "" "$(grep -rnE '^[[:space:]]*Closes ticket' "$HERE/../skills" 2>/dev/null)"
-want_in "a build's PR names it"        'Closes #%s' "$(grep -B3 -A6 'gh pr create\|pr create' "$HERE/plain-build.sh")"
+want_in "a build's PR names it"        'Closes #/' "$(grep -B3 -A6 'gh pr create\|pr create' "$HERE/plain-build.sh")"
 want_in "/finish ensures it after create" 'pr-closes.sh" ensure "\$PR_NUMBER" "\$TICKET_KEY"' "$(cat "$HERE/../skills/finish/SKILL.md")"
 
 suite_end "$FAILED"

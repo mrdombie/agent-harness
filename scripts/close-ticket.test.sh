@@ -57,6 +57,6 @@ echo "--- /finish's Step 7 closes through this script, never gh issue close ---"
 F="$HERE/../skills/finish/SKILL.md"
 want_in "the close-out calls it"           'scripts/close-ticket.sh" "\$ISSUE_NUM" "\$PR_NUMBER"' "$(cat "$F")"
 want_not_in "and no bare close of the ticket is left" 'gh issue close "\$ISSUE_NUM"' "$(cat "$F")"
-want_in "and so does a build"              'close-ticket.sh" "\$T" "\$pr"' "$(cat "$HERE/plain-build.sh")"
+want_in "and so does a build"              'close-ticket.sh" "\$t" "\$pr"' "$(cat "$HERE/plain-build.sh")"
 
 suite_end "$FAILED"

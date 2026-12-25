@@ -30,6 +30,8 @@ FREE=29 run 5; is "a nearly full disk starts nothing" "$(began)" ""
 echo 3 > "$SB/state/plain/only.txt"; run 5; is "a ready ticket off the approved list is not started" "$(began)" "3 "
 pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; rm -rf "$SB/state/plain/"*
 : > "$SB/state/plain/only.txt"; run 5; is "an empty list approves nothing" "$(began)" ""; rm "$SB/state/plain/only.txt"
+echo '5 9' > "$SB/state/plain/groups.txt"; run 5; is "a ticket built with another is not started on its own" "$(began)" "3 5 "
+pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; rm -rf "$SB/state/plain/"*
 run 2; is "urgent first, never more than asked for" "$(began)" "5 9 "
 run 2; is "a running build is not started twice" "$(began)" ""
 pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; echo '[]' > "$SB/tickets"; rm -rf "$SB/state/plain/"*
