@@ -353,6 +353,22 @@ want_in "the path is quoted" "'" "$CMD"
 sh -c "$CMD --help" >/dev/null 2>&1 && ok "a shell can run what was installed" \
   || bad "a shell cannot run what was installed: $CMD"
 
+echo "--- installed from the plugin cache, it names the marketplace copy, not a version ---"
+# A version's cache folder is deleted once nothing names it; settings that named
+# 0.7.96 drew a blank status line for weeks (2026-12-02).
+PL="$FIX/cfg/plugins"; V="$PL/cache/agent-harness/agent-harness/9.9.9/swarm"; MK="$PL/marketplaces/agent-harness/swarm"
+mkdir -p "$V" "$MK"; cp "$HERE/../status-line.sh" "$V/status-line.sh"; cp "$HERE/../status-line.sh" "$MK/status-line.sh"
+printf '{}\n' > "$SETTINGS"
+CLAUDE_SETTINGS="$SETTINGS" bash "$V/status-line.sh" --install >/dev/null
+CMD=$(jq -r '.statusLine.command' "$SETTINGS")
+want_in "it names the marketplace copy" "plugins/marketplaces/agent-harness/swarm/status-line.sh" "$CMD"
+case "$CMD" in *9.9.9*) bad "it still names a version folder: $CMD" ;; *) ok "no version in the path" ;; esac
+sh -c "$CMD --help" >/dev/null 2>&1 && ok "a shell can run it" || bad "a shell cannot run it: $CMD"
+# Plant: no marketplace copy. It must fall back to itself, still runnable.
+rm -rf "$PL/marketplaces"; printf '{}\n' > "$SETTINGS"
+CLAUDE_SETTINGS="$SETTINGS" bash "$V/status-line.sh" --install >/dev/null
+want_in "no marketplace copy: it names itself" "9.9.9/swarm/status-line.sh" "$(jq -r '.statusLine.command' "$SETTINGS")"
+
 echo "--- the refresh writes the cache the RENDER path read ---"
 # Two resolutions of one path: the render path reads the recorded state dir, and
 # compute used to derive its own from the checkout's config. On a machine with two
