@@ -16,6 +16,9 @@
 # changed nothing. A question is never a stop: the session builds what the ticket says and
 # writes the question in the pull request.
 #
+# One build may take several tickets: a line `<ticket> <ticket> …` in $STATE_DIR/plain/groups.txt.
+# The first is the one started; the rest are claimed, built in that order and closed with it.
+#
 # Checks: gates.local in harness.json, then one command a line in $STATE_DIR/plain/checks.txt.
 # A line there that starts `once: ` is a long one: run the first time, then only while it is red.
 # Merge queue label: merge.queueLabel. A pull request is red when a check the trunk needs is red.
@@ -42,6 +45,10 @@ export TMPDIR="/tmp/pb-$T"; mkdir -p "$TMPDIR"
 say()  { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "$D/log" >&2; }
 keep() { printf '%s' "$2" > "$D/$1"; }
 kept() { cat "$D/$1" 2>/dev/null; }
+all()  { printf '%s\n' "$T"; kept also | tr ' ' '\n' | grep .; }   # every ticket this build takes, in order
+label_all()   { local t; for t in $(all); do issue_status_set "$t" "$1" >/dev/null 2>&1; done; }
+release_all() { local t; for t in $(all); do bash "$CL" release "$t" >/dev/null 2>&1; done; }
+claim()       { bash "$CL" acquire "$1" --branch "$BRANCH" --worktree "$WT" --pid $$ >/dev/null 2>"$D/claim.err"; }
 
 # A stop is always written where a person looks: on the ticket.
 stop() {
@@ -52,20 +59,21 @@ stop() {
 Work so far: \`${WT:-no worktree}\` on \`$BRANCH\`. Start it again with \`plain-build.sh $T\`.
 
 <!-- harness:machine -->" >/dev/null 2>&1
-  issue_status_set "$T" "$LBL_PARKED" >/dev/null 2>&1
-  bash "$CL" release "$T" >/dev/null 2>&1
+  label_all "$LBL_PARKED"; release_all
   osascript -e "display notification \"Ticket $T stopped: see the ticket\" with title \"Build stopped\"" >/dev/null 2>&1
   exit 1
 }
 
-held() { # a person's stop wins; one that cannot be read is waited out
-  local why rc
-  while :; do
-    why=$(bash "${PERSON_STOP:-$HERE/person-stop.sh}" check "$T" ${1:+"$1"} 2>&1); rc=$?
-    [ "$rc" = 2 ] || break
-    say "could not read whether a person stopped this; trying again"; sleep "$RETRY_NAP"
+held() { # a person's stop on any of its tickets wins; one that cannot be read is waited out
+  local why rc t
+  for t in $(all); do
+    while :; do
+      why=$(bash "${PERSON_STOP:-$HERE/person-stop.sh}" check "$t" ${1:+"$1"} 2>&1); rc=$?
+      [ "$rc" = 2 ] || break
+      say "could not read whether a person stopped this; trying again"; sleep "$RETRY_NAP"
+    done
+    [ "$rc" = 0 ] || stop "$why"
   done
-  [ "$rc" = 0 ] || stop "$why"
 }
 
 # ---- one Claude call ------------------------------------------------------------------
@@ -191,6 +199,7 @@ review() { # <name> <from commit> <what to read>: one fresh session that has not
   { printf 'Review the change %s..HEAD on this branch with the code-review skill at high effort. %s\n' "$2" "$3"
     printf 'You are the only review this change gets. Read the code around it too, and run a test when that settles a doubt. Change no file.\n'
     printf 'Hold it against the ticket below: every acceptance point, and every rule and test the comments ask for. A point with no test that would go red without the code is a finding.\n'
+    printf 'Read the design the ticket links to as well, and hold the structure against it: who owns the job, which layer it sits in, where the data lives. For each function, type, list, table, route, store or check the change adds, search the repository, old code and new, for another place that does the same job. A second place doing one job with no step named that removes the other, a call that goes round the owner, or an owner, layer or data model that is not the one in the design, is major.\n'
     printf 'Grades: critical = wrong or lost data, a security hole, something published without approval. major = a person misled or stuck, a requirement missing, a guard that cannot fail. minor = anything else worth fixing. Leave out taste, and faults in lines this change did not touch.\n\n'
     ticket
   } | session "$1" "$READER" --json-schema "$FINDINGS"
@@ -198,18 +207,22 @@ review() { # <name> <from commit> <what to read>: one fresh session that has not
 }
 reviewed_ok() { jq -e '(.structured_output // (.result | fromjson? // {})) | has("findings")' "$D/$1.result" >/dev/null 2>&1; }
 
-ticket() {
-  jq -r --arg t "$T" '"THE TICKET  #\($t): \(.title)\n\n\(.body)\n" + (if (.comments|length) > 0 then "\nCOMMENTS ON IT (the later one wins where two disagree)\n\n" + ([.comments[] | "— \(.author.login), \(.createdAt):\n\(.body)"] | join("\n\n")) else "" end)' "$D/ticket.json"
+ticket() { # every ticket of this build, with its comments, in the order it is built
+  local t; for t in $(all); do one_ticket "$t" "$D/ticket$([ "$t" = "$T" ] || printf '.%s' "$t").json"; done
+}
+one_ticket() { # <ticket> <its record>
+  jq -r --arg t "$1" '"THE TICKET  #\($t): \(.title)\n\n\(.body)\n" + (if (.comments|length) > 0 then "\nCOMMENTS ON IT (the later one wins where two disagree)\n\n" + ([.comments[] | "— \(.author.login), \(.createdAt):\n\(.body)"] | join("\n\n")) else "" end)' "$2"
 }
 
 first_prompt() {
   cat <<EOF
 You are building one ticket in this repository, from start to a finished commit, alone, in one session.
 You are in the working tree for it, on branch $BRANCH. Nobody is here to answer questions.
-
+$([ -z "$(kept also)" ] || printf '\nThis build takes %s tickets, given below in the order to build them: %s. Together they are one change and one pull request. Build each one whole, in that order, and commit it before you start the next. A later one may stand on an earlier one, so "starts after" between them is met. Every acceptance point of every one of them is owed.\n' "$(all | wc -l | tr -d ' ')" "$(all | sed 's/^/#/' | tr '\n' ' ')")
 1. Read the ticket below with its comments, and every ticket it links to as its design (\`gh issue view <number> --repo $REPO_SLUG --json title,body,comments\`). The tests and rules the comments ask for are acceptance points like any other. Read the parts of CLAUDE.md and AGENTS.md that bear on what you change.
 2. Before writing, list for yourself every acceptance point and the test that will prove it.
 3. Build all of it. For each behaviour write the failing test first, see it fail, then write the code. A new guard ships with its plant, run and killed. Touch only the files the ticket needs: if making something compulsory would edit files all over the repository, choose the form that does not.
+   One job has one owner. Before you add a function, type, list, table, route, store or check, search the repository, old code and new, for what already does that job, and use it or extend it. Follow the design on who owns what, which layer it sits in and where the data lives. If the design replaces an old place, remove it here when the ticket says so; otherwise list it in the pull request under \`## Old places left\` with the step that removes it, or \`no step\`.
 4. While writing, run only the test for the part you are on. Do not run the project's whole check set, a whole-app type check or the whole test suite: they run after you, once, and any red comes back to you.
 5. Commit on this branch with a conventional commit message. Do not push, and do not open a pull request.
 6. Write the pull request description to $D/pr-body.md: what changed; each acceptance point and the test that proves it; a \`## Deleted tests\` section if you removed any; a \`## Evidence routes\` list of the routes if a screen changed; and \`## Open questions\` with anything the ticket or its design left undecided or got wrong and what you chose, or \`None\`. Do not write "Closes".
@@ -256,14 +269,14 @@ open_pr() {
   pr=$($GH pr list --repo "$REPO_SLUG" --head "$BRANCH" --state open --json number -q '.[0].number // empty')
   if [ -z "$pr" ]; then
     [ -s "$body" ] || printf 'Built from ticket #%s.\n' "$T" > "$body"
-    grep -qE "Closes #$T\b" "$body" || printf '\nCloses #%s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' "$T" >> "$body"
+    grep -qE "Closes #$T\b" "$body" || { printf '\n'; all | sed 's/^/Closes #/'; printf '\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n'; } >> "$body"
     $GH pr create --repo "$REPO_SLUG" --base "$INTEGRATION_BRANCH" --head "$BRANCH" --label "$QUEUE_LABEL" \
       --title "$(git -C "$WT" log --reverse --format=%s "origin/$INTEGRATION_BRANCH..HEAD" | head -1)" --body-file "$body" >"$D/pr.out" 2>&1 \
       || stop "the pull request could not be opened: $(tail -2 "$D/pr.out" | tr '\n' ' ')"
     pr=$($GH pr list --repo "$REPO_SLUG" --head "$BRANCH" --state open --json number -q '.[0].number // empty')
   fi
   [ -n "$pr" ] || stop "the pull request was opened but cannot be found"
-  keep pr "$pr"; issue_status_set "$T" "$LBL_IN_REVIEW" >/dev/null 2>&1
+  keep pr "$pr"; label_all "$LBL_IN_REVIEW"
   say "pull request $pr is ready and labelled for the merge queue"
 }
 
@@ -348,9 +361,9 @@ bring_in_trunk() { # <why>
 }
 
 finish() {
-  local pr; pr=$(kept pr)
-  bash "$HERE/close-ticket.sh" "$T" "$pr" 2>&1 | tee -a "$D/log"
-  bash "$CL" release "$T" >/dev/null 2>&1
+  local pr t; pr=$(kept pr)
+  for t in $(all); do bash "$HERE/close-ticket.sh" "$t" "$pr" 2>&1 | tee -a "$D/log"; done
+  release_all
   bash "$HERE/announce-shipped.sh" "$T" "$(jq -r .title "$D/ticket.json")" "https://github.com/$REPO_SLUG/pull/$pr" | tee -a "$D/log"
   # Merged is verified above, so the tree holds nothing GitHub does not.
   case "$WT" in "$(toolkit_worktree_root)"/?*) git -C "$MAIN_REPO" worktree remove --force "$WT" 2>>"$D/log" ;; esac
@@ -359,14 +372,22 @@ finish() {
 
 # ---- the run --------------------------------------------------------------------------
 start() {
-  local st
+  local st t taken=""
   $GH issue view "$T" --repo "$REPO_SLUG" --json number,title,body,comments,labels,state > "$D/ticket.json" || { echo "plain-build: ticket $T cannot be read" >&2; exit 1; }
   st=$(jq -r --arg r "$LBL_READY" 'if .state != "OPEN" then "closed" elif any(.labels[]; .name == $r) then "ready" else "not ready" end' "$D/ticket.json")
   [ "$st" = ready ] || { echo "plain-build: ticket $T is $st; only a ticket marked $LBL_READY is built" >&2; rmdir "$D" 2>/dev/null; exit 3; }
+  keep also "$(awk -v t="$T" '$1 == t { $1 = ""; sub(/^ +/, ""); print; exit }' "$STATE_DIR/plain/groups.txt" 2>/dev/null)"
+  for t in $(kept also); do
+    $GH issue view "$t" --repo "$REPO_SLUG" --json number,title,body,comments,labels,state > "$D/ticket.$t.json" && [ "$(jq -r .state "$D/ticket.$t.json")" = OPEN ] \
+      || { echo "plain-build: ticket $t, built with $T, cannot be read or is closed" >&2; exit 1; }
+  done
   held
   WT="$(toolkit_worktree_root)/${BRANCH_PREFIX}$T-plain" || exit 1
-  bash "$CL" acquire "$T" --branch "$BRANCH" --worktree "$WT" --pid $$ >/dev/null 2>"$D/claim.err" || { echo "plain-build: ticket $T is already taken: $(head -1 "$D/claim.err")" >&2; exit 4; }
-  issue_status_set "$T" "$LBL_CLAIMED" >/dev/null 2>&1
+  for t in $(all); do
+    claim "$t" || { echo "plain-build: ticket $t is already taken: $(head -1 "$D/claim.err")" >&2; for t in $taken; do bash "$CL" release "$t" >/dev/null 2>&1; done; exit 4; }
+    taken="$taken $t"
+  done
+  label_all "$LBL_CLAIMED"
   fetch "$MAIN_REPO"
   git -C "$MAIN_REPO" worktree add -q --no-track -b "$BRANCH" "$WT" "origin/$INTEGRATION_BRANCH" 2>"$D/setup.err" \
     && bash "$HERE/builder-install.sh" "$WT" >"$D/setup.out" 2>&1 \
@@ -386,7 +407,7 @@ if [ -z "$WT" ]; then start
 else
   [ -d "$WT" ] || { [ "$(kept phase)" = merged ] && { echo "ticket $T has already merged"; exit 0; }; stop "its working copy $WT is gone"; }
   held "$(kept pr)"
-  bash "$CL" acquire "$T" --branch "$BRANCH" --worktree "$WT" --pid $$ >/dev/null 2>&1 || true
+  for t in $(all); do claim "$t" || true; done
   say "carrying on from: $(kept phase)"
 fi
 

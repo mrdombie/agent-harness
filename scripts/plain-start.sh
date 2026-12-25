@@ -44,6 +44,12 @@ if [ -e "$P/only.txt" ]; then
   ready=$(grep -xFf "$P/only.txt" <<<"$ready")
 fi
 
+# A ticket built with another one (plain-build.sh, groups.txt) is started by that one, never on its own.
+if [ -s "$P/groups.txt" ]; then
+  with=$(awk '!/^#/ { for (i = 2; i <= NF; i++) print $i }' "$P/groups.txt")
+  [ -z "$with" ] || ready=$(grep -vxFf <(printf '%s\n' "$with") <<<"$ready")
+fi
+
 for t in $died $ready; do
   [ "$running" -lt "$CAP" ] || { echo "$running running, the most at once"; break; }
   alive "$t" && continue

@@ -232,4 +232,26 @@ if suite_case "the reader's model is out: the writer's model reads, and still ma
   hasnt "the writer still can" "^write .* Edit Write NotebookEdit" "$FX/claude.log"
 fi
 
+if suite_case "one build takes several tickets: all are claimed, read, closed and released"; then
+  new_case; mkdir -p "$FX/state/plain"; echo "$T 8801 8802" > "$FX/state/plain/groups.txt"
+  echo 'git ls-remote origin "refs/claims/*" > "$FX/held"; echo code > thing; git add thing; git commit -qm "feat: add a thing"' > "$FX/say.write"; run
+  is "exit" "$RC" 0
+  is "still one writing session and one review" "$(sessions)" "write review "
+  is "the writer has them in order" "$(grep -oE '^THE TICKET  #[0-9]+' "$FX/prompt.write" | tr -dc '0-9\n' | tr '\n' ' ')" "$T 8801 8802 "
+  is "each with its comments" "$(grep -c 'RULE FROM A COMMENT' "$FX/prompt.write")" 3
+  is "so has the reviewer" "$(grep -c '^THE TICKET  #' "$FX/prompt.review") $(grep -c 'RULE FROM A COMMENT' "$FX/prompt.review")" "3 3"
+  has "the writer is told they are one change" "This build takes 3 tickets" "$FX/prompt.write"
+  is "one pull request closes them all" "$(grep '^Closes #' "$FX/body" | tr -dc '0-9\n' | tr '\n' ' ')" "$T 8801 8802 "
+  is "each is closed after the merge" "$(tr -dc '0-9\n' < "$FX/closed" | tr '\n' ' ')" "$T 8801 8802 "
+  is "all three were taken while it was built" "$(sed 's#.*/##' "$FX/held" | sort -n | tr '\n' ' ')" "8801 8802 $T "
+  is "no claim is left" "$(git -C "$FX/main" ls-remote origin 'refs/claims/*' | wc -l | tr -d ' ')" 0
+fi
+
+if suite_case "a build of one ticket hears nothing about several, and both sessions look for the one owner"; then
+  new_case; run
+  hasnt "nothing about several" "This build takes" "$FX/prompt.write"
+  has "the writer looks for the owner first" "One job has one owner" "$FX/prompt.write"
+  has "the reviewer looks for a second one" "another place that does the same job" "$FX/prompt.review"
+fi
+
 suite_end "$fail"
