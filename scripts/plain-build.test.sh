@@ -128,6 +128,7 @@ if suite_case "findings and red checks go back to the same session together, the
   has "the finding reached the writer" "WRONG THING" "$FX/prompt.fix-review"
   has "the red check reached it in the same message" "test ! -f broken" "$FX/prompt.fix-review"
   has "it was the same session" "^fix-review .*--resume" "$FX/claude.log"
+  has "a plant it did not touch is left to the night" "Run a plant again only if you changed it" "$FX/prompt.fix-review"
   is "what merged has the fix" "$(git -C "$FX/main" fetch -q origin "tkt-$T/plain" && git -C "$FX/main" show FETCH_HEAD:thing)" better
 fi
 
