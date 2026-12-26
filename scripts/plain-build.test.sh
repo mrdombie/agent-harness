@@ -139,22 +139,33 @@ if suite_case "a minor finding with every check green still goes back"; then
   has "it reached the writer" "SMALL THING" "$FX/prompt.fix-review"
 fi
 
-if suite_case "a long check runs once while green, and again only while red"; then
-  new_case; mkdir -p "$FX/state/plain"; printf 'once: echo x >> $FX/long; test ! -f longbad\nonce: echo x >> $FX/long2\n' > "$FX/state/plain/checks.txt"
-  echo 'echo code > thing; touch broken longbad; git add .; git commit -qm "feat: add a thing"' > "$FX/say.write"
-  echo 'git rm -q broken longbad; git commit -qm "fix: both"' > "$FX/say.fix-review"; run
+if suite_case "the local checks run once, whatever the fix rounds do: the pull request is the re-check"; then
+  new_case; mkdir -p "$FX/state/plain"; printf 'echo x >> $FX/ran; test ! -f broken\n' > "$FX/state/plain/checks.txt"
+  echo 'echo code > thing; touch broken; git add .; git commit -qm "feat: add a thing"' > "$FX/say.write"
+  echo 'git rm -q broken; git commit -qm "fix: it"' > "$FX/say.fix-review"
+  pr "$(checks_ "$(c tests FAILURE)")" '{"state":"MERGED"}'
+  echo 'echo fixed > thing; git commit -qam "fix: the red test"' > "$FX/say.fix-ci"; run
   is "exit" "$RC" 0
-  is "the red one ran again" "$(wc -l < "$FX/long" | tr -d ' ')" 2
-  is "the green one did not" "$(wc -l < "$FX/long2" | tr -d ' ')" 1
+  is "run once, through a review fix and a CI fix" "$(wc -l < "$FX/ran" | tr -d ' ')" 1
 fi
 
-if suite_case "red local checks never reach a push"; then
-  new_case; echo 'touch broken; git add .; git commit -qm "feat: broken"' > "$FX/say.write"; run
-  is "it stopped" "$RC" 1
-  hasnt "no pull request" "pr create" "$FX/gh.log"
-  is "nothing was pushed" "$(git -C "$FX/main" ls-remote origin "refs/heads/tkt-$T/plain" | wc -l | tr -d ' ')" 0
+if suite_case "a local red the writer leaves is decided by the pull request, never by nobody"; then
+  new_case; echo 'touch broken; git add .; git commit -qm "feat: broken"' > "$FX/say.write"
+  pr "$(checks_ "$(c tests SUCCESS)")" '{"state":"MERGED"}'; run
+  is "green there: it goes on by itself" "$RC" 0
+  has "and says so" "the pull request's run decides" "$(log)"
+  new_case; echo 'touch broken; git add .; git commit -qm "feat: broken"' > "$FX/say.write"
+  pr "$(checks_ "$(c tests FAILURE)")"; run
+  is "red there too: it stops" "$RC" 1
   has "the ticket says why" "issue comment $T" "$FX/gh.log"
   has "the ticket is parked" "st:parked" "$FX/ticket.json"
+fi
+
+if suite_case "a build an older version left at recheck goes on to its push"; then
+  new_case; echo 'echo code > thing; git add thing; git commit -qm "feat: x"' > "$FX/say.write"
+  echo 'printf recheck > "$FX/state/plain/'"$T"'/phase"; kill -9 $(cat "$FX/state/plain/'"$T"'/pid"); sleep 1; exit 1' > "$FX/say.review"; run
+  rm "$FX/say.review"; sleep 1; run
+  is "exit" "$RC" 0; has "it opened its pull request" "pr create" "$FX/gh.log"
 fi
 
 if suite_case "a red test on GitHub goes back to the session; a red nobody needs does not"; then
