@@ -20,7 +20,8 @@
 # The first is the one started; the rest are claimed, built in that order and closed with it.
 #
 # Checks: gates.local in harness.json, then one command a line in $STATE_DIR/plain/checks.txt.
-# A line there that starts `once: ` is a long one: run the first time, then only while it is red.
+# They run once, beside the review. After that the pull request's own run is the check: it runs
+# them again on other machines, so a second round here would only do the same work twice.
 # Merge queue label: merge.queueLabel. A pull request is red when a check the trunk needs is red.
 # Self-test: scripts/plain-build.test.sh
 set -uo pipefail
@@ -182,14 +183,13 @@ checks() { # every check once; prints each red one with the end of its output
   trunk
   while IFS= read -r c; do
     [ -n "$c" ] || continue
-    out="$D/check.$(printf '%s' "${c#once: }" | tr -c 'a-zA-Z0-9' '_').out"
-    case "$c" in 'once: '*) c="${c#once: }"; [ ! -e "$out.green" ] || continue ;; esac
+    out="$D/check.$(printf '%s' "$c" | tr -c 'a-zA-Z0-9' '_').out"
     # 75 is "the machine is busy and nothing ran": not a red, so it is asked again.
     while :; do
       ( cd "$WT" && bash "$HERE/machine-gate.sh" run --max 600 -- bash -c "$c" ) </dev/null >"$out" 2>&1; rc=$?
       [ "$rc" = 75 ] || break
     done
-    if [ "$rc" = 0 ]; then touch "$out.green"; else rm -f "$out.green"; red=1; printf '\n### `%s` failed (exit %s). Whole output: %s\n```\n%s\n```\n' "$c" "$rc" "$out" "$(tail -60 "$out")"; fi
+    if [ "$rc" != 0 ]; then red=1; printf '\n### `%s` failed (exit %s). Whole output: %s\n```\n%s\n```\n' "$c" "$rc" "$out" "$(tail -60 "$out")"; fi
   done <<<"$list"
   return "$red"
 }
@@ -255,17 +255,6 @@ back_to_writer() { # <name> <text>: give the writing session what is wrong; a ro
   printf '%s\n\nFix the cause of each one, with a test that goes red without the fix where the fault is in behaviour. Fix every point, the minor ones too. If one is wrong, say why in %s/pr-body.md under "## Not changed" and leave the code. Run only the tests you need, commit, do not push.\n' "$2" "$D" | writer "$1"
   committed
   [ "$(head_)" != "$before" ] || return 1
-}
-
-check_until_green() {
-  local red n=0
-  while :; do
-    n=$((n + 1)); say "checks, run $n"
-    red=$(with_db checks) && { say "checks green"; return 0; }
-    printf '%s' "$red" > "$D/red.$n"
-    back_to_writer "fix-checks-$n" "These local checks fail on your commit:
-$red" || stop "the local checks are red and a fix round changed nothing: $(grep -oE '^### `[^`]+`' "$D/red.$n" | tr '\n' ' ')"
-  done
 }
 
 # ---- after the push -------------------------------------------------------------------
@@ -358,7 +347,7 @@ The end of each failed job's log is in $D/ci-red.txt. If a failure is not from t
           sleep "$NAP"; continue
         fi ;;
     esac
-    check_until_green; push; last=""
+    push; last=""
     sleep "$NAP"
   done
 }
@@ -458,14 +447,13 @@ $(cat "$D/red.0")"; then
         ! grep -qE '^- \[(critical|major)\]' "$D/findings.fix" || back_to_writer fix-review-2 "The fix was read again:
 $(grep -E '^- \[(critical|major)\]' "$D/findings.fix")" || say "the writer changed nothing for these and says why in the pull request"
       fi
-      keep phase recheck
     else
-      [ "$(cat "$D/red.0.rc")" = 0 ] || stop "the local checks are red and a fix round changed nothing"
-      keep phase push
+      [ "$(cat "$D/red.0.rc")" = 0 ] || say "the writer read the red checks and changed nothing: the pull request's run decides"
     fi
-  else keep phase push; fi
+  fi
+  keep phase push
 fi
 
-[ "$(kept phase)" != recheck ] || { check_until_green; keep phase push; }
+[ "$(kept phase)" != recheck ] || keep phase push   # a build an older version left there
 [ "$(kept phase)" != push ]    || { push; open_pr; keep phase follow; }
 [ "$(kept phase)" != follow ]  || { follow; finish; }

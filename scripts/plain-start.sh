@@ -20,7 +20,9 @@ free="${PLAIN_FREE_GB:-$(df -Pk "$P" | awk 'NR == 2 { print int($4 / 1048576) }'
 # Space clears itself (the owner, 2026-12-26): once a day, and every 3 hours under 60 GB free.
 every=1440; [ "$free" -ge 60 ] || every=180
 if [ -z "$(find "$P/cleared" -mmin "-$every" 2>/dev/null)" ]; then
-  detached nice bash "$HERE/sweep-orphan-worktrees.sh" --apply > "$P/cleared" 2>&1; echo "clearing space: $P/cleared"
+  # macOS's background class: with plain nice it slowed a builder's tests by a fifth (83 s to 100 s).
+  gentle="nice"; ! command -v taskpolicy >/dev/null 2>&1 || gentle="taskpolicy -b"
+  detached $gentle bash "$HERE/sweep-orphan-worktrees.sh" --apply > "$P/cleared" 2>&1; echo "clearing space: $P/cleared"
 fi
 [ ! -e "$P/pause" ] || { echo "paused: $P/pause exists"; exit 0; }
 
