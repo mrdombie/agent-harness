@@ -259,7 +259,7 @@ EOF
 
 back_to_writer() { # <name> <text>: give the writing session what is wrong; a round that changes nothing stops
   local before; before=$(head_)
-  printf '%s\n\nFix the cause of each one, with a test that goes red without the fix where the fault is in behaviour. Fix every point, the minor ones too. If one is wrong, say why in %s/pr-body.md under "## Not changed" and leave the code. Run only the tests you need, commit, do not push.\n' "$2" "$D" | writer "$1"
+  printf '%s\n\nFix the cause of each one, with a test that goes red without the fix where the fault is in behaviour. Fix every point, the minor ones too. If one is wrong, say why in %s/pr-body.md under "## Not changed" and leave the code. Run only the tests you need. Run a plant again only if you changed it, the code it breaks or the test it names: the rest were killed when they were written and all of them run every night. Commit, do not push.\n' "$2" "$D" | writer "$1"
   committed
   [ "$(head_)" != "$before" ] || return 1
 }
