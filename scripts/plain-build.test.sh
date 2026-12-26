@@ -285,4 +285,42 @@ if suite_case "a build on its own is told of no others"; then
   hasnt "the reviewer" "OTHER BUILDS UNDER WAY" "$FX/prompt.review"
 fi
 
+based() { # this ticket stands on 7700: written, in its checks, its branch holding `under`
+  new_case; P="$FX/state/plain"; mkdir -p "$P/7700"; echo "$T 7700" > "$P/onto.txt"; echo "${1:-check}" > "$P/7700/phase"
+  jq '.labels=[{name:"st:gated"}]' "$FX/ticket.json" > "$FX/t" && mv "$FX/t" "$FX/ticket.json"
+  ( cd "$FX/main" && git switch -qc tkt-7700/plain && echo under > under && git add under && git commit -qm "feat: under" && git switch -q main )
+  # The base merges while this one is being read: squashed, and changed by its own review.
+  cat > "$FX/say.review" <<S
+( cd "$FX/main" && echo "${2:-under, fixed}" > under && git add under && git commit -qm "squashed: under" && git push -q origin main ); echo merged > "$P/7700/phase"; echo '{"findings":[]}'
+S
+}
+merged_file() { git -C "$FX/main" fetch -q origin "tkt-$T/plain" main && git -C "$FX/main" show "FETCH_HEAD:$1"; }
+
+if suite_case "a build that stands on a written one starts before it merges, and carries only its own work"; then
+  based; run
+  is "exit" "$RC" 0
+  has "the writer is told what it stands on" "already holds #7700" "$FX/prompt.write"
+  cut=$(git -C "$FX/main" rev-parse tkt-7700/plain)
+  has "it is reviewed from there" "Review the change $cut..HEAD" "$FX/prompt.review"
+  is "its branch has its own commit alone" "$(git -C "$FX/main" fetch -q origin main "tkt-$T/plain:got" && git -C "$FX/main" log --format=%s origin/main..got)" "feat: add a thing"
+  is "on what the other one became" "$(merged_file under)" "under, fixed"
+  is "a clean move wakes nobody" "$(sessions)" "write review "
+  is "it moved before it was pushed" "$(grep -oE 'moved 1 commits|pushed' "$(log)" | tr '\n' ' ')" "moved 1 commits pushed "
+fi
+
+if suite_case "a build that clashes with what its base became is moved by its own session"; then
+  based check other; echo 'echo mine > under; git commit -qam "feat: mine"' > "$FX/say.write"
+  echo 'c=$(cat "$FX/state/plain/'"$T"'/cut"); git rebase -q --onto origin/main "$c" >/dev/null 2>&1; echo both > under; git add under; GIT_EDITOR=true git rebase --continue >/dev/null 2>&1; echo done' > "$FX/say.settle"; run
+  is "exit" "$RC" 0; has "it was asked, in the same session" "^settle .*--resume" "$FX/claude.log"
+  is "what it pushed holds both" "$(merged_file under)" both
+  based check other; echo 'echo mine > under; git commit -qam "feat: mine"' > "$FX/say.write"; run
+  is "left where it was, it stops" "$RC" 1; hasnt "and nothing was pushed" "pushed" "$(log)"
+fi
+
+if suite_case "a build waits for its base, and does not start on one that is still being written"; then
+  based write; run; is "still being written" "$RC" 3
+  based; echo "( sleep 3; $(sed 's/; echo .{"findings.*//' "$FX/say.review") ) >/dev/null 2>&1 & echo '{\"findings\":[]}'" > "$FX/say.review"; run
+  is "exit" "$RC" 0; has "it says what it waits for" "waiting for ticket 7700" "$(log)"
+fi
+
 suite_end "$fail"
