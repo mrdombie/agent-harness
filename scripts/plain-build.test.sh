@@ -310,7 +310,13 @@ fi
 
 if suite_case "a build that clashes with what its base became is moved by its own session"; then
   based check other; echo 'echo mine > under; git commit -qam "feat: mine"' > "$FX/say.write"
-  echo 'c=$(cat "$FX/state/plain/'"$T"'/cut"); git rebase -q --onto origin/main "$c" >/dev/null 2>&1; echo both > under; git add under; GIT_EDITOR=true git rebase --continue >/dev/null 2>&1; echo done' > "$FX/say.settle"; run
+  cat > "$FX/say.settle" <<'S'
+git rebase -q --onto origin/main "$(cat "$FX"/state/plain/99*/cut)" >/dev/null 2>&1
+echo both > under; git add under
+GIT_EDITOR=true git rebase --continue >/dev/null 2>&1
+echo done
+S
+  run
   is "exit" "$RC" 0; has "it was asked, in the same session" "^settle .*--resume" "$FX/claude.log"
   is "what it pushed holds both" "$(merged_file under)" both
   based check other; echo 'echo mine > under; git commit -qam "feat: mine"' > "$FX/say.write"; run
@@ -319,7 +325,12 @@ fi
 
 if suite_case "a build waits for its base, and does not start on one that is still being written"; then
   based write; run; is "still being written" "$RC" 3
-  based; echo "( sleep 3; $(sed 's/; echo .{"findings.*//' "$FX/say.review") ) >/dev/null 2>&1 & echo '{\"findings\":[]}'" > "$FX/say.review"; run
+  based; mv "$FX/say.review" "$FX/merge-later"
+  cat > "$FX/say.review" <<'S'
+( sleep 3; bash "$FX/merge-later" ) >/dev/null 2>&1 &
+echo '{"findings":[]}'
+S
+  run
   is "exit" "$RC" 0; has "it says what it waits for" "waiting for ticket 7700" "$(log)"
 fi
 

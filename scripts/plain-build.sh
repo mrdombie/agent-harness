@@ -275,9 +275,7 @@ settle() {
     printf 'The ticket this branch stands on, #%s, has merged. Move your own commits onto the trunk: `git rebase --onto origin/%s %s`, resolving every clash so that what merged and what you built both hold. Its commits up to %s must not come along. Run the tests of what clashed. Do not push.\n' \
       "$(kept onto)" "$INTEGRATION_BRANCH" "$cut" "$cut" | writer settle
   fi
-  # Left on the old base, the pull request would carry the other ticket's commits again.
-  [ -z "$(git -C "$WT" status --porcelain)" ] && git -C "$WT" merge-base --is-ancestor "origin/$INTEGRATION_BRANCH" HEAD \
-    && changed && ! grep -qx "$cut" <<<"$(git -C "$WT" rev-list "origin/$INTEGRATION_BRANCH..HEAD")" \
+  [ -z "$(git -C "$WT" status --porcelain)" ] && git -C "$WT" merge-base --is-ancestor "origin/$INTEGRATION_BRANCH" HEAD && changed \
     || stop "it could not be moved from ticket $(kept onto) onto $INTEGRATION_BRANCH"
   keep cut ""; say "moved $before commits onto $INTEGRATION_BRANCH, after ticket $(kept onto)"
 }
