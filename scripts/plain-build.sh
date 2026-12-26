@@ -385,6 +385,7 @@ finish() {
   # Merged is verified above, so the tree holds nothing GitHub does not.
   case "$WT" in "$(toolkit_worktree_root)"/?*) git -C "$MAIN_REPO" worktree remove --force "$WT" 2>>"$D/log" ;; esac
   keep phase merged
+  rm -rf "/tmp/pb-$T"
 }
 
 # ---- the run --------------------------------------------------------------------------
