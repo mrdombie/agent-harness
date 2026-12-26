@@ -47,4 +47,8 @@ run 5; is "a build that died is picked up; a merged one and a stopped one are no
 pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; rm -rf "$SB/state/plain/"*
 rec 21 check; rec 211 check; bash "$SB/kit/scripts/plain-build.sh" 211 & sleep 1; cp "$SB/state/plain/211/pid" "$SB/state/plain/21/pid"
 run 5; is "another ticket's build that starts with the same digits does not count as this one's" "$(began)" "21 "
+pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; rm -rf "$SB/state/plain/"*
+printf '40 31\n41 32\n42 33\n43 34\n' > "$SB/state/plain/onto.txt"; printf '40\n41\n42\n' > "$SB/state/plain/only.txt"
+rec 31 follow; rec 32 write; rec 33 check; rec 34 check; for b in 31 32 34; do echo x > "$SB/state/plain/$b/stopped"; done; rm "$SB/state/plain/31/stopped"; echo x > "$SB/state/plain/33/stopped"
+run 5; is "a ticket on a written build starts; one on a build being written or stopped, or not approved, does not" "$(began)" "31 40 "
 suite_end "$fail"

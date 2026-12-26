@@ -125,7 +125,7 @@ want_not_in "nor does the header"             '(success|shipped)' "$(printf '%s'
 want_not_in "no row carries the CLI's word"   'success' "$(printf '%s' "$s" | jq -c '.done[]' | tr 'A-Z' 'a-z')"
 want "each row has its PR"                    "3101" "$(row_of "$s" 2101 .pr)"
 want "and its link"                           "https://github.com/acme/widgets/pull/3101" "$(row_of "$s" 2101 .prUrl)"
-want "and when it finished"                   "$NOW_ISO" "$(row_of "$s" 2101 .at)"
+want "and when it finished"                   "$(cut -d" " -f1 "$PLAIN/2101/log")" "$(row_of "$s" 2101 .at)"
 want "no row without a finished-at time"      "0" "$(printf '%s' "$s" | jq '[.done[] | select(.at == null or .finishedAt == null)] | length')"
 
 rr=$(cd "$LV" && node --input-type=module -e '

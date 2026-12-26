@@ -7,6 +7,8 @@
 # in $STATE_DIR/plain/<ticket>/ and is started again from where it stopped, before anything new.
 # `only.txt` there, when it exists, lists the approved tickets, one a line: a ready ticket that is
 # not on it is not started, so one stray label cannot begin work nobody signed off.
+# `onto.txt` there, a line `<ticket> <base ticket>`, starts a ticket on a build that is written and
+# has not merged yet (plain-build.sh); it wears no ready label, so it must be on `only.txt`.
 # `pause` in $STATE_DIR/plain/ stops new starts; builds already running finish.
 # Self-test: scripts/plain-start.test.sh
 set -uo pipefail
@@ -59,7 +61,16 @@ if [ -s "$P/groups.txt" ]; then
   [ -z "$with" ] || ready=$(grep -vxFf <(printf '%s\n' "$with") <<<"$ready")
 fi
 
-for t in $died $ready; do
+# Tickets that stand on another build start once that one is written, after everything ready.
+onto=""
+while read -r t base _; do
+  case "$t" in ''|*[!0-9]*) continue ;; esac
+  case "$(cat "$P/$base/phase" 2>/dev/null)" in check|push|follow) ;; *) continue ;; esac
+  [ ! -e "$P/$base/stopped" ] && [ ! -s "$P/$t/wt" ] && grep -qx "$t" "$P/only.txt" 2>/dev/null || continue
+  grep -qx "$t" <<<"$ready" || onto="$onto $t"
+done < <(cat "$P/onto.txt" 2>/dev/null)
+
+for t in $died $ready $onto; do
   [ "$running" -lt "$CAP" ] || { echo "$running running, the most at once"; break; }
   alive "$t" && continue
   rm -f "$P/$t/stopped" 2>/dev/null

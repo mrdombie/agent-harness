@@ -19,6 +19,10 @@
 # One build may take several tickets: a line `<ticket> <ticket> …` in $STATE_DIR/plain/groups.txt.
 # The first is the one started; the rest are claimed, built in that order and closed with it.
 #
+# One build may start on another that is written and not merged yet: a line `<ticket> <base ticket>`
+# in $STATE_DIR/plain/onto.txt. Its branch is cut from the base's, it is reviewed from there, and it
+# waits for the base to merge before it moves onto the trunk and is pushed.
+#
 # Checks: gates.local in harness.json, then one command a line in $STATE_DIR/plain/checks.txt.
 # They run once, beside the review. After that the pull request's own run is the check: it runs
 # them again on other machines, so a second round here would only do the same work twice.
@@ -167,7 +171,9 @@ fetch()   { # a stalled connection is dropped after 30 s, and asked again
 }
 trunk()   { fetch "$WT"; }
 head_()   { git -C "$WT" rev-parse HEAD; }
-changed() { [ -n "$(git -C "$WT" rev-list "origin/$INTEGRATION_BRANCH..HEAD" 2>/dev/null | head -1)" ]; }
+from()    { local c; c=$(kept cut); printf '%s' "${c:-origin/$INTEGRATION_BRANCH}"; }   # where this build's own work begins
+changed() { [ -n "$(git -C "$WT" rev-list "$(from)..HEAD" 2>/dev/null | head -1)" ]; }
+base_of() { awk -v t="$1" '$1 == t { print $2; exit }' "$STATE_DIR/plain/onto.txt" 2>/dev/null; }
 
 committed() { # the session's work is a commit, or it is asked once more, or the build stops
   [ -z "$(git -C "$WT" status --porcelain)" ] && changed && return 0
@@ -235,6 +241,7 @@ first_prompt() {
 You are building one ticket in this repository, from start to a finished commit, alone, in one session.
 You are in the working tree for it, on branch $BRANCH. Nobody is here to answer questions.
 $([ -z "$(kept also)" ] || printf '\nThis build takes %s tickets, given below in the order to build them: %s. Together they are one change and one pull request. Build each one whole, in that order, and commit it before you start the next. A later one may stand on an earlier one, so "starts after" between them is met. Every acceptance point of every one of them is owed.\n' "$(all | wc -l | tr -d ' ')" "$(all | sed 's/^/#/' | tr '\n' ' ')")
+$([ -z "$(kept cut)" ] || printf '\nThis branch already holds #%s, written and not merged yet, up to commit %s. Build on it as if it were in the trunk, and leave its work as it is.\n' "$(kept onto)" "$(kept cut)")
 1. Read the ticket below with its comments, and every ticket it links to as its design (\`gh issue view <number> --repo $REPO_SLUG --json title,body,comments\`). The tests and rules the comments ask for are acceptance points like any other. Read the parts of CLAUDE.md and AGENTS.md that bear on what you change.
 2. Before writing, list for yourself every acceptance point and the test that will prove it.
 3. Build all of it. For each behaviour write the failing test first, see it fail, then write the code. A new guard ships with its plant, run and killed. Touch only the files the ticket needs: if making something compulsory would edit files all over the repository, choose the form that does not.
@@ -255,6 +262,22 @@ back_to_writer() { # <name> <text>: give the writing session what is wrong; a ro
   printf '%s\n\nFix the cause of each one, with a test that goes red without the fix where the fault is in behaviour. Fix every point, the minor ones too. If one is wrong, say why in %s/pr-body.md under "## Not changed" and leave the code. Run only the tests you need, commit, do not push.\n' "$2" "$D" | writer "$1"
   committed
   [ "$(head_)" != "$before" ] || return 1
+}
+
+# A build that started on another one: once that has merged, its own commits move onto the trunk.
+settle() {
+  local cut before; cut=$(kept cut); [ -n "$cut" ] || return 0
+  [ "$(cat "$STATE_DIR/plain/$(kept onto)/phase" 2>/dev/null)" = merged ] || say "waiting for ticket $(kept onto), which this one stands on, to merge"
+  while [ "$(cat "$STATE_DIR/plain/$(kept onto)/phase" 2>/dev/null)" != merged ]; do sleep "$NAP"; done
+  trunk; before=$(git -C "$WT" rev-list --count "$cut..HEAD")
+  if ! git -C "$WT" rebase -q --onto "origin/$INTEGRATION_BRANCH" "$cut" >"$D/settle.out" 2>&1; then
+    git -C "$WT" rebase --abort >/dev/null 2>&1
+    printf 'The ticket this branch stands on, #%s, has merged. Move your own commits onto the trunk: `git rebase --onto origin/%s %s`, resolving every clash so that what merged and what you built both hold. Its commits up to %s must not come along. Run the tests of what clashed. Do not push.\n' \
+      "$(kept onto)" "$INTEGRATION_BRANCH" "$cut" "$cut" | writer settle
+  fi
+  [ -z "$(git -C "$WT" status --porcelain)" ] && git -C "$WT" merge-base --is-ancestor "origin/$INTEGRATION_BRANCH" HEAD && changed \
+    || stop "it could not be moved from ticket $(kept onto) onto $INTEGRATION_BRANCH"
+  keep cut ""; say "moved $before commits onto $INTEGRATION_BRANCH, after ticket $(kept onto)"
 }
 
 # ---- after the push -------------------------------------------------------------------
@@ -379,9 +402,12 @@ finish() {
 
 # ---- the run --------------------------------------------------------------------------
 start() {
-  local st t taken=""
+  local st t base at taken=""
   $GH issue view "$T" --repo "$REPO_SLUG" --json number,title,body,comments,labels,state > "$D/ticket.json" || { echo "plain-build: ticket $T cannot be read" >&2; exit 1; }
   st=$(jq -r --arg r "$LBL_READY" 'if .state != "OPEN" then "closed" elif any(.labels[]; .name == $r) then "ready" else "not ready" end' "$D/ticket.json")
+  # A ticket on another build is not ready on its own: its blocker has not closed. That build must be written.
+  base=$(base_of "$T")
+  case "$(cat "$STATE_DIR/plain/${base:-none}/phase" 2>/dev/null)" in check|push|follow) [ "$st" = closed ] || st=ready ;; *) base="" ;; esac
   [ "$st" = ready ] || { echo "plain-build: ticket $T is $st; only a ticket marked $LBL_READY is built" >&2; rmdir "$D" 2>/dev/null; exit 3; }
   keep also "$(awk -v t="$T" '$1 == t { $1 = ""; sub(/^ +/, ""); print; exit }' "$STATE_DIR/plain/groups.txt" 2>/dev/null)"
   for t in $(kept also); do
@@ -396,12 +422,17 @@ start() {
   done
   label_all "$LBL_CLAIMED"
   fetch "$MAIN_REPO"
-  git -C "$MAIN_REPO" worktree add -q --no-track -b "$BRANCH" "$WT" "origin/$INTEGRATION_BRANCH" 2>"$D/setup.err" \
+  at="origin/$INTEGRATION_BRANCH"; keep cut ""
+  if [ -n "$base" ]; then
+    at=$(git -C "$MAIN_REPO" rev-parse --verify -q "refs/heads/${BRANCH_PREFIX}$base/plain") || stop "ticket $base, which this one stands on, has no branch here"
+    keep onto "$base"; keep cut "$at"
+  fi
+  git -C "$MAIN_REPO" worktree add -q --no-track -b "$BRANCH" "$WT" "$at" 2>"$D/setup.err" \
     && bash "$HERE/builder-install.sh" "$WT" >"$D/setup.out" 2>&1 \
     && bash "$HERE/ensure-hooks.sh" "$MAIN_REPO" "$WT" >>"$D/setup.out" 2>&1 \
     && ( cd "$WT" && jq -r '(.worktree.prepare // [])[]' "$HARNESS_CFG" | while IFS= read -r c; do bash -c "$c" </dev/null || exit 1; done ) >>"$D/setup.out" 2>&1 \
     || stop "the machine could not set the working copy up: $(cat "$D/setup.err" | head -c 200) $(tail -2 "$D/setup.out" 2>/dev/null | tr '\n' ' ')"
-  keep wt "$WT"; keep phase write; say "started ticket $T: $(jq -r .title "$D/ticket.json")"
+  keep wt "$WT"; keep phase write; say "started ticket $T: $(jq -r .title "$D/ticket.json")${base:+, on ticket $base}"
 }
 
 # One run a ticket: a second one on the same ticket would drive the same session.
@@ -421,12 +452,12 @@ fi
 if [ "$(kept phase)" = write ]; then
   if [ -n "$(kept session)" ]; then printf 'You were interrupted. Carry on with the ticket from where you were, to the finished commit and %s/pr-body.md.\n' "$D" | writer write-again
   else first_prompt | writer write; fi
-  committed; say "written: $(git -C "$WT" diff --shortstat "origin/$INTEGRATION_BRANCH...HEAD")"
+  committed; say "written: $(git -C "$WT" diff --shortstat "$(from)...HEAD")"
   keep phase check
 fi
 
 if [ "$(kept phase)" = check ]; then
-  trunk; base=$(git -C "$WT" merge-base "origin/$INTEGRATION_BRANCH" HEAD); read_at=$(head_)
+  trunk; base=$(git -C "$WT" merge-base "$(from)" HEAD); read_at=$(head_)
   say "checks and the review, side by side"
   ( with_db checks > "$D/red.0"; echo $? > "$D/red.0.rc" ) & checks_pid=$!
   until review review "$base" "" > "$D/findings"; reviewed_ok review; do say "the review gave no list; asking again"; sleep "$NAP"; done
@@ -455,5 +486,5 @@ $(grep -E '^- \[(critical|major)\]' "$D/findings.fix")" || say "the writer chang
 fi
 
 [ "$(kept phase)" != recheck ] || keep phase push   # a build an older version left there
-[ "$(kept phase)" != push ]    || { push; open_pr; keep phase follow; }
+[ "$(kept phase)" != push ]    || { settle; push; open_pr; keep phase follow; }
 [ "$(kept phase)" != follow ]  || { follow; finish; }
