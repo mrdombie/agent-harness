@@ -25,6 +25,13 @@ began() { sort "$SB/began" 2>/dev/null | tr '\n' ' '; }
 rec() { mkdir -p "$SB/state/plain/$1"; [ -z "$2" ] || echo "$2" > "$SB/state/plain/$1/phase"; echo /x > "$SB/state/plain/$1/wt"; }
 
 echo '[{"number":5,"labels":[{"name":"P1"}]},{"number":9,"labels":[{"name":"P0"}]},{"number":3,"labels":[]}]' > "$SB/tickets"
+printf '#!/usr/bin/env bash\necho "$*" >> "%s/swept"; echo cleaned\n' "$SB" > "$SB/kit/scripts/sweep-orphan-worktrees.sh"
+swept() { sleep 1; wc -l < "$SB/swept" 2>/dev/null | tr -d ' '; }
+touch "$SB/state/plain/pause"; run 5; is "the first pass clears space, for real, even when paused" "$(swept) $(cat "$SB/swept")" "1 --apply"
+run 5; is "the next pass does not clear again" "$(swept)" 1
+touch -t "$(date -v-4H +%Y%m%d%H%M 2>/dev/null || date -d '4 hours ago' +%Y%m%d%H%M)" "$SB/state/plain/cleared"
+run 5; is "four hours later with room to spare it still waits" "$(swept)" 1
+FREE=29 run 5; is "four hours later on a filling disk it clears again" "$(swept)" 2
 touch "$SB/state/plain/pause"; run 5; is "paused starts nothing" "$(began)" ""; rm "$SB/state/plain/pause"
 FREE=29 run 5; is "a nearly full disk starts nothing" "$(began)" ""
 echo 3 > "$SB/state/plain/only.txt"; run 5; is "a ready ticket off the approved list is not started" "$(began)" "3 "

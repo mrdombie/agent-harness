@@ -14,6 +14,14 @@ LABEL="${1:?usage: plain-start.sh <label> [<how many at once>]}"; CAP="${2:-5}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/toolkit-env.sh" || exit 1
 P="$STATE_DIR/plain"; mkdir -p "$P"
+# A session of its own, so it outlives whatever started it.
+detached() { perl -e 'use POSIX qw(setsid); fork and exit; setsid(); open STDIN, "<", "/dev/null"; exec @ARGV' "$@"; }
+free="${PLAIN_FREE_GB:-$(df -Pk "$P" | awk 'NR == 2 { print int($4 / 1048576) }')}"
+# Space clears itself (the owner, 2026-12-26): once a day, and every 3 hours under 60 GB free.
+every=1440; [ "$free" -ge 60 ] || every=180
+if [ -z "$(find "$P/cleared" -mmin "-$every" 2>/dev/null)" ]; then
+  detached nice bash "$HERE/sweep-orphan-worktrees.sh" --apply > "$P/cleared" 2>&1; echo "clearing space: $P/cleared"
+fi
 [ ! -e "$P/pause" ] || { echo "paused: $P/pause exists"; exit 0; }
 
 alive() {
@@ -23,7 +31,6 @@ alive() {
   case "$c " in *"plain-build.sh $1 "*) return 0 ;; *) return 1 ;; esac
 }
 # The owner's floor, 2026-10-20: nothing new starts under 30 GB free. Builds already running go on.
-free="${PLAIN_FREE_GB:-$(df -Pk "$P" | awk 'NR == 2 { print int($4 / 1048576) }')}"
 [ "$free" -ge "${PLAIN_MIN_FREE_GB:-30}" ] || {
   osascript -e "display notification \"$free GB free on the disk: no new build starts\" with title \"Builds are waiting\"" >/dev/null 2>&1
   echo "$free GB free on the disk: nothing starts"; exit 0; }
@@ -55,8 +62,7 @@ for t in $died $ready; do
   alive "$t" && continue
   rm -f "$P/$t/stopped" 2>/dev/null
   mkdir -p "$P/$t"
-  # A session of its own, so it outlives whatever started it.
-  perl -e 'use POSIX qw(setsid); fork and exit; setsid(); open STDIN, "<", "/dev/null"; exec @ARGV' bash "$HERE/plain-build.sh" "$t" >> "$P/$t/out" 2>&1
+  detached bash "$HERE/plain-build.sh" "$t" >> "$P/$t/out" 2>&1
   running=$((running + 1)); echo "started $t"
 done
 echo "$running running"

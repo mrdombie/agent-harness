@@ -109,6 +109,7 @@ if suite_case "a clean piece goes from ready to merged with nobody stepping in";
   has "the ticket was closed after the merge" "closed #$T" "$FX/closed"
   is "the claim was released" "$(git -C "$FX/main" ls-remote origin 'refs/claims/*' | wc -l | tr -d ' ')" 0
   [ ! -d "$FX/trees/tkt-$T-plain" ] && ok "the working copy is gone" || bad "the working copy is gone"
+  [ ! -d "/tmp/pb-$T" ] && ok "its temporary folder is gone" || bad "its temporary folder is gone"
 fi
 
 if suite_case "a ticket that is not ready is not built"; then

@@ -50,5 +50,8 @@ echo "--- wt_run_holder: what the cleaners keep ---"
 holder() { in_kit "wt_run_holder \"\$(wt_real '$FIX/wt-$1')\"" || echo none; }
 want "the ghost's tree is not held"   "none" "$(holder 901)"
 want_not_in "the real build's tree is held" '^none$' "$(holder 902)"
+mkdir -p "$STATE/plain" "$FIX/wt-903/scripts"; printf '# %s/x.sh\nbash %s/scripts/scan.sh\n' "$FIX/wt-901" "$FIX/wt-903" > "$STATE/plain/checks.txt"
+want "a tree every build runs a check from is held" "every build runs a check from it" "$(holder 903)"
+want "a tree only a comment names is not" "none" "$(holder 901)"
 
 suite_end "$FAILED"

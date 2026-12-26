@@ -38,10 +38,14 @@ wt_occupants() { # <real-wt> — every pid whose cwd is in it, one a line (the c
 
 # wt_run_holder <real-wt> — the ticket of a build running on this host whose worktree is
 # this tree (or in it); 1 when there is none. Its record is the one holder lsof cannot see
-# between two commands, and the one a branch name never carries.
+# between two commands, and the one a branch name never carries. A tree that a line of
+# plain/checks.txt runs something from is held by every build.
 wt_run_holder() {
   local t w
   [ -n "${STATE_DIR:-}" ] || return 1
+  for w in $(grep -v '^[[:space:]]*#' "$STATE_DIR/plain/checks.txt" 2>/dev/null | tr ' ' '\n' | grep '^/'); do
+    case "$(wt_real "${w%/*}")/" in "$1"/*) printf 'every build runs a check from it'; return 0 ;; esac
+  done
   while IFS=$'\t' read -r t w; do
     [ -n "$w" ] || continue
     case "$(wt_real "$w")/" in "$1"/*) printf '#%s' "$t"; return 0 ;; esac
