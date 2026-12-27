@@ -194,6 +194,19 @@ if suite_case "a red test on GitHub goes back to the session; a red nobody needs
   is "an unneeded red wakes nobody" "$(sessions)" "write review "
 fi
 
+if suite_case "a needed red is acted on once its own run has ended, whatever other runs are doing"; then
+  other() { c "$1" "$2" | sed 's#runs/5#runs/6#'; }; going='"status":"IN_PROGRESS","conclusion":""'
+  hung=$(other kit '' | sed "s/\"status\":\"COMPLETED\",\"conclusion\":\"\"/$going/")
+  new_case; pr "$(checks_ "$(c tests FAILURE),$hung")" '{"state":"MERGED"}'
+  echo 'echo fixed > thing; git commit -qam "fix: the red test"' > "$FX/say.fix-ci"; run
+  has "another run hangs: the session is woken" "^fix-ci" "$FX/claude.log"
+  new_case; pr "$(checks_ "$(c tests FAILURE),$(other kit CANCELLED)")" '{"state":"MERGED"}'
+  echo 'echo fixed > thing; git commit -qam "fix: the red test"' > "$FX/say.fix-ci"; run
+  has "another run was cut off: the session is woken" "^fix-ci" "$FX/claude.log"
+  new_case; pr "$(checks_ "$(c tests FAILURE),$(sed 's#runs/6#runs/5#' <<<"$hung")")" '{"state":"MERGED"}'; run
+  is "its own run still going: it waits" "$(sessions)" "write review "
+fi
+
 if suite_case "a cut-off run is run again and wakes nobody"; then
   new_case; pr "$(checks_ "$(c tests FAILURE),$(c 'unit 1' TIMED_OUT)")" '{"state":"MERGED"}'; run
   is "exit" "$RC" 0; has "the run was started again" "run rerun 5 --failed" "$FX/gh.log"

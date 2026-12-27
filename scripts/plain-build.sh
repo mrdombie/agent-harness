@@ -332,15 +332,21 @@ open_pr() {
 where() {
   jq -r --argjson need "$NEED" '
     def done: (.status // "COMPLETED") == "COMPLETED";
+    def run: (.u | capture("/runs/(?<r>[0-9]+)").r)? // "";
     ([.statusCheckRollup[]? | {n: (.name // .context), s: (.startedAt // ""), done: done, c: ((.conclusion // .state // "") | ascii_upcase), u: (.detailsUrl // .targetUrl // "")}]
       | group_by(.n) | map(max_by(.s))) as $all
     | ($all | map(select(.n | startswith("Mergify") | not))) as $ci
     | ($all | map(select(.n == "Mergify Merge Queue")) | first) as $mq
     | ($ci | map(select(.done and (.c == "FAILURE" or .c == "ERROR") and (.n as $n | ($need | index($n)) != null)))) as $bad
     | ($ci | map(select(.done and (.c == "CANCELLED" or .c == "TIMED_OUT" or .c == "STALE" or .c == "STARTUP_FAILURE")))) as $cut
+    # A needed red whose own run has ended is acted on now: no other run can make it green, and its
+    # logs can be read. A run still going, or one a machine cut short, may be red for that alone.
+    | [(($ci[] | select(.done | not)), $cut[]) | run] as $unsure
+    | ($bad | map(select(run as $r | $unsure | index($r) == null))) as $sure
     | if .state == "MERGED" then "merged"
       elif .state == "CLOSED" then "closed"
       elif .mergeable == "CONFLICTING" then "clash"
+      elif ($sure | length) > 0 then "red " + ([$sure[].n] | join(", "))
       elif ($ci | any(.done | not)) then "wait its tests are running"
       elif ($cut | length) > 0 and (($bad | length) > 0 or ($cut | any(.n as $n | ($need | index($n)) != null))) then "cut " + ([$cut[].u | capture("/runs/(?<r>[0-9]+)").r] | unique | join(" "))
       elif ($bad | length) > 0 then "red " + ([$bad[].n] | join(", "))
