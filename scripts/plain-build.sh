@@ -285,7 +285,8 @@ back_to_writer() { # <name> <text>: give the writing session what is wrong; a ro
 settle() {
   local cut before; cut=$(kept cut); [ -n "$cut" ] || return 0
   [ "$(cat "$STATE_DIR/plain/$(kept onto)/phase" 2>/dev/null)" = merged ] || say "waiting for ticket $(kept onto), which this one stands on, to merge"
-  while [ "$(cat "$STATE_DIR/plain/$(kept onto)/phase" 2>/dev/null)" != merged ]; do sleep "$NAP"; done
+  while [ "$(cat "$STATE_DIR/plain/$(kept onto)/phase" 2>/dev/null)" != merged ]; do : > "$D/waiting"; sleep "$NAP"; done
+  rm -f "$D/waiting"
   trunk; before=$(git -C "$WT" rev-list --count "$cut..HEAD")
   if ! git -C "$WT" rebase -q --onto "origin/$INTEGRATION_BRANCH" "$cut" >"$D/settle.out" 2>&1; then
     git -C "$WT" rebase --abort >/dev/null 2>&1
@@ -365,8 +366,9 @@ follow() {
     case "$at" in
       merged) return 0 ;;
       closed) stop "pull request $pr was closed without merging" ;;
-      wait*)  sleep "$NAP"; continue ;;
+      wait*)  : > "$D/waiting"; sleep "$NAP"; continue ;;
     esac
+    rm -f "$D/waiting"
     held "$pr"
     case "$at" in
       cut*) # the machine stopped the run, not the change
@@ -462,7 +464,7 @@ start() {
 # One run a ticket: a second one on the same ticket would drive the same session.
 if [ -f "$D/pid" ] && kill -0 "$(kept pid)" 2>/dev/null; then echo "plain-build: ticket $T is already being built (process $(kept pid))" >&2; exit 4; fi
 keep pid $$
-rm -f "$D/stopped"
+rm -f "$D/stopped" "$D/waiting"
 
 WT=$(kept wt)
 if [ -z "$WT" ]; then start

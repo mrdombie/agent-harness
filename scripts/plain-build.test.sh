@@ -207,6 +207,15 @@ if suite_case "a needed red is acted on once its own run has ended, whatever oth
   is "its own run still going: it waits" "$(sessions)" "write review "
 fi
 
+if suite_case "a written build gives its place up while GitHub tests it, and takes it back to fix a red"; then
+  pend=$(checks_ "$(c tests '' | sed 's/"status":"COMPLETED"/"status":"IN_PROGRESS"/')")
+  new_case; pr "$pend" '{"state":"MERGED"}'; run
+  is "exit" "$RC" 0; is "waiting: it is marked" "$([ -e "$FX/state/plain/$T/waiting" ] && echo marked)" marked
+  new_case; pr "$pend" "$(checks_ "$(c tests FAILURE)")" '{"state":"MERGED"}'
+  echo 'ls "$FX"/state/plain/*/waiting > "$FX/seen" 2>/dev/null; echo fixed > thing; git commit -qam "fix: the red test"' > "$FX/say.fix-ci"; run
+  has "the red woke the session" "^fix-ci" "$FX/claude.log"; is "fixing: it is not marked" "$(cat "$FX/seen")" ""
+fi
+
 if suite_case "a cut-off run is run again and wakes nobody"; then
   new_case; pr "$(checks_ "$(c tests FAILURE),$(c 'unit 1' TIMED_OUT)")" '{"state":"MERGED"}'; run
   is "exit" "$RC" 0; has "the run was started again" "run rerun 5 --failed" "$FX/gh.log"
@@ -357,11 +366,12 @@ if suite_case "a build waits for its base, and does not start on one that is sti
   based write; run; is "still being written" "$RC" 3
   based; mv "$FX/say.review" "$FX/merge-later"
   cat > "$FX/say.review" <<'S'
-( sleep 3; bash "$FX/merge-later" ) >/dev/null 2>&1 &
+( sleep 3; ls "$FX"/state/plain/*/waiting > "$FX/seen"; bash "$FX/merge-later" ) >/dev/null 2>&1 &
 echo '{"findings":[]}'
 S
   run
   is "exit" "$RC" 0; has "it says what it waits for" "waiting for ticket 7700" "$(log)"
+  has "and gives its place up meanwhile" "/waiting$" "$FX/seen"
 fi
 
 suite_end "$fail"
