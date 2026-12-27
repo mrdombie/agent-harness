@@ -26,6 +26,8 @@
 # Checks: gates.local in harness.json, then one command a line in $STATE_DIR/plain/checks.txt.
 # They run once, beside the review. After that the pull request's own run is the check: it runs
 # them again on other machines, so a second round here would only do the same work twice.
+# The quick ones, one command a line in $STATE_DIR/plain/scans.txt, run just before a push instead:
+# they take seconds, and beside the review they never see what a fix round adds.
 # Merge queue label: merge.queueLabel. A pull request is red when a check the trunk needs is red.
 # Self-test: scripts/plain-build.test.sh
 set -uo pipefail
@@ -182,11 +184,26 @@ committed() { # the session's work is a commit, or it is asked once more, or the
   [ -z "$(git -C "$WT" status --porcelain)" ] && changed || stop "the session left work it did not commit, twice"
 }
 
-checks() { # every check once; prints each red one with the end of its output
-  local c out rc red=0 list
-  list=$( { jq -r '(.gates.local // .gates.changed // [])[] | strings' "$HARNESS_CFG"; grep -vE '^[[:space:]]*(#|$)' "$STATE_DIR/plain/checks.txt" 2>/dev/null; } | awk '!seen[$0]++')
+lines() { grep -vE '^[[:space:]]*(#|$)' "$STATE_DIR/plain/$1" 2>/dev/null; }
+checks() { # every check once, but the quick ones
+  local list
+  list=$( { jq -r '(.gates.local // .gates.changed // [])[] | strings' "$HARNESS_CFG"; lines checks.txt; } | awk '!seen[$0]++' | grep -vxFf <(lines scans.txt))
   [ -n "$list" ] || { echo "no checks are named in harness.json: nothing ran"; return 1; }
   trunk
+  run_each "$list"
+}
+
+scan() { # the quick checks, on what is about to be pushed; what is red goes to the writer once
+  local list red; list=$(lines scans.txt); [ -n "$list" ] || return 0
+  trunk
+  red=$(run_each "$list") && { say "quick checks: green"; return 0; }
+  say "quick checks: $(grep -c '^### ' <<<"$red") red"
+  back_to_writer "fix-scan-$(head_ | cut -c1-8)" "These quick checks are red on what is about to be pushed:
+$red" || say "the writer read the red quick checks and changed nothing: the pull request's run decides"
+}
+
+run_each() { # <commands, one a line>   prints each red one with the end of its output
+  local c out rc red=0
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     out="$D/check.$(printf '%s' "$c" | tr -c 'a-zA-Z0-9' '_').out"
@@ -196,7 +213,7 @@ checks() { # every check once; prints each red one with the end of its output
       [ "$rc" = 75 ] || break
     done
     if [ "$rc" != 0 ]; then red=1; printf '\n### `%s` failed (exit %s). Whole output: %s\n```\n%s\n```\n' "$c" "$rc" "$out" "$(tail -60 "$out")"; fi
-  done <<<"$list"
+  done <<<"$1"
   return "$red"
 }
 
@@ -284,6 +301,7 @@ settle() {
 push() {
   local n=0
   held "$(kept pr)"
+  scan
   until git -C "$WT" push -u origin "HEAD:refs/heads/$BRANCH" >"$D/push.out" 2>&1; do
     n=$((n + 1)); say "push refused: $(grep -vE '^\s*$' "$D/push.out" | tail -1 | head -c 200)"
     if grep -qE 'Could not resolve host|unable to access|Connection (reset|refused|timed out)|early EOF' "$D/push.out"; then sleep "$RETRY_NAP"; continue; fi
