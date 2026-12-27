@@ -41,7 +41,8 @@ alive() {
 running=0; died=""
 for d in "$P"/*/; do
   t=$(basename "$d"); case "$t" in *[!0-9]*) continue ;; esac
-  if alive "$t"; then running=$((running + 1)); continue; fi
+  # `waiting`: written, and nothing of ours runs until GitHub or the build under it is done, so its place is free.
+  if alive "$t"; then [ -e "$d/waiting" ] || running=$((running + 1)); continue; fi
   # A build that stopped says so and waits for a person; one that merged is done.
   [ "$(cat "$d/phase" 2>/dev/null)" = merged ] || [ -e "$d/stopped" ] || [ ! -s "$d/wt" ] || died="$died $t"
 done

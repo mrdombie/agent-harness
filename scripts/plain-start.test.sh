@@ -51,4 +51,8 @@ pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; rm -rf "$SB/state/plain/"*
 printf '40 31\n41 32\n42 33\n43 34\n' > "$SB/state/plain/onto.txt"; printf '40\n41\n42\n' > "$SB/state/plain/only.txt"
 rec 31 follow; rec 32 write; rec 33 check; rec 34 check; for b in 31 32 34; do echo x > "$SB/state/plain/$b/stopped"; done; rm "$SB/state/plain/31/stopped"; echo x > "$SB/state/plain/33/stopped"
 run 5; is "a ticket on a written build starts; one on a build being written or stopped, or not approved, does not" "$(began)" "31 40 "
+pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; rm -rf "$SB/state/plain/"*
+echo '[{"number":52,"labels":[]},{"number":53,"labels":[]}]' > "$SB/tickets"
+for b in 50 51; do rec $b follow; bash "$SB/kit/scripts/plain-build.sh" $b & done; sleep 1; : > "$SB/began"; echo > "$SB/state/plain/50/waiting"
+run 2; is "a build that only waits on GitHub gives its place to one more, and a working one keeps its own" "$(began)" "52 "
 suite_end "$fail"
