@@ -150,6 +150,22 @@ if suite_case "the local checks run once, whatever the fix rounds do: the pull r
   is "run once, through a review fix and a CI fix" "$(wc -l < "$FX/ran" | tr -d ' ')" 1
 fi
 
+if suite_case "the quick checks run just before the push, so they see what a fix round added"; then
+  new_case; mkdir -p "$FX/state/plain"; printf '# quick\necho x >> $FX/ran; test ! -f late\n' > "$FX/state/plain/scans.txt"
+  cp "$FX/state/plain/scans.txt" "$FX/state/plain/checks.txt"   # named in both: it is a quick one
+  echo 'echo "{\"findings\":[{\"grade\":\"minor\",\"file\":\"thing\",\"line\":1,\"what\":\"SMALL THING\",\"why\":\"because\"}]}"' > "$FX/say.review"
+  echo 'touch late; git add .; git commit -qm "fix: the review"' > "$FX/say.fix-review"
+  echo 'git rm -q late; git commit -qm "fix: the quick check"' > "$FX/say.fix-scan"; run
+  is "exit" "$RC" 0
+  is "the red one went back to the writer before the push" "$(sessions | sed 's/scan-[0-9a-f]*/scan/')" "write review fix-review fix-scan "
+  is "what merged does not hold it" "$(git -C "$FX/main" fetch -q origin "tkt-$T/plain" && git -C "$FX/main" ls-tree --name-only FETCH_HEAD | grep -c '^late$')" 0
+  is "one run, none beside the review" "$(wc -l < "$FX/ran" | tr -d ' ')" 1
+  new_case; mkdir -p "$FX/state/plain"; echo 'test ! -f late' > "$FX/state/plain/scans.txt"
+  echo 'touch late; git add .; git commit -qm "feat: late"' > "$FX/say.write"; run
+  is "left red: the pull request decides" "$RC" 0
+  has "and it says so" "read the red quick checks and changed nothing" "$(log)"
+fi
+
 if suite_case "a local red the writer leaves is decided by the pull request, never by nobody"; then
   new_case; echo 'touch broken; git add .; git commit -qm "feat: broken"' > "$FX/say.write"
   pr "$(checks_ "$(c tests SUCCESS)")" '{"state":"MERGED"}'; run
