@@ -41,6 +41,10 @@ echo '5 9' > "$SB/state/plain/groups.txt"; run 5; is "a ticket built with anothe
 pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; rm -rf "$SB/state/plain/"*
 run 2; is "urgent first, never more than asked for" "$(began)" "5 9 "
 run 2; is "a running build is not started twice" "$(began)" ""
+pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; rm -rf "$SB/state/plain/"*
+rec 32 check; bash "$SB/kit/scripts/plain-build.sh" 32 & sleep 1; echo > "$SB/state/plain/32/waiting"
+echo '40 32' > "$SB/state/plain/onto.txt"; printf '3\n40\n9\n5\n' > "$SB/state/plain/only.txt"
+run 2; is "the approved list's order is the build order, a ticket on another build included" "$(began)" "3 40 "
 pkill -f "$SB/kit/scripts/plain-build.sh"; sleep 1; echo '[]' > "$SB/tickets"; rm -rf "$SB/state/plain/"*
 rec 21 check; rec 22 merged; rec 23 write; echo why > "$SB/state/plain/23/stopped"
 run 5; is "a build that died is picked up; a merged one and a stopped one are not" "$(began)" "21 "

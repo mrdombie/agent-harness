@@ -3,12 +3,13 @@
 #                                               that wears <label>, and pick up any that died.
 #
 # One pass a run; launchd or a loop calls it again. It keeps no queue: the ready label is the
-# queue, urgent first, then oldest. A build that was killed (a restart, a crash) left its record
+# queue. A build that was killed (a restart, a crash) left its record
 # in $STATE_DIR/plain/<ticket>/ and is started again from where it stopped, before anything new.
-# `only.txt` there, when it exists, lists the approved tickets, one a line: a ready ticket that is
-# not on it is not started, so one stray label cannot begin work nobody signed off.
+# `only.txt` there, when it exists, lists the approved tickets, one a line, first to start first: a ready
+# ticket that is not on it is not started, so one stray label cannot begin work nobody signed off.
+# With no list: urgent first, then oldest.
 # `onto.txt` there, a line `<ticket> <base ticket>`, starts a ticket on a build that is written and
-# has not merged yet (plain-build.sh); it wears no ready label, so it must be on `only.txt`.
+# has not merged yet (plain-build.sh); it wears no ready label, so it must be on `only.txt`, and takes its place there.
 # `pause` in $STATE_DIR/plain/ stops new starts; builds already running finish.
 # Self-test: scripts/plain-start.test.sh
 set -uo pipefail
@@ -53,7 +54,6 @@ ready=$(gh issue list --repo "$ISSUE_SLUG" --state open --label "$LBL_READY" --l
 
 if [ -e "$P/only.txt" ]; then
   for t in $ready; do grep -qx "$t" "$P/only.txt" || echo "not started: $t is ready but is not on the approved list"; done
-  ready=$(grep -xFf "$P/only.txt" <<<"$ready")
 fi
 
 # A ticket built with another one (plain-build.sh, groups.txt) is started by that one, never on its own.
@@ -62,16 +62,18 @@ if [ -s "$P/groups.txt" ]; then
   [ -z "$with" ] || ready=$(grep -vxFf <(printf '%s\n' "$with") <<<"$ready")
 fi
 
-# Tickets that stand on another build start once that one is written, after everything ready.
-onto=""
+# Tickets that stand on another build start once that one is written.
 while read -r t base _; do
   case "$t" in ''|*[!0-9]*) continue ;; esac
   case "$(cat "$P/$base/phase" 2>/dev/null)" in check|push|follow) ;; *) continue ;; esac
   [ ! -e "$P/$base/stopped" ] && [ ! -s "$P/$t/wt" ] && grep -qx "$t" "$P/only.txt" 2>/dev/null || continue
-  grep -qx "$t" <<<"$ready" || onto="$onto $t"
+  grep -qw "$t" <<<"$ready" || ready="$ready $t"
 done < <(cat "$P/onto.txt" 2>/dev/null)
 
-for t in $died $ready $onto; do
+# The list's order is the build order.
+[ ! -e "$P/only.txt" ] || ready=$(grep -xFf <(printf '%s\n' $ready) "$P/only.txt")
+
+for t in $died $ready; do
   [ "$running" -lt "$CAP" ] || { echo "$running running, the most at once"; break; }
   alive "$t" && continue
   rm -f "$P/$t/stopped" 2>/dev/null
