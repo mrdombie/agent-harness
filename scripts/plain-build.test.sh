@@ -112,6 +112,17 @@ if suite_case "a clean piece goes from ready to merged with nobody stepping in";
   [ ! -d "/tmp/pb-$T" ] && ok "its temporary folder is gone" || bad "its temporary folder is gone"
 fi
 
+if suite_case "a builder's folder leaves out what worktree.sparseExclude names, and what merges still holds it"; then
+  new_case
+  mkdir -p "$FX/main/docs/evidence/1"; echo png > "$FX/main/docs/evidence/1/a.png"; echo '{}' > "$FX/main/docs/evidence/1/plan.json"
+  git -C "$FX/main" add docs; git -C "$FX/main" commit -qm shots; git -C "$FX/main" push -q origin main
+  jq '.worktree={sparseExclude:["docs/evidence/**/*.png"]}' "$FX/config" > "$FX/t" && mv "$FX/t" "$FX/config"
+  echo 'find docs -type f > "$FX/seen"; echo code > thing; git add -A; git commit -qm "feat: add a thing"' > "$FX/say.write"; run
+  is "exit" "$RC" 0
+  is "the picture is not in the folder, the plan beside it is" "$(cat "$FX/seen")" docs/evidence/1/plan.json
+  is "what merged still holds the picture" "$(git -C "$FX/main" fetch -q origin "tkt-$T/plain" && git -C "$FX/main" ls-tree -r --name-only FETCH_HEAD | grep -c 'a.png')" 1
+fi
+
 if suite_case "a ticket that is not ready is not built"; then
   new_case; jq '.labels=[{name:"st:gated"}]' "$FX/ticket.json" > "$FX/t" && mv "$FX/t" "$FX/ticket.json"; run
   is "exit" "$RC" 3; [ ! -f "$FX/claude.log" ] && ok "no session ran" || bad "no session ran"

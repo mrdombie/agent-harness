@@ -448,7 +448,7 @@ start() {
     at=$(git -C "$MAIN_REPO" rev-parse --verify -q "refs/heads/${BRANCH_PREFIX}$base/plain") || stop "ticket $base, which this one stands on, has no branch here"
     keep onto "$base"; keep cut "$at"
   fi
-  git -C "$MAIN_REPO" worktree add -q --no-track -b "$BRANCH" "$WT" "$at" 2>"$D/setup.err" \
+  HARNESS_CFG_PATH="$HARNESS_CFG" bash "$HERE/worktree-sparse.sh" add "$MAIN_REPO" "$WT" -q --no-track -b "$BRANCH" "$at" >/dev/null 2>"$D/setup.err" \
     && bash "$HERE/builder-install.sh" "$WT" >"$D/setup.out" 2>&1 \
     && bash "$HERE/ensure-hooks.sh" "$MAIN_REPO" "$WT" >>"$D/setup.out" 2>&1 \
     && ( cd "$WT" && jq -r '(.worktree.prepare // [])[]' "$HARNESS_CFG" | while IFS= read -r c; do bash -c "$c" </dev/null || exit 1; done ) >>"$D/setup.out" 2>&1 \
