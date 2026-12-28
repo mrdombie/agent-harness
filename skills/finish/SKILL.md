@@ -851,6 +851,9 @@ The body carries one line per file the gate names:
 - `path/to/other.test.ts` → removed on purpose: <the reason, in words>
 ```
 
+A folder with nothing left in it at head takes one line for every test deleted under it:
+``- `src/old-screens/` → removed on purpose: <the reason>``.
+
 "covered by" must name a test file that exists at head with a live case. A file
 git sees as renamed is not a deletion; a case that becomes `it.skip` is. A case
 renamed or reworded in place, or moved to another test file in the diff, is matched

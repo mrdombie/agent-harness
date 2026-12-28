@@ -260,7 +260,7 @@ one, fails until its body accounts for each file:
 - `src/export.test.ts` → removed on purpose: CSV export was retired
 ```
 
-"covered by" must name a test file that exists at head with a live case;
+A folder with nothing left in it takes one line, its path ending in `/`. "covered by" must name a test file that exists at head with a live case;
 "removed on purpose" must give a reason. A file git sees as **renamed** is not a
 deletion, but its cases are compared across the rename. A case turned off —
 `.skip`, `.todo`, an `x` prefix, inside a skipped describe, or left out by a
