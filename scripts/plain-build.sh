@@ -41,7 +41,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE="${PLAIN_CLAUDE:-claude}"; GH="${PLAIN_GH:-gh}"; NAP="${PLAIN_NAP:-120}"; RETRY_NAP="${PLAIN_RETRY_NAP:-600}"
 QUIET="${PLAIN_QUIET:-3600}"; LOOK="${PLAIN_LOOK:-60}"   # a session silent this long has hung; how often that is read
 # The exact model, never an alias that moves (the owner, 2026-12-24: "Make sure we are using opus 5.6").
-WRITER="${PLAIN_WRITER:-claude-opus-5-6}"; READER="${PLAIN_READER:-claude-fable-5-2}"
+MODEL="${PLAIN_MODEL:-claude-opus-5-6}"   # writes and reviews, each in its own session
 QUEUE_LABEL=$(toolkit_cfg merge.queueLabel 2>/dev/null) || QUEUE_LABEL=mergify-trial
 D="$STATE_DIR/plain/$T"; mkdir -p "$D"
 BRANCH="${BRANCH_PREFIX}$T/plain"
@@ -93,8 +93,8 @@ hung() { # <pid> <its output> <where to say so>   ends a session that has said n
     echo "it said nothing for $QUIET seconds, so it was ended" > "$3"; kill "$1"; sleep 10; kill -9 "$1"; return
   done
 }
-session() { # <name> <model> <session flags…>   the prompt is on stdin
-  local name="$1" model="$2"; shift 2
+session() { # <name> <session flags…>   the prompt is on stdin
+  local name="$1"; shift
   local out="$D/$name.jsonl" in="$D/$name.prompt" told=0 pid dog
   local DENY=('Bash(git push:*)' 'Bash(gh pr:*)' 'Bash(gh issue comment:*)' 'Bash(gh issue edit:*)' 'Bash(railway:*)')
   case "$name" in review*) DENY+=(Edit Write NotebookEdit) ;; esac
@@ -103,7 +103,7 @@ session() { # <name> <model> <session flags…>   the prompt is on stdin
     rm -f "$out.hung"; : > "$out"
     ( cd "$WT" && exec env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_MODEL -u GH_TOKEN -u GITHUB_TOKEN \
         HARNESS_HEADLESS=plain HARNESS_DRIVER_RUN="$T:plain" HARNESS_SCRATCH_DIR="$TMPDIR" \
-        "$CLAUDE" -p --model "$model" --name "$name" --output-format stream-json --verbose --permission-mode auto \
+        "$CLAUDE" -p --model "$MODEL" --name "$name" --output-format stream-json --verbose --permission-mode auto \
         --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
         --settings "{\"outputStyle\":\"default\",\"claudeMdExcludes\":[\"$HOME/.claude/CLAUDE.md\"]}" --add-dir "$WT" --add-dir "$TMPDIR" \
         --disallowedTools "${DENY[@]}" \
@@ -116,11 +116,6 @@ session() { # <name> <model> <session flags…>   the prompt is on stdin
       return 0
     fi
     say "$name did not finish: $(jq -r '.result // empty' "$D/$name.result" 2>/dev/null | head -c 200) $(cat "$out.hung" 2>/dev/null) $(tail -1 "$out.err" 2>/dev/null | head -c 200)"
-    # The reader's model has a limit of its own and can be out for days: the writer's model reads
-    # instead, in a fresh session. The next review asks for the reader's model again.
-    if [ "$model" = "$READER" ] && [ "$model" != "$WRITER" ] && jq -e '.api_error_status == 429' "$D/$name.result" >/dev/null 2>&1; then
-      model="$WRITER"; say "$name: $READER is at its limit, so $WRITER reads this one"; continue
-    fi
     [ "$told" = 1 ] || osascript -e "display notification \"Ticket $T is waiting on Claude and will try again\" with title \"Build waiting\"" >/dev/null 2>&1
     told=1; sleep "$RETRY_NAP"
     # The writing session may have been stored before it failed: then it is resumed.
@@ -130,10 +125,10 @@ session() { # <name> <model> <session flags…>   the prompt is on stdin
 
 writer() { # <name>: the one writing session; made on the first call, resumed on every other
   local id; id=$(kept session)
-  if [ -n "$id" ]; then with_db session "$1" "$WRITER" --resume "$id"
+  if [ -n "$id" ]; then with_db session "$1" --resume "$id"
   else
     id=$(uuidgen | tr '[:upper:]' '[:lower:]'); keep session "$id"
-    with_db session "$1" "$WRITER" --session-id "$id"
+    with_db session "$1" --session-id "$id"
   fi
 }
 
@@ -226,7 +221,7 @@ review() { # <name> <from commit> <what to read>: one fresh session that has not
     others_said 'Something this change adds that another of them adds as well, under any name, is a second place doing one job: major, unless the design gives it to this ticket.'
     printf 'Grades: critical = wrong or lost data, a security hole, something published without approval. major = a person misled or stuck, a requirement missing, a guard that cannot fail. minor = anything else worth fixing. Leave out taste, and faults in lines this change did not touch.\n\n'
     ticket
-  } | session "$1" "$READER" --json-schema "$FINDINGS"
+  } | session "$1" --json-schema "$FINDINGS"
   jq -r '(.structured_output // (.result | fromjson? // {})).findings // error("no findings list") | .[] | "- [\(.grade)] \(.file):\(.line) — \(.what) \(.why)"' "$D/$1.result" 2>/dev/null
 }
 reviewed_ok() { jq -e '(.structured_output // (.result | fromjson? // {})) | has("findings")' "$D/$1.result" >/dev/null 2>&1; }
