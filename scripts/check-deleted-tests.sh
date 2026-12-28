@@ -50,6 +50,15 @@
 #   live case — the test that now pins the same behaviour. "removed on purpose"
 #   must give a reason. `->` works as well as `→`; the backticks are optional.
 #
+#   A folder that has nothing left in it at head takes one line for every test file
+#   deleted under it, its path ending in `/`:
+#
+#     - `src/old-screens/` → removed on purpose: the old screens are retired
+#
+#   A folder with a single file left at head covers nothing: what stayed may still need
+#   the test that went. A pull request that retired one app deleted 2,600 test files; a
+#   line for each is five times what a description can hold.
+#
 # CONFIG
 #   Test-file patterns: `tests.patterns` in the consuming repo's
 #   .claude/harness.json — a list of shell globs matched against the whole path
@@ -128,6 +137,63 @@ is_test() { # <path>
   done
   set +f; return 1
 }
+
+# ---- the lines in the body ---------------------------------------------------------
+# Read before the diff, so a folder line saves reading what was under it. A body that
+# cannot be read refuses only once something is owed.
+BODY_WHY=""
+BODY=""
+if [ -n "$BODY_FILE" ]; then
+  if [ "$BODY_FILE" = "-" ]; then BODY=$STDIN_BODY; else
+    if [ -f "$BODY_FILE" ]; then BODY=$(cat "$BODY_FILE"); else BODY_WHY="no body file '$BODY_FILE'"; fi; fi
+elif [ -n "$PR" ]; then
+  BODY=$(cd "$REPO" && gh pr view "$PR" --json body -q .body 2>/dev/null) \
+    || BODY_WHY="could not read the body of pull request $PR"
+fi
+# path <TAB> covered|purpose <TAB> value, one per accounting line in the section.
+LINES=$(printf '%s\n' "$BODY" | tr -d '\r' | perl -ne '
+  if (/^\s*##\s*Deleted tests\s*$/i) { $in = 1; next }
+  if ($in && /^\s*#{1,2}\s/) { $in = 0 }
+  next unless $in;
+  next unless /^\s*[-*]\s+(.+?)\s*(?:\xe2\x86\x92|->)\s*(.+?)\s*$/;
+  my ($p, $r) = ($1, $2); $p =~ s/^`|`$//g;
+  if ($r =~ /^covered by\s+`?([^`\s]+)`?\s*$/i) { print "$p\tcovered\t$1\n" }
+  elsif ($r =~ /^removed on purpose\s*:\s*(.*)$/i) { print "$p\tpurpose\t$1\n" }
+  else { print "$p\tbad\t$r\n" }')
+
+no_reason() { # <reason>  0 when it is blank or a placeholder
+  case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/^ *//; s/[ .]*$//')" in
+    ""|"<"*">"|tbd|todo|n/a|na|none|-) return 0 ;;
+  esac
+  return 1
+}
+# GONE: the folder lines that hold, one path a line, each ending in `/`.
+GONE=""; FOLDER_LINES=""
+while IFS='	' read -r p k v; do
+  case "$p" in ?*/) : ;; *) continue ;; esac
+  FOLDER_LINES="$FOLDER_LINES$p
+"
+  [ "$k" = purpose ] && ! no_reason "$v" && ! in_tree "$H" "${p%/}" && GONE="$GONE$p
+"
+done <<EOF
+$LINES
+EOF
+OWN=$(printf '%s\n' "$LINES" | cut -f1)
+folder_of() { # <folders, one a line> <path>  prints the first folder the path is under
+  local d
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    case "$2" in "$d"*) printf '%s' "$d"; return 0 ;; esac
+  done <<EOF
+$1
+EOF
+  return 1
+}
+has_own_line() { case "
+$OWN
+" in *"
+$1
+"*) return 0 ;; esac; return 1; }
 
 # ---- the cases in one file at one commit -----------------------------------------
 # One case per line: `run<TAB>title`, or `off<TAB>title` for a case that pins nothing —
@@ -265,7 +331,7 @@ files_at_base=$(g ls-tree -r --name-only "$B" 2>/dev/null) \
   || refuse "could not list the files at base $B for the control count"
 
 # LABEL: owner <TAB> what happened to the file, for the files that may owe a line.
-LABEL=""; seen_tests=0
+LABEL=""; seen_tests=0; by_folder=0
 label() { LABEL="${LABEL}$1	$2
 "; }
 # Read to a file, not a process substitution: its exit status is never seen, and a
@@ -291,6 +357,9 @@ while IFS= read -r -d '' st; do
     D)
       # Gone from base too: the trunk deleted it as well.
       in_tree "$B" "$old" || continue
+      if [ -n "$GONE" ] && ! has_own_line "$old" && folder_of "$GONE" "$old" >/dev/null; then
+        by_folder=$((by_folder + 1)); continue
+      fi
       label "$old" "deleted"; diff_cases "$old" "$old" "" ;;
     R*)
       # Old path only on base, never at the merge-base: the trunk made the rename after
@@ -326,7 +395,7 @@ MATCH=$(perl -e "$WORDS"'
   my ($lf, $gf) = @ARGV; my (@L, @G);
   open my $lh, "<", $lf or die; while (<$lh>) { chomp; push @L, [split /\t/, $_, 2] }
   open my $gh, "<", $gf or die; while (<$gh>) { chomp; push @G, [split /\t/, $_, 2] }
-  my (%lu, %gu, @kept);
+  my (%lu, %gu, @kept); my @wg = map { words($_->[1]) } @G;
   my $pair = sub { my ($i, $j, $how) = @_; $lu{$i} = $gu{$j} = 1; push @kept, [$i, $j, $how] };
   # 1. The same words anywhere: a move.
   for my $i (0..$#L) { for my $j (0..$#G) { next if $gu{$j};
@@ -339,7 +408,7 @@ MATCH=$(perl -e "$WORDS"'
       for my $j (grep { !$gu{$_} } 0..$#G) {
         my $same = $L[$i][0] eq $G[$j][0];
         next if $pass == 2 ? !$same : $same;
-        my $d = dice($wi, words($G[$j][1]));
+        my $d = dice($wi, $wg[$j]);
         next if $pass == 3 && $d <= 0.5;
         push @c, [$d, $i, $j] } }
     for my $c (sort { $b->[0] <=> $a->[0] || $a->[1] <=> $b->[1] || $a->[2] <=> $b->[2] } @c) {
@@ -396,28 +465,11 @@ printf 'cases in them, base -> head          : %s -> %s\n' "$CASES_BASE" "$CASES
 printf 'cases renamed, rewritten or moved    : %s\n' "$KEPT_N"
 n=$(printf '%s' "$FOUND" | grep -c .)
 printf 'test files deleted or losing cases   : %s\n' "$n"
+[ "$by_folder" -eq 0 ] || printf 'deleted with their whole folder      : %s\n' "$by_folder"
 [ "$n" -eq 0 ] && exit 0
 
 # ---- the accounting ------------------------------------------------------------------
-BODY=""
-if [ -n "$BODY_FILE" ]; then
-  if [ "$BODY_FILE" = "-" ]; then BODY=$STDIN_BODY; else
-    [ -f "$BODY_FILE" ] || refuse "no body file '$BODY_FILE'"
-    BODY=$(cat "$BODY_FILE"); fi
-elif [ -n "$PR" ]; then
-  BODY=$(cd "$REPO" && gh pr view "$PR" --json body -q .body 2>/dev/null) \
-    || refuse "could not read the body of pull request $PR"
-fi
-# path <TAB> covered|purpose <TAB> value, one per accounting line in the section.
-LINES=$(printf '%s\n' "$BODY" | tr -d '\r' | perl -ne '
-  if (/^\s*##\s*Deleted tests\s*$/i) { $in = 1; next }
-  if ($in && /^\s*#{1,2}\s/) { $in = 0 }
-  next unless $in;
-  next unless /^\s*[-*]\s+(.+?)\s*(?:\xe2\x86\x92|->)\s*(.+?)\s*$/;
-  my ($p, $r) = ($1, $2); $p =~ s/^`|`$//g;
-  if ($r =~ /^covered by\s+`?([^`\s]+)`?\s*$/i) { print "$p\tcovered\t$1\n" }
-  elsif ($r =~ /^removed on purpose\s*:\s*(.*)$/i) { print "$p\tpurpose\t$1\n" }
-  else { print "$p\tbad\t$r\n" }')
+[ -z "$BODY_WHY" ] || refuse "$BODY_WHY"
 
 fail=""; ok=0
 while IFS='	' read -r path what; do
@@ -426,7 +478,9 @@ while IFS='	' read -r path what; do
   kind=$(printf '%s' "$line" | cut -f2); val=$(printf '%s' "$line" | cut -f3-)
   why=""
   case "$kind" in
-    "") why="no line for it under '## Deleted tests'" ;;
+    "") why="no line for it under '## Deleted tests'"
+        d=$(folder_of "$FOLDER_LINES" "$path") \
+          && why="the line for '$d' does not cover it: that needs a folder with nothing left in it at head, and 'removed on purpose: <reason>'" ;;
     covered)
       # A cover git could not open is not a cover that is absent: on a copy with no
       # file contents, opening it is a fetch, and a failed fetch is a refusal.
@@ -439,10 +493,7 @@ while IFS='	' read -r path what; do
         [ "$(printf '%s\n' "$c" | runs)" -eq 0 ] && why="'covered by $val' — it has no live it(/test( case at head"
       fi ;;
     purpose)
-      r=$(printf '%s' "$val" | tr '[:upper:]' '[:lower:]' | sed 's/^ *//; s/[ .]*$//')
-      case "$r" in
-        ""|"<"*">"|tbd|todo|n/a|na|none|-) why="'removed on purpose' needs a real reason, not '${val}'" ;;
-      esac ;;
+      no_reason "$val" && why="'removed on purpose' needs a real reason, not '${val}'" ;;
     *) why="the line does not say 'covered by <path>' or 'removed on purpose: <reason>' — got '$val'" ;;
   esac
   if [ -n "$why" ]; then fail="${fail}  ${path} — ${what}: ${why}
