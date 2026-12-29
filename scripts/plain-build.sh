@@ -389,10 +389,31 @@ The end of each failed job's log is in $D/ci-red.txt. If a failure is not from t
             $GH run rerun "$n" --failed --repo "$REPO_SLUG" >/dev/null 2>&1
           done
           sleep "$NAP"; continue
-        fi ;;
+        fi
+        late_reds "$pr" "$sha" "${at#red }" ;;
     esac
     push; last=""
     sleep "$NAP"
+  done
+}
+
+# A run that was still going when the writer was told may have gone red since. Pushing without it
+# buys a whole run to be told the rest, so whatever is new goes back before the push.
+late_reds() { # <pr> <the commit the writer was told about> <the names it was told>
+  local view at name new told="$3"
+  while view=$($GH pr view "$1" --repo "$REPO_SLUG" --json state,mergeable,statusCheckRollup,headRefOid 2>/dev/null); do
+    at=$(where <<<"$view"); new=""
+    case "$at" in "red "*) [ "$(jq -r .headRefOid <<<"$view")" = "$2" ] || return 0 ;; *) return 0 ;; esac
+    while IFS= read -r name; do
+      grep -qxF -- "$name" <<<"${told//, /$'\n'}" || new="$new${new:+, }$name"
+    done <<<"$(sed 's/^red //; s/, /\n/g' <<<"$at" | tr -d '\r')"
+    [ -n "$new" ] || return 0
+    say "pull request $1: red $new too, before the fix went up"
+    red_logs "$1" > "$D/ci-red.txt"
+    back_to_writer "fix-ci-$(head_ | cut -c1-8)" "More of the pull request's tests have gone red since, on the commit before your fix: $new.
+The end of each failed job's log is in $D/ci-red.txt. Your fix is not pushed yet. If it already covers one of these, leave the code." \
+      || say "the writer read them and changed nothing more"
+    told="$told, $new"
   done
 }
 

@@ -194,6 +194,17 @@ if suite_case "a red test on GitHub goes back to the session; a red nobody needs
   is "an unneeded red wakes nobody" "$(sessions)" "write review "
 fi
 
+if suite_case "a test that goes red while the writer fixes another reaches it before the push"; then
+  new_case; jq '.gates.requiredChecks = ["tests","kit"]' "$FX/config" > "$FX/c2" && mv "$FX/c2" "$FX/config"
+  kit=$(c kit FAILURE | sed 's#runs/5#runs/6#'); kitgoing=$(sed 's/"status":"COMPLETED","conclusion":"FAILURE"/"status":"IN_PROGRESS","conclusion":""/' <<<"$kit")
+  pr "$(checks_ "$(c tests FAILURE),$kitgoing")" "$(checks_ "$(c tests FAILURE),$kit")" "$(checks_ "$(c tests FAILURE),$kit")" '{"state":"MERGED"}'
+  echo 'echo x >> thing; git commit -qam "fix: a red test"; git ls-remote origin "refs/heads/tkt-*" | cut -f1 >> "$FX/up"' > "$FX/say.fix-ci"; run
+  is "exit" "$RC" 0; is "two rounds, one after the other" "$(sessions | sed 's/fix-ci-[0-9a-f]*/fix-ci/g')" "write review fix-ci fix-ci "
+  is "nothing was pushed between them" "$(sort -u "$FX/up" | wc -l | tr -d ' ')" 1
+  has "the second round names only the new one" "before your fix: kit\.$" "$(ls -t "$FX"/prompt.fix-ci-* | head -1)"
+  is "both fixes are up" "$(git -C "$FX/main" fetch -q origin "tkt-$T/plain" && git -C "$FX/main" show FETCH_HEAD:thing | grep -c x)" 2
+fi
+
 if suite_case "a needed red is acted on once its own run has ended, whatever other runs are doing"; then
   other() { c "$1" "$2" | sed 's#runs/5#runs/6#'; }; going='"status":"IN_PROGRESS","conclusion":""'
   hung=$(other kit '' | sed "s/\"status\":\"COMPLETED\",\"conclusion\":\"\"/$going/")
