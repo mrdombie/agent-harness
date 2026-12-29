@@ -260,7 +260,7 @@ $([ -z "$(kept cut)" ] || printf '\nThis branch already holds #%s, written and n
    One job has one owner. Before you add a function, type, list, table, route, store or check, search the repository, old code and new, for what already does that job, and use it or extend it. Follow the design on who owns what, which layer it sits in and where the data lives. If the design replaces an old place, remove it here when the ticket says so; otherwise list it in the pull request under \`## Old places left\` with the step that removes it, or \`no step\`.
 4. While writing, run only the test for the part you are on. Do not run the project's whole check set, a whole-app type check or the whole test suite: they run after you, once, and any red comes back to you.
 5. Commit on this branch with a conventional commit message. Do not push, and do not open a pull request.
-6. Write the pull request description to $D/pr-body.md: what changed; each acceptance point and the test that proves it; a \`## Deleted tests\` section if you removed any; a \`## Evidence routes\` list of the routes if a screen changed; and \`## Open questions\` with anything the ticket or its design left undecided or got wrong and what you chose, or \`None\`. Do not write "Closes".
+6. Write the pull request description to $D/pr-body.md: what changed; each acceptance point and the test that proves it; a \`## Deleted tests\` section if you removed a test file or a case, one line a file with its whole path, - \`path\` → covered by \`path\` or - \`path\` → removed on purpose: why, until \`bash $HERE/check-deleted-tests.sh --base origin/$INTEGRATION_BRANCH --head HEAD --body-file $D/pr-body.md\` passes; a \`## Evidence routes\` list of the routes if a screen changed; and \`## Open questions\` with anything the ticket or its design left undecided or got wrong and what you chose, or \`None\`. Do not write "Closes".
 
 If something is undecided, do not stop: build what the ticket says and write the question down there.
 $(others_said 'Before you add something shared, look for it there too. If another build is making it, its ticket and the design say who owns it: build on the same name and place, and write it under `## Open questions`.')
@@ -382,6 +382,8 @@ follow() {
         red_logs "$pr" > "$D/ci-red.txt"
         if ! back_to_writer "fix-ci-$(head_ | cut -c1-8)" "The pull request's tests are red: ${at#red }.
 The end of each failed job's log is in $D/ci-red.txt. If a failure is not from this change (origin/$INTEGRATION_BRANCH has it too, or the test machine failed), change nothing for it and write one line saying how you know to $D/not-mine."; then
+          # A newer commit is up already: its own run decides.
+          [ "$($GH pr view "$pr" --repo "$REPO_SLUG" --json headRefOid -q .headRefOid 2>/dev/null || echo "$sha")" = "$sha" ] || { last=""; sleep "$NAP"; continue; }
           [ -s "$D/not-mine" ] || stop "its tests are red (${at#red }) and a fix round changed nothing"
           say "not from this change: $(head -c 300 "$D/not-mine")"
           sleep "$RETRY_NAP"

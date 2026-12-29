@@ -49,6 +49,7 @@ case "$1 $2" in
     case "$*" in *mergeable*)
       line=$(head -1 "$FX/pr"); [ "$(wc -l < "$FX/pr")" -le 1 ] || { tail -n +2 "$FX/pr" > "$FX/p" && mv "$FX/p" "$FX/pr"; }
       printf '%s' "$line" | jq -c --arg h "$(git -C "$FX/main" ls-remote origin refs/heads/tkt-*/plain | cut -f1)" '. + {headRefOid:$h}' ;;
+    *headRefOid*) jq -n --arg h "$(cat "$FX/newer" 2>/dev/null || git -C "$FX/main" ls-remote origin refs/heads/tkt-*/plain | cut -f1)" '{headRefOid:$h}' | out ;;
     *) echo '{"statusCheckRollup":[{"conclusion":"FAILURE","detailsUrl":"https://x/actions/runs/5/job/9"}]}' | out ;; esac ;;
   "run view") echo "the log of the red job" ;;
   "run rerun") ;;
@@ -203,6 +204,18 @@ if suite_case "a test that goes red while the writer fixes another reaches it be
   is "nothing was pushed between them" "$(sort -u "$FX/up" | wc -l | tr -d ' ')" 1
   has "the second round names only the new one" "before your fix: kit\.$" "$(ls -t "$FX"/prompt.fix-ci-* | head -1)"
   is "both fixes are up" "$(git -C "$FX/main" fetch -q origin "tkt-$T/plain" && git -C "$FX/main" show FETCH_HEAD:thing | grep -c x)" 2
+fi
+
+if suite_case "a round that changes nothing does not stop a build whose newer commit is already up"; then
+  new_case; pr "$(checks_ "$(c tests FAILURE)")" '{"state":"MERGED"}'; echo 'echo 1234567 > "$FX/newer"' > "$FX/say.fix-ci"; run
+  is "exit" "$RC" 0; hasnt "it did not stop" "STOPPED" "$(log)"
+  new_case; pr "$(checks_ "$(c tests FAILURE)")"; echo 'true' > "$FX/say.fix-ci"; run
+  is "with none up, it stops" "$RC" 1
+fi
+
+if suite_case "the writer is told how to list a removed test, and what checks it"; then
+  new_case; run
+  has "the form" 'covered by `path`' "$FX/prompt.write"; has "the command" 'check-deleted-tests.sh --base origin/main' "$FX/prompt.write"
 fi
 
 if suite_case "a needed red is acted on once its own run has ended, whatever other runs are doing"; then
