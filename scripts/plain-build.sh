@@ -278,17 +278,17 @@ back_to_writer() { # <name> <text>: give the writing session what is wrong; a ro
 
 # A build that started on another one: once that has merged, its own commits move onto the trunk.
 settle() {
-  local cut before; cut=$(kept cut); [ -n "$cut" ] || return 0
+  local cut before tip; cut=$(kept cut); [ -n "$cut" ] || return 0
   [ "$(cat "$STATE_DIR/plain/$(kept onto)/phase" 2>/dev/null)" = merged ] || say "waiting for ticket $(kept onto), which this one stands on, to merge"
   while [ "$(cat "$STATE_DIR/plain/$(kept onto)/phase" 2>/dev/null)" != merged ]; do : > "$D/waiting"; sleep "$NAP"; done
   rm -f "$D/waiting"
-  trunk; before=$(git -C "$WT" rev-list --count "$cut..HEAD")
+  trunk; tip=$(git -C "$WT" rev-parse "origin/$INTEGRATION_BRANCH"); before=$(git -C "$WT" rev-list --count "$cut..HEAD")
   if ! git -C "$WT" rebase -q --onto "origin/$INTEGRATION_BRANCH" "$cut" >"$D/settle.out" 2>&1; then
     git -C "$WT" rebase --abort >/dev/null 2>&1
     printf 'The ticket this branch stands on, #%s, has merged. Move your own commits onto the trunk: `git rebase --onto origin/%s %s`, resolving every clash so that what merged and what you built both hold. Its commits up to %s must not come along. Run the tests of what clashed. Do not push.\n' \
       "$(kept onto)" "$INTEGRATION_BRANCH" "$cut" "$cut" | writer settle
   fi
-  [ -z "$(git -C "$WT" status --porcelain)" ] && git -C "$WT" merge-base --is-ancestor "origin/$INTEGRATION_BRANCH" HEAD && changed \
+  [ -z "$(git -C "$WT" status --porcelain)" ] && git -C "$WT" merge-base --is-ancestor "$tip" HEAD && changed \
     || stop "it could not be moved from ticket $(kept onto) onto $INTEGRATION_BRANCH"
   keep cut ""; say "moved $before commits onto $INTEGRATION_BRANCH, after ticket $(kept onto)"
 }

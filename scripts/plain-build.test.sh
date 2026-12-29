@@ -372,17 +372,27 @@ if suite_case "a build that stands on a written one starts before it merges, and
   is "it moved before it was pushed" "$(grep -oE 'moved 1 commits|pushed' "$(log)" | tr '\n' ' ')" "moved 1 commits pushed "
 fi
 
-if suite_case "a build that clashes with what its base became is moved by its own session"; then
-  based check other; echo 'echo mine > under; git commit -qam "feat: mine"' > "$FX/say.write"
-  cat > "$FX/say.settle" <<'S'
+moves_it() { cat <<'S'; } # what the session runs to move its commits
 git rebase -q --onto origin/main "$(cat "$FX"/state/plain/99*/cut)" >/dev/null 2>&1
 echo both > under; git add under
 GIT_EDITOR=true git rebase --continue >/dev/null 2>&1
 echo done
 S
-  run
+
+if suite_case "a build that clashes with what its base became is moved by its own session"; then
+  based check other; echo 'echo mine > under; git commit -qam "feat: mine"' > "$FX/say.write"
+  moves_it > "$FX/say.settle"; run
   is "exit" "$RC" 0; has "it was asked, in the same session" "^settle .*--resume" "$FX/claude.log"
   is "what it pushed holds both" "$(merged_file under)" both
+  based check other; echo 'echo mine > under; git commit -qam "feat: mine"' > "$FX/say.write"
+  { moves_it; cat <<'S'; } > "$FX/say.settle"
+( cd "$FX/main" && git checkout -q main && git pull -q origin main && echo later > later && git add later \
+  && git commit -qm "feat: merged meanwhile" && git push -q origin main ) >/dev/null 2>&1
+git fetch -q origin main:refs/remotes/origin/main
+S
+  run
+  is "a trunk that moved on meanwhile does not stop it" "$RC" 0; has "and it was moved" "moved 1 commits" "$(log)"
+  git -C "$FX/main" fetch -q origin main; is "the trunk did move on" "$(git -C "$FX/main" show FETCH_HEAD:later 2>/dev/null)" later
   based check other; echo 'echo mine > under; git commit -qam "feat: mine"' > "$FX/say.write"; run
   is "left where it was, it stops" "$RC" 1; hasnt "and nothing was pushed" "pushed" "$(log)"
 fi
