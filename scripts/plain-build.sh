@@ -214,6 +214,9 @@ run_each() { # <commands, one a line>   prints each red one with the end of its 
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     out="$D/check.$(printf '%s' "$c" | tr -c 'a-zA-Z0-9' '_').out"
+    # A project's `<name>:own` run takes the commit to compare with. On a build that stands on another
+    # that is where its own work begins: the trunk would have it test the other's whole change again.
+    case "$c" in 'npm run '*:own) c="$c -- $(from)" ;; esac
     # 75 is "the machine is busy and nothing ran": not a red, so it is asked again.
     while :; do
       ( cd "$WT" && bash "$HERE/machine-gate.sh" run --max 600 -- bash -c "$c" ) </dev/null >"$out" 2>&1; rc=$?
