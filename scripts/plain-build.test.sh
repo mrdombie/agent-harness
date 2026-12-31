@@ -102,6 +102,7 @@ if suite_case "a clean piece goes from ready to merged with nobody stepping in";
   is "one writing session and one review" "$(sessions)" "write review "
   has "the comment reached the writer" "RULE FROM A COMMENT" "$FX/prompt.write"
   has "the comment reached the reviewer" "RULE FROM A COMMENT" "$FX/prompt.review"
+  has "it is told to leave the checks alone" "do not run them again, nor any set of tests" "$FX/prompt.review"
   has "the writer is pinned to Opus 5.6" "^write \| .*--model claude-opus-5-6 " "$FX/claude.log"
   hasnt "no key reached a session" "sk-must-not-pass" "$FX/claude.log"
   has "the pull request carries the queue's label" "pr create .*--base main .*--label mergify-trial" "$FX/gh.log"
