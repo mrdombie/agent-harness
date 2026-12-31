@@ -49,6 +49,7 @@ case "$1 $2" in
     case "$*" in *mergeable*)
       line=$(head -1 "$FX/pr"); [ "$(wc -l < "$FX/pr")" -le 1 ] || { tail -n +2 "$FX/pr" > "$FX/p" && mv "$FX/p" "$FX/pr"; }
       printf '%s' "$line" | jq -c --arg h "$(git -C "$FX/main" ls-remote origin refs/heads/tkt-*/plain | cut -f1)" '. + {headRefOid:$h}' ;;
+    *headRefOid*) jq -n --arg h "$(cat "$FX/newer" 2>/dev/null || git -C "$FX/main" ls-remote origin refs/heads/tkt-*/plain | cut -f1)" '{headRefOid:$h}' | out ;;
     *) echo '{"statusCheckRollup":[{"conclusion":"FAILURE","detailsUrl":"https://x/actions/runs/5/job/9"}]}' | out ;; esac ;;
   "run view") echo "the log of the red job" ;;
   "run rerun") ;;
@@ -205,6 +206,29 @@ if suite_case "a red test on GitHub goes back to the session; a red nobody needs
   is "an unneeded red wakes nobody" "$(sessions)" "write review "
 fi
 
+if suite_case "a test that goes red while the writer fixes another reaches it before the push"; then
+  new_case; jq '.gates.requiredChecks = ["tests","kit"]' "$FX/config" > "$FX/c2" && mv "$FX/c2" "$FX/config"
+  kit=$(c kit FAILURE | sed 's#runs/5#runs/6#'); kitgoing=$(sed 's/"status":"COMPLETED","conclusion":"FAILURE"/"status":"IN_PROGRESS","conclusion":""/' <<<"$kit")
+  pr "$(checks_ "$(c tests FAILURE),$kitgoing")" "$(checks_ "$(c tests FAILURE),$kit")" "$(checks_ "$(c tests FAILURE),$kit")" '{"state":"MERGED"}'
+  echo 'echo x >> thing; git commit -qam "fix: a red test"; git ls-remote origin "refs/heads/tkt-*" | cut -f1 >> "$FX/up"' > "$FX/say.fix-ci"; run
+  is "exit" "$RC" 0; is "two rounds, one after the other" "$(sessions | sed 's/fix-ci-[0-9a-f]*/fix-ci/g')" "write review fix-ci fix-ci "
+  is "nothing was pushed between them" "$(sort -u "$FX/up" | wc -l | tr -d ' ')" 1
+  has "the second round names only the new one" "before your fix: kit\.$" "$(ls -t "$FX"/prompt.fix-ci-* | head -1)"
+  is "both fixes are up" "$(git -C "$FX/main" fetch -q origin "tkt-$T/plain" && git -C "$FX/main" show FETCH_HEAD:thing | grep -c x)" 2
+fi
+
+if suite_case "a round that changes nothing does not stop a build whose newer commit is already up"; then
+  new_case; pr "$(checks_ "$(c tests FAILURE)")" '{"state":"MERGED"}'; echo 'echo 1234567 > "$FX/newer"' > "$FX/say.fix-ci"; run
+  is "exit" "$RC" 0; hasnt "it did not stop" "STOPPED" "$(log)"
+  new_case; pr "$(checks_ "$(c tests FAILURE)")"; echo 'true' > "$FX/say.fix-ci"; run
+  is "with none up, it stops" "$RC" 1
+fi
+
+if suite_case "the writer is told how to list a removed test, and what checks it"; then
+  new_case; run
+  has "the form" 'covered by `path`' "$FX/prompt.write"; has "the command" 'check-deleted-tests.sh --base origin/main' "$FX/prompt.write"
+fi
+
 if suite_case "a needed red is acted on once its own run has ended, whatever other runs are doing"; then
   other() { c "$1" "$2" | sed 's#runs/5#runs/6#'; }; going='"status":"IN_PROGRESS","conclusion":""'
   hung=$(other kit '' | sed "s/\"status\":\"COMPLETED\",\"conclusion\":\"\"/$going/")
@@ -359,17 +383,27 @@ if suite_case "a build that stands on a written one starts before it merges, and
   is "it moved before it was pushed" "$(grep -oE 'moved 1 commits|pushed' "$(log)" | tr '\n' ' ')" "moved 1 commits pushed "
 fi
 
-if suite_case "a build that clashes with what its base became is moved by its own session"; then
-  based check other; echo 'echo mine > under; git commit -qam "feat: mine"' > "$FX/say.write"
-  cat > "$FX/say.settle" <<'S'
+moves_it() { cat <<'S'; } # what the session runs to move its commits
 git rebase -q --onto origin/main "$(cat "$FX"/state/plain/99*/cut)" >/dev/null 2>&1
 echo both > under; git add under
 GIT_EDITOR=true git rebase --continue >/dev/null 2>&1
 echo done
 S
-  run
+
+if suite_case "a build that clashes with what its base became is moved by its own session"; then
+  based check other; echo 'echo mine > under; git commit -qam "feat: mine"' > "$FX/say.write"
+  moves_it > "$FX/say.settle"; run
   is "exit" "$RC" 0; has "it was asked, in the same session" "^settle .*--resume" "$FX/claude.log"
   is "what it pushed holds both" "$(merged_file under)" both
+  based check other; echo 'echo mine > under; git commit -qam "feat: mine"' > "$FX/say.write"
+  { moves_it; cat <<'S'; } > "$FX/say.settle"
+( cd "$FX/main" && git checkout -q main && git pull -q origin main && echo later > later && git add later \
+  && git commit -qm "feat: merged meanwhile" && git push -q origin main ) >/dev/null 2>&1
+git fetch -q origin main:refs/remotes/origin/main
+S
+  run
+  is "a trunk that moved on meanwhile does not stop it" "$RC" 0; has "and it was moved" "moved 1 commits" "$(log)"
+  git -C "$FX/main" fetch -q origin main; is "the trunk did move on" "$(git -C "$FX/main" show FETCH_HEAD:later 2>/dev/null)" later
   based check other; echo 'echo mine > under; git commit -qam "feat: mine"' > "$FX/say.write"; run
   is "left where it was, it stops" "$RC" 1; hasnt "and nothing was pushed" "pushed" "$(log)"
 fi

@@ -260,7 +260,7 @@ $([ -z "$(kept cut)" ] || printf '\nThis branch already holds #%s, written and n
    One job has one owner. Before you add a function, type, list, table, route, store or check, search the repository, old code and new, for what already does that job, and use it or extend it. Follow the design on who owns what, which layer it sits in and where the data lives. If the design replaces an old place, remove it here when the ticket says so; otherwise list it in the pull request under \`## Old places left\` with the step that removes it, or \`no step\`.
 4. While writing, run only the test for the part you are on. Do not run the project's whole check set, a whole-app type check or the whole test suite: they run after you, once, and any red comes back to you.
 5. Commit on this branch with a conventional commit message. Do not push, and do not open a pull request.
-6. Write the pull request description to $D/pr-body.md: what changed; each acceptance point and the test that proves it; a \`## Deleted tests\` section if you removed any; a \`## Evidence routes\` list of the routes if a screen changed; and \`## Open questions\` with anything the ticket or its design left undecided or got wrong and what you chose, or \`None\`. Do not write "Closes".
+6. Write the pull request description to $D/pr-body.md: what changed; each acceptance point and the test that proves it; a \`## Deleted tests\` section if you removed a test file or a case, one line a file with its whole path, - \`path\` → covered by \`path\` or - \`path\` → removed on purpose: why, until \`bash $HERE/check-deleted-tests.sh --base origin/$INTEGRATION_BRANCH --head HEAD --body-file $D/pr-body.md\` passes; a \`## Evidence routes\` list of the routes if a screen changed; and \`## Open questions\` with anything the ticket or its design left undecided or got wrong and what you chose, or \`None\`. Do not write "Closes".
 
 If something is undecided, do not stop: build what the ticket says and write the question down there.
 $(others_said 'Before you add something shared, look for it there too. If another build is making it, its ticket and the design say who owns it: build on the same name and place, and write it under `## Open questions`.')
@@ -278,17 +278,17 @@ back_to_writer() { # <name> <text>: give the writing session what is wrong; a ro
 
 # A build that started on another one: once that has merged, its own commits move onto the trunk.
 settle() {
-  local cut before; cut=$(kept cut); [ -n "$cut" ] || return 0
+  local cut before tip; cut=$(kept cut); [ -n "$cut" ] || return 0
   [ "$(cat "$STATE_DIR/plain/$(kept onto)/phase" 2>/dev/null)" = merged ] || say "waiting for ticket $(kept onto), which this one stands on, to merge"
   while [ "$(cat "$STATE_DIR/plain/$(kept onto)/phase" 2>/dev/null)" != merged ]; do : > "$D/waiting"; sleep "$NAP"; done
   rm -f "$D/waiting"
-  trunk; before=$(git -C "$WT" rev-list --count "$cut..HEAD")
+  trunk; tip=$(git -C "$WT" rev-parse "origin/$INTEGRATION_BRANCH"); before=$(git -C "$WT" rev-list --count "$cut..HEAD")
   if ! git -C "$WT" rebase -q --onto "origin/$INTEGRATION_BRANCH" "$cut" >"$D/settle.out" 2>&1; then
     git -C "$WT" rebase --abort >/dev/null 2>&1
     printf 'The ticket this branch stands on, #%s, has merged. Move your own commits onto the trunk: `git rebase --onto origin/%s %s`, resolving every clash so that what merged and what you built both hold. Its commits up to %s must not come along. Run the tests of what clashed. Do not push.\n' \
       "$(kept onto)" "$INTEGRATION_BRANCH" "$cut" "$cut" | writer settle
   fi
-  [ -z "$(git -C "$WT" status --porcelain)" ] && git -C "$WT" merge-base --is-ancestor "origin/$INTEGRATION_BRANCH" HEAD && changed \
+  [ -z "$(git -C "$WT" status --porcelain)" ] && git -C "$WT" merge-base --is-ancestor "$tip" HEAD && changed \
     || stop "it could not be moved from ticket $(kept onto) onto $INTEGRATION_BRANCH"
   keep cut ""; say "moved $before commits onto $INTEGRATION_BRANCH, after ticket $(kept onto)"
 }
@@ -382,6 +382,8 @@ follow() {
         red_logs "$pr" > "$D/ci-red.txt"
         if ! back_to_writer "fix-ci-$(head_ | cut -c1-8)" "The pull request's tests are red: ${at#red }.
 The end of each failed job's log is in $D/ci-red.txt. If a failure is not from this change (origin/$INTEGRATION_BRANCH has it too, or the test machine failed), change nothing for it and write one line saying how you know to $D/not-mine."; then
+          # A newer commit is up already: its own run decides.
+          [ "$($GH pr view "$pr" --repo "$REPO_SLUG" --json headRefOid -q .headRefOid 2>/dev/null || echo "$sha")" = "$sha" ] || { last=""; sleep "$NAP"; continue; }
           [ -s "$D/not-mine" ] || stop "its tests are red (${at#red }) and a fix round changed nothing"
           say "not from this change: $(head -c 300 "$D/not-mine")"
           sleep "$RETRY_NAP"
@@ -389,10 +391,31 @@ The end of each failed job's log is in $D/ci-red.txt. If a failure is not from t
             $GH run rerun "$n" --failed --repo "$REPO_SLUG" >/dev/null 2>&1
           done
           sleep "$NAP"; continue
-        fi ;;
+        fi
+        late_reds "$pr" "$sha" "${at#red }" ;;
     esac
     push; last=""
     sleep "$NAP"
+  done
+}
+
+# A run that was still going when the writer was told may have gone red since. Pushing without it
+# buys a whole run to be told the rest, so whatever is new goes back before the push.
+late_reds() { # <pr> <the commit the writer was told about> <the names it was told>
+  local view at name new told="$3"
+  while view=$($GH pr view "$1" --repo "$REPO_SLUG" --json state,mergeable,statusCheckRollup,headRefOid 2>/dev/null); do
+    at=$(where <<<"$view"); new=""
+    case "$at" in "red "*) [ "$(jq -r .headRefOid <<<"$view")" = "$2" ] || return 0 ;; *) return 0 ;; esac
+    while IFS= read -r name; do
+      grep -qxF -- "$name" <<<"${told//, /$'\n'}" || new="$new${new:+, }$name"
+    done <<<"$(sed 's/^red //; s/, /\n/g' <<<"$at" | tr -d '\r')"
+    [ -n "$new" ] || return 0
+    say "pull request $1: red $new too, before the fix went up"
+    red_logs "$1" > "$D/ci-red.txt"
+    back_to_writer "fix-ci-$(head_ | cut -c1-8)" "More of the pull request's tests have gone red since, on the commit before your fix: $new.
+The end of each failed job's log is in $D/ci-red.txt. Your fix is not pushed yet. If it already covers one of these, leave the code." \
+      || say "the writer read them and changed nothing more"
+    told="$told, $new"
   done
 }
 
