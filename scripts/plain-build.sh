@@ -133,8 +133,10 @@ writer() { # <name>: the one writing session; made on the first call, resumed on
 }
 
 # A database of its own, migrated and dropped again, for tests that need a real one.
+# Exit 86: what ran failed, and its database is no longer there. The server ended under it, so the
+# failure says nothing about the change.
 with_db() {
-  local tpl admin setup name
+  local tpl admin setup name rc
   tpl=$(toolkit_cfg tests.db.urlTemplate 2>/dev/null) || tpl=""
   [ -n "$tpl" ] || { "$@"; return; }
   admin=$(toolkit_cfg tests.db.admin); setup=$(toolkit_cfg tests.db.setup 2>/dev/null) || setup=true
@@ -146,7 +148,12 @@ with_db() {
       say "the test database could not be made (see $D/db.log); trying again" >&2
       dropdb --if-exists --maintenance-db="$admin" "$name" >/dev/null 2>&1; sleep "$NAP"
     done
-    "$@"
+    "$@"; rc=$?
+    if [ "$(psql "$admin" -Atc "select 1 from pg_database where datname = '$name'" </dev/null 2>>"$D/db.log")" != 1 ]; then
+      say "the test database went away while $1 ran: its server stopped or started again"
+      [ "$rc" = 0 ] || rc=86
+    fi
+    exit "$rc"
   )
 }
 
@@ -480,7 +487,8 @@ fi
 if [ "$(kept phase)" = check ]; then
   trunk; base=$(git -C "$WT" merge-base "$(from)" HEAD); read_at=$(head_)
   say "checks and the review, side by side"
-  ( with_db checks > "$D/red.0"; echo $? > "$D/red.0.rc" ) & checks_pid=$!
+  ( while :; do with_db checks > "$D/red.0"; rc=$?; [ "$rc" = 86 ] || break; say "running the checks again on a new database"; done
+    echo "$rc" > "$D/red.0.rc" ) & checks_pid=$!
   until review review "$base" "" > "$D/findings"; reviewed_ok review; do say "the review gave no list; asking again"; sleep "$NAP"; done
   wait "$checks_pid"
   say "review: $(grep -c '^- ' "$D/findings") findings; checks: exit $(cat "$D/red.0.rc")"

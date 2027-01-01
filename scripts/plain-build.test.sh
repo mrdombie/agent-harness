@@ -386,4 +386,39 @@ S
   has "and gives its place up meanwhile" "/waiting$" "$FX/seen"
 fi
 
+# A Postgres whose databases are files in $FX/dbs, and a check that runs on one.
+on_a_server() { # <the check, a shell line>
+  new_case; mkdir -p "$FX/dbs"
+  printf '#!/bin/sh\nfor n; do :; done; touch "$FX/dbs/$n"; echo "made $n" >> "$FX/dbs.log"\n' > "$SB/bin/createdb"
+  printf '#!/bin/sh\nfor n; do :; done; rm -f "$FX/dbs/$n"\n' > "$SB/bin/dropdb"
+  cat > "$SB/bin/psql" <<'SH'
+#!/bin/sh
+for q; do :; done
+n=${q#*\'}
+[ ! -f "$FX/dbs/${n%%\'*}" ] || echo 1
+SH
+  chmod +x "$SB/bin/"*
+  printf '%s\n' "$1" > "$FX/check.sh"
+  jq --arg c "sh $FX/check.sh" '.gates.local=[$c] | .tests.db={admin:"postgresql://x/postgres",urlTemplate:"postgresql://x/{name}"}' "$FX/config" > "$FX/c" && mv "$FX/c" "$FX/config"
+}
+made() { grep -c . "$FX/dbs.log"; }
+
+if suite_case "checks that failed because their database went away run again on a new one"; then
+  on_a_server '[ ! -f "$FX/once" ] || exit 0; touch "$FX/once"; rm -f "$FX/dbs/"*; echo "database does not exist"; exit 1'
+  run
+  is "exit" "$RC" 0; has "it says so" "the test database went away while checks ran" "$(log)"
+  has "the checks were green the second time" "checks: exit 0" "$(log)"
+  is "no session was sent a red that was not its own" "$(sessions)" "write review "
+  is "one database for the writing, two for the checks" "$(made)" 3
+fi
+
+if suite_case "a red on a database that is still there is the change's own, and runs once"; then
+  on_a_server 'test ! -f broken'
+  echo 'echo code > thing; touch broken; git add .; git commit -qm "feat: add a thing"; echo done' > "$FX/say.write"
+  echo 'git rm -q broken; git commit -qm "fix: whole"; echo done' > "$FX/say.fix-review"
+  run
+  is "exit" "$RC" 0; has "the checks were red" "checks: exit 1" "$(log)"; hasnt "nothing went away" "went away" "$(log)"
+  is "the red went to the writer" "$(sessions)" "write review fix-review "
+fi
+
 suite_end "$fail"
