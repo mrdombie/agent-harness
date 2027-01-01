@@ -393,6 +393,7 @@ on_a_server() { # <the check, a shell line>
   printf '#!/bin/sh\nfor n; do :; done; rm -f "$FX/dbs/$n"\n' > "$SB/bin/dropdb"
   cat > "$SB/bin/psql" <<'SH'
 #!/bin/sh
+[ ! -f "$FX/silent" ] || { echo "too many clients already" >&2; exit 2; }
 for q; do :; done
 n=${q#*\'}
 [ ! -f "$FX/dbs/${n%%\'*}" ] || echo 1
@@ -410,6 +411,15 @@ if suite_case "checks that failed because their database went away run again on 
   has "the checks were green the second time" "checks: exit 0" "$(log)"
   is "no session was sent a red that was not its own" "$(sessions)" "write review "
   is "one database for the writing, two for the checks" "$(made)" 3
+fi
+
+if suite_case "a database that goes away every time, or a server that never answers, ends as a red"; then
+  for how in 'rm -f "$FX/dbs/"*' 'touch "$FX/silent"'; do
+    on_a_server "echo ran >> \"\$FX/ran\"; $how; exit 1"; echo 'rm -f "$FX/silent"; echo done' > "$FX/say.fix-review"
+    run
+    is "the checks ran three times" "$(grep -c . "$FX/ran")" 3
+    has "the writer was told" "went away under these checks three times" "$FX/prompt.fix-review"
+  done
 fi
 
 if suite_case "a red on a database that is still there is the change's own, and runs once"; then

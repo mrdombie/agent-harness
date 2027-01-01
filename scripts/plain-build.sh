@@ -133,8 +133,8 @@ writer() { # <name>: the one writing session; made on the first call, resumed on
 }
 
 # A database of its own, migrated and dropped again, for tests that need a real one.
-# Exit 86: what ran failed, and its database is no longer there. The server ended under it, so the
-# failure says nothing about the change.
+# Exit 86: what ran failed, and its database is no longer there: the failure may say nothing about
+# the change. A crash the server recovers from keeps the database, and is a red like any other.
 with_db() {
   local tpl admin setup name rc
   tpl=$(toolkit_cfg tests.db.urlTemplate 2>/dev/null) || tpl=""
@@ -149,12 +149,17 @@ with_db() {
       dropdb --if-exists --maintenance-db="$admin" "$name" >/dev/null 2>&1; sleep "$NAP"
     done
     "$@"; rc=$?
-    if [ "$(psql "$admin" -Atc "select 1 from pg_database where datname = '$name'" </dev/null 2>>"$D/db.log")" != 1 ]; then
-      say "the test database went away while $1 ran: its server stopped or started again"
-      [ "$rc" = 0 ] || rc=86
-    fi
+    [ "$rc" = 0 ] || db_there "$admin" "$name" || { say "the test database went away while $1 ran"; rc=86; }
     exit "$rc"
   )
+}
+db_there() { # <admin url> <name>   a server that does not answer is asked for ten seconds, then counts as gone
+  local there n
+  for n in 1 2 3 4 5; do
+    there=$(psql "$1" -Atc "select 1 from pg_database where datname = '$2'" </dev/null 2>>"$D/db.log") && { [ "$there" = 1 ]; return; }
+    sleep 2
+  done
+  return 1
 }
 
 # ---- the change -----------------------------------------------------------------------
@@ -487,7 +492,12 @@ fi
 if [ "$(kept phase)" = check ]; then
   trunk; base=$(git -C "$WT" merge-base "$(from)" HEAD); read_at=$(head_)
   say "checks and the review, side by side"
-  ( while :; do with_db checks > "$D/red.0"; rc=$?; [ "$rc" = 86 ] || break; say "running the checks again on a new database"; done
+  # Three databases at most: a change whose own tests end the server is red, and its writer is told.
+  ( for n in 1 2 3; do
+      with_db checks > "$D/red.0"; rc=$?; [ "$rc" = 86 ] || break
+      [ "$n" = 3 ] || say "running the checks again on a new database"
+    done
+    [ "$rc" != 86 ] || printf '\nThe test database went away under these checks three times, each on a new one: look first at what this change does to its server.\n' >> "$D/red.0"
     echo "$rc" > "$D/red.0.rc" ) & checks_pid=$!
   until review review "$base" "" > "$D/findings"; reviewed_ok review; do say "the review gave no list; asking again"; sleep "$NAP"; done
   wait "$checks_pid"
