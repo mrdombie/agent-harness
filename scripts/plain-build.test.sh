@@ -359,6 +359,17 @@ if suite_case "a build that stands on a written one starts before it merges, and
   is "it moved before it was pushed" "$(grep -oE 'moved 1 commits|pushed' "$(log)" | tr '\n' ' ')" "moved 1 commits pushed "
 fi
 
+if suite_case "the project's own-tests run is compared with where this build's own work begins"; then
+  own_run() { printf '#!/bin/sh\necho "$*" >> "$FX/npm"\n' > "$SB/bin/npm"; chmod +x "$SB/bin/npm"
+    printf 'npm run test:own\nnpm run lint:changed\n' > "$FX/state/plain/checks.txt"; run; rm -f "$SB/bin/npm"; }
+  based; own_run
+  is "on another build: from its cut, and no other check is told" "$(cat "$FX/npm")" \
+    "run test:own -- $(git -C "$FX/main" rev-parse tkt-7700/plain)
+run lint:changed"
+  new_case; mkdir -p "$FX/state/plain"; own_run
+  is "on the trunk: from the trunk" "$(head -1 "$FX/npm")" "run test:own -- origin/main"
+fi
+
 if suite_case "a build that clashes with what its base became is moved by its own session"; then
   based check other; echo 'echo mine > under; git commit -qam "feat: mine"' > "$FX/say.write"
   cat > "$FX/say.settle" <<'S'
